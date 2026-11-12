@@ -1,0 +1,111 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from measure import measure
+
+H, W, N, SQ = 48, 160, 60, 8  # 60 frames so two spikes can stand 3 std above the mean
+
+
+def clip():
+    """Reference frames: a bright square moving 2 px per frame over a noisy background, and its track."""
+    rng = np.random.default_rng(0)
+    frames, track = [], []
+    for i in range(N):
+        f = rng.integers(50, 70, (H, W, 3)).astype(np.uint8)
+        x, y = 10 + 2 * i, 20
+        f[y:y + SQ, x:x + SQ] = 220
+        frames.append(f)
+        track.append({"foot": [x + SQ / 2, y + SQ], "head": [x + SQ / 2, y]})
+    return frames, track
+
+
+def save(folder, frames):
+    folder.mkdir()
+    for i, f in enumerate(frames):
+        Image.fromarray(f).save(folder / f"{i:04d}.png")
+    return folder
+
+
+@pytest.fixture
+def ref(tmp_path):
+    frames, track = clip()
+    (tmp_path / "track.json").write_text(json.dumps({"frames": track}))
+    return frames, save(tmp_path / "ref", frames), tmp_path / "track.json"
+
+
+def test_reference_against_itself(ref):
+    _, ref_dir, track = ref
+    r = measure(ref_dir, ref_dir, track)
+    for key in ("error_picture", "error_box"):
+        assert r[key]["mean"] == 0 and r[key]["max"] == 0
+    assert r["flicker"] == {"mean": 0, "max": 0, "spikes": []}
+
+
+def test_shifted_output(ref, tmp_path):
+    frames, ref_dir, track = ref
+    out = save(tmp_path / "out", [np.roll(f, 3, axis=1) for f in frames])
+    r = measure(out, ref_dir, track)
+    assert r["error_box"]["mean"] > 0
+    assert r["error_box"]["mean"] > r["error_picture"]["mean"]
+
+
+def test_noise_in_two_frames_gives_spikes(ref, tmp_path):
+    frames, ref_dir, track = ref
+    rng = np.random.default_rng(1)
+    noisy = [f.copy() for f in frames]
+    for i in (5, 9):
+        x = 10 + 2 * i
+        box = noisy[i][16:32, x - 4:x + 12].astype(int)
+        noisy[i][16:32, x - 4:x + 12] = np.clip(box + rng.integers(-80, 80, box.shape), 0, 255)
+    spikes = measure(save(tmp_path / "out", noisy), ref_dir, track)["flicker"]["spikes"]
+    assert 5 in spikes and 9 in spikes
+    assert min(spikes) == 5
+
+
+def test_frame_times(ref, tmp_path):
+    _, ref_dir, _ = ref
+    times = tmp_path / "times.json"
+    times.write_text(json.dumps({"fps_target": 30, "frame_ms": [33.3] * 97 + [100] * 3}))
+    t = measure(ref_dir, ref_dir, times_file=times)["times"]
+    assert t["median_ms"] == pytest.approx(33.3)
+    assert t["long_share"] == pytest.approx(0.03)
+
+
+def run_tool(*args):
+    return subprocess.run([sys.executable, str(Path(__file__).with_name("measure.py")), *map(str, args)],
+                          capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("change", ["count", "size", "one frame size"])
+def test_mismatched_folders_exit_cleanly(ref, tmp_path, change):
+    frames, ref_dir, _ = ref
+    other = {"count": frames[:-1], "size": [f[:, :-2] for f in frames],
+             "one frame size": frames[:5] + [frames[5][:, :-2]] + frames[6:]}[change]
+    p = run_tool("--out", save(tmp_path / "out", other), "--ref", ref_dir)
+    assert p.returncode != 0
+    assert "differ in" in p.stderr and "Traceback" not in p.stderr
+
+
+@pytest.mark.parametrize("foot_u", [-20, 400])
+def test_object_outside_picture_exits_cleanly(ref, tmp_path, foot_u):
+    _, ref_dir, track = ref
+    frames = json.loads(track.read_text())["frames"]
+    frames[7] = {"foot": [foot_u, 28], "head": [foot_u, 20]}
+    track.write_text(json.dumps({"frames": frames}))
+    p = run_tool("--out", ref_dir, "--ref", ref_dir, "--track", track)
+    assert p.returncode != 0
+    assert "frame 7 is empty" in p.stderr and "Traceback" not in p.stderr
+
+
+def test_box_partly_outside_is_clipped(ref):
+    _, ref_dir, track = ref
+    frames = json.loads(track.read_text())["frames"]
+    frames[7] = {"foot": [2, 28], "head": [2, 20]}  # box reaches 6 px left of the picture
+    track.write_text(json.dumps({"frames": frames}))
+    assert measure(ref_dir, ref_dir, track)["error_box"]["max"] == 0
