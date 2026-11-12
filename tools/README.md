@@ -1,0 +1,46 @@
+# measure.py
+
+Compares the frames our compositor produced with reference frames and prints consistency numbers, plus a frame-time summary.
+
+## Set-up
+
+From the repository root:
+
+```bash
+uv venv
+uv pip install -r tools/requirements.txt
+.venv/bin/python -m pytest tools -q
+```
+
+## Example
+
+Make a test clip with the test helpers (a reference and an output shifted 3 px), then measure it:
+
+```bash
+rm -rf /tmp/clip
+.venv/bin/python -c "
+import sys, json, numpy as np; from pathlib import Path; sys.path.insert(0, 'tools')
+from test_measure import clip, save
+d = Path(sys.argv[1]); d.mkdir(parents=True); frames, track = clip()
+save(d / 'ref', frames); save(d / 'out', [np.roll(f, 3, axis=1) for f in frames])
+(d / 'track.json').write_text(json.dumps({'frames': track}))
+(d / 'times.json').write_text(json.dumps({'fps_target': 30, 'frame_ms': [33.3] * 97 + [100] * 3}))
+" /tmp/clip
+.venv/bin/python tools/measure.py --out /tmp/clip/out --ref /tmp/clip/ref \
+    --track /tmp/clip/track.json --times /tmp/clip/times.json --json /tmp/clip/numbers.json
+```
+
+Frames are `0000.png`, `0001.png`, ... with the same size and count in both folders. The object box comes from the track: a square around the object from its head to its foot, with half its size added on every side. Without `--track` it is the whole picture.
+
+## What the numbers mean
+
+Colour differences are mean absolute differences on a 0-255 scale over the three colour channels.
+
+- **error, whole picture**: how far each output frame is from its reference; a high value means the background or the object is off.
+- **error, object box**: the same inside the object box; higher than the whole-picture error means the object is placed or blended wrongly.
+- **extra flicker, mean**: how much more the object box changes from frame to frame in the output than in the reference; above about 0 means steady flicker.
+- **extra flicker, max**: the worst single frame-to-frame jump beyond the reference; a high value means at least one visible pop.
+- **flicker spike frames**: frames whose extra flicker is more than three standard deviations above the mean; any entry is a frame to look at, but "none" does not prove there is no flicker: the rule needs more than about 11 frames and misses flicker that repeats often.
+- **frame time, median / fps**: the typical time between presented frames; a median above the target frame time means the page is too slow.
+- **frame time, 95th percentile and max**: the slow frames; values far above the median mean stutter.
+- **frames over 1.5x target**: the share of frames that took more than 1.5 times the target frame time; anything above a few percent is visible stutter.
