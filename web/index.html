@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lawn compositing</title>
+<style>
+  body { margin: 0; background: #111; color: #eee; font: 14px monospace; }
+  #wrap { position: relative; width: 1280px; }
+  canvas { display: block; }
+  #overlay { position: absolute; top: 8px; left: 8px; background: #000a; padding: 4px 8px; white-space: pre; }
+  #bench { margin: 8px; }
+  #bench textarea { width: 1260px; height: 120px; }
+  .warn { color: #f66; font-weight: bold; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="view" width="1280" height="720"></canvas>
+  <div id="overlay" hidden></div>
+</div>
+<div id="bench" hidden></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>
