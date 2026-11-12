@@ -1,5 +1,13 @@
 # render: test clips with exact ground truth
 
+| Clip | Level | Script | What it looks like | Full render time |
+|---|---|---|---|---|
+| `lawn-v1` | 1 | `render/lawn_v1.py` | procedural lawn, plain sky, block figure | 56 min 48 s |
+| `meadow-v1` | 1 | `render/meadow_v1.py` | photographed grass, HDRI sky and light, walking fox | 78 min 15 s |
+| `park-v1` | 2 | `render/park_v1.py` | as meadow-v1, plus a tree and a bench the fox passes behind and in front of | 67 min 45 s |
+
+All three scripts take the same options (below) and write the same files; the code they share is in `render/common.py`. `meadow_v1.py` and `park_v1.py` read downloaded CC0 files from `data/assets/`, listed with their sources in `render/ASSETS.md`.
+
 ## lawn-v1
 
 ```bash
@@ -31,11 +39,38 @@ Options, for tests and partial runs:
 | `atlas.mp4` | 1280 × 1232 H.264: background on rows 0–719; below it the colour premultiplied by alpha (columns 0–511), the alpha as grey (512–1023), and the frame code (1024–1279) |
 | `reference.mp4` | the reference frames, 1280 × 720 |
 | `clip.json` | every scene value: picture, camera, sun, atlas rectangles `[x, y, width, height]`, loop length, object height, tile origin, foot pixel and pixels per metre |
-| `track.json` | one entry per frame: true ground position `x`, `z` and the pixels `foot` and `head` (1 m above the foot), computed by Blender |
+| `track.json` | one entry per frame: true ground position `x`, `z` and the pixels `foot` and `head` (the object height above the foot), computed by Blender |
 
 Both videos: 30 fps, 150 frames, `yuv420p`, bt709 limited range, CRF 14, a key frame every 15 frames, no B-frames, `+faststart`. The frame code is eight 32 × 32 squares starting at (1024, 720): white for 1, black for 0, most significant bit first.
 
 The walk path, at 2 m/s (1/15 m per frame): frames 0–29 Z from 8 to 10 at X = 0; frames 30–59 X from 0 to 2 at Z = 10; frames 60–119 Z from 10 to 6 at X = 2; frames 120–149 X from 2 to 0 at Z = 6. The object never turns.
+
+## meadow-v1 and park-v1
+
+```bash
+blender -b -P render/meadow_v1.py -- --out data/clips/meadow-v1
+blender -b -P render/park_v1.py -- --out data/clips/park-v1
+```
+
+The render times in the table were measured while another job shared the CPU (12–36 s per frame; about 11–18 s on an idle machine). Same outputs as lawn-v1, with these differences (every value is also in each `clip.json`):
+
+| | meadow-v1 | park-v1 |
+|---|---|---|
+| Camera | h = 1.4 m, θ = 6°, lens 28 mm, f = 995.56 px | h = 1.7 m, θ = 10°, lens 35 mm, f = 1244.44 px |
+| Sky and light | HDRI `meadow_2`, turned 120° so the sun is behind-left of the camera | HDRI `green_point_park`, turned 25°, sun behind-right |
+| Ground | `leafy_grass` texture (2 m repeat) with its normal map, tinted green at grazing angles; 300 low grass clumps 2.9–4.6 m from the camera | the same, clumps 3.4–4.6 m |
+| Object | Quaternius fox, 0.6 m tall, walk cycle stretched to 30 frames, heading 45° (away and right) | the same fox, heading 156° (towards the camera, a little right) |
+| Walk path (x, z), 2 m/s | (−2.6, 5.0) → (2.0, 9.6) → (5.5, 9.6) | (−2.1, 9.75) → (2.55, 9.55) → (−0.85, 5.4) |
+| Occluders | none | tree trunk at (1.2, 9.0), bench centre at (−1.7, 6.7) |
+| Reference position of the object tile | z = 6 | z = 8 |
+
+- **Sun:** the HDRI pixels brighter than 50 (the sun disk) are clamped away and replaced by a sun lamp pointing at their energy-weighted centre, with the same irradiance. `clip.json` `sun` is that lamp's direction (ground towards the sun).
+- **The fox never turns,** so that the object tile matches the reference at every frame. So it walks at an angle to its heading (meadow: 0° then 45°; park: 63° on both stretches).
+- **park-v1 path:** walking right behind the bench (about frames 0–12: the fox starts hidden behind it and walks out) and behind the trunk (about 45–57), then forward-left in front of the trunk (about 94–118) and in front of the bench (about 146–149). The frame ranges are where a 1.2 m × 0.3 m box around the fox overlaps the occluder in the picture. 10 m of walking only fits all four passes with the occluders 0.3 m closer together than the first sketch, (1.5, 9) and (−2, 7).
+- **Background:** nothing in these scenes moves, so `background/0000.png` is rendered once and copied to the other 149 frames.
+- **`object_backdrop.mp4`:** the object's 30-frame loop at the reference position in front of a mid-grey floor and wall (sRGB 128), with its shadow, 512 × 512, the same encoding as the other videos. It shows what an object video looks like without an exact matte.
+- **park-v1 only:** `depth/0000.exr`, one float channel, the distance along the camera axis (`zc`, metres) of the background at each pixel centre (sky: 1e10), from Cycles' depth pass with one ray per pixel centre; and `occluders/0000.png`, white where the tree (trunk and leaves) or the bench is. A full run prints a depth check on five ground pixels against the formula. `--only depth` makes just these two files.
+- **Options** as for lawn-v1, plus `--only backdrop` (and `--only depth` for park-v1).
 
 ### Coordinates
 
