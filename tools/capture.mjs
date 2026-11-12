@@ -1,19 +1,19 @@
 // Saves the live page's frames as PNGs. The server must already run: python3 -m http.server 8000
-// Usage: node tools/capture.mjs <name> [--query noobject=1] [--frames 0,45,100]
+// Usage: node tools/capture.mjs <name> [--query noobject=1] [--frames 0,45,100] [--port 8000]
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 const { values: opt, positionals: [name] } = parseArgs({
   allowPositionals: true,
-  options: { query: { type: 'string', default: '' }, frames: { type: 'string' } },
+  options: { query: { type: 'string', default: '' }, frames: { type: 'string' }, port: { type: 'string', default: '8000' } },
 });
-if (!name) throw new Error('usage: node tools/capture.mjs <name> [--query ...] [--frames ...]');
+if (!name) throw new Error('usage: node tools/capture.mjs <name> [--query ...] [--frames ...] [--port ...]');
 
 const browser = await chromium.launch({ channel: 'chrome' });
 const page = await browser.newPage();
 page.on('pageerror', e => console.error('page error:', e.message));
-await page.goto('http://localhost:8000/web/' + (opt.query ? '?' + opt.query : ''));
+await page.goto(`http://localhost:${opt.port}/web/` + (opt.query ? '?' + opt.query : ''));
 await page.waitForFunction(() => window.ready);
 
 const total = await page.evaluate(() => fetch('../data/clips/lawn-v1/clip.json').then(r => r.json()).then(c => c.frames));

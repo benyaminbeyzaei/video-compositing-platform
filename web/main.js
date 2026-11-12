@@ -3,6 +3,7 @@ const CLIP = '../data/clips/lawn-v1/';
 const params = new URLSearchParams(location.search);
 const clip = await (await fetch(CLIP + 'clip.json')).json();
 const track = (await (await fetch(CLIP + 'track.json')).json()).frames;
+const settings = await (await fetch('clips/lawn-v1.json')).json();  // shadow: shadow-to-lit brightness ratio per channel, from tools/shadow_ratio.py
 
 const cam = clip.camera;
 const theta = cam.theta_deg * Math.PI / 180;
@@ -28,7 +29,9 @@ uniform sampler2D atlas;
 uniform vec2 atlasSize;
 uniform vec4 bgRect, colorRect, alphaRect, codeRect;  // [x, y, width, height] in atlas pixels, y down
 uniform float f, h, cosT, sinT, ppm;
-uniform vec2 c, foot, pos, sunShift;                  // foot: tile foot pixel; pos: object (X, Z); sunShift: (sx, sz)
+uniform vec2 c, foot, pos;                            // foot: tile foot pixel; pos: object (X, Z)
+uniform vec3 shadowRatio;
+uniform mat2 sunCard;                                 // columns p and (sx, sz): ground offset from the foot = a*p + y*(sx, sz)
 uniform bool showObject, showCode;
 out vec4 outColor;
 
@@ -60,12 +63,12 @@ void main() {
 
   if (down > 0.0) {  // the pixel shows the ground at (gx, gz)
     float t = h / down;
-    float y = (t * fwd - pos.y) / sunShift.y;
-    float a = t * p - pos.x - y * sunShift.x;
-    float d = 2.0 / ppm, s = 0.0;  // soft edge: average five samples 2 tile pixels apart
-    s += alphaAt(vec2(a, y)) + alphaAt(vec2(a + d, y)) + alphaAt(vec2(a - d, y))
-       + alphaAt(vec2(a, y + d)) + alphaAt(vec2(a, y - d));
-    bg *= 1.0 - 0.5 * s / 5.0;
+    vec2 ay = inverse(sunCard) * (vec2(t * p, t * fwd) - pos);  // the shadow's card faces the sun
+    float a = ay.x, y = ay.y;
+    float d = 2.0 / ppm + 0.01 * max(y, 0.0), s = 0.0;  // soft edge: 3 x 3 samples, spread grows with height (0.01 tuned)
+    for (int i = -1; i <= 1; i++)
+      for (int j = -1; j <= 1; j++) s += alphaAt(vec2(a, y) + d * vec2(i, j));
+    bg *= mix(vec3(1.0), shadowRatio, s / 9.0);
   }
 
   float t = pos.y / fwd;  // hit the card plane Z = pos.y
@@ -106,7 +109,10 @@ gl.uniform1f(u('sinT'), Math.sin(theta));
 gl.uniform1f(u('ppm'), clip.tile.px_per_m);
 gl.uniform2f(u('c'), cam.cx, cam.cy);
 gl.uniform2fv(u('foot'), clip.tile.foot);
-gl.uniform2f(u('sunShift'), -dx / dy, -dz / dy);
+// p: horizontal unit vector at a right angle to the sun, with positive X so the picture is not mirrored.
+const sunLen = Math.hypot(dx, dz);
+gl.uniformMatrix2fv(u('sunCard'), false, [-dz / sunLen, dx / sunLen, -dx / dy, -dz / dy]);
+gl.uniform3fv(u('shadowRatio'), settings.shadow);
 gl.uniform1i(u('showObject'), params.has('noobject') ? 0 : 1);
 
 gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
@@ -157,8 +163,10 @@ const clamp = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
 
 function move(dt) {
   const k = c => keys.has(c) ? 1 : 0;
-  state.x = clamp(state.x + (k('KeyD') - k('KeyA')) * SPEED * dt, LIMITS.x);
-  state.z = clamp(state.z + (k('KeyW') - k('KeyS')) * SPEED * dt, LIMITS.z);
+  const mx = k('KeyD') - k('KeyA'), mz = k('KeyW') - k('KeyS');
+  const len = Math.hypot(mx, mz) || 1;  // two keys held: same speed as one
+  state.x = clamp(state.x + mx / len * SPEED * dt, LIMITS.x);
+  state.z = clamp(state.z + mz / len * SPEED * dt, LIMITS.z);
 }
 
 // Benchmark: replay track.json for 600 presented frames and time them.
@@ -166,6 +174,7 @@ const bench = params.has('bench');
 const BENCH_FRAMES = 600;
 const frameMs = [];
 let skipped = 0, repeated = 0, lastIndex = null;
+const benchLog = window.benchLog = [];  // per presented frame: [video frame, time in ms, meta.presentedFrames]
 
 function showBench() {
   const ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -202,6 +211,7 @@ function onFrame(now, meta) {
       frameMs.push(now - lastNow);
     }
     lastIndex = index;
+    benchLog.push([index, now, meta.presentedFrames]);
     state.x = track[index].x;
     state.z = track[index].z;
   } else {
