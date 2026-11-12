@@ -9,6 +9,9 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from encoding import ENCODE, TO_YUV, frame_code
+
 W, H, FPS, N_FRAMES, LOOP = 1280, 720, 30, 150, 30
 CAM_H, THETA_DEG, SENSOR, LENS = 1.6, 8.0, 36.0, 35.0
 F = LENS * W / SENSOR
@@ -249,18 +252,11 @@ def write_json(out, scene, cam):
         json.dump(clip, fh, indent=2)
 
 
-ENCODE = ["-c:v", "libx264", "-crf", "14", "-g", "15", "-sc_threshold", "0", "-bf", "0",
-          "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709",
-          "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart"]
-TO_YUV = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
-
-
 def encode(out):
     """atlas.mp4: background on top; below it premultiplied colour, alpha, frame code."""
     for d, n in [("background", N_FRAMES), ("reference", N_FRAMES), ("object", LOOP)]:
         assert len(os.listdir(f"{out}/{d}")) == n, f"{d}: expected {n} frames"
-    code = ",".join(f"drawbox=x={32 * i}:y=0:w=32:h=32:color=white:t=fill"
-                    f":enable='mod(trunc(n/{2 ** (7 - i)}),2)'" for i in range(8))  # MSB first
+    code = frame_code()
     graph = (f"[1]split[a][b];[a]premultiply=inplace=1,format=rgb24[c];"
              f"[b]alphaextract,format=rgb24[al];"
              f"color=black:s={W - 2 * TILE}x{TILE}:r={FPS},format=rgb24,{code}[code];"
