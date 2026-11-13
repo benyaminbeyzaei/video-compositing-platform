@@ -530,7 +530,10 @@ const bench = params.has('bench');
 const BENCH_FRAMES = 600;
 const frameMs = [];
 let skipped = 0, repeated = 0, lastIndex = null;
-const benchLog = window.benchLog = [];  // per presented frame: [video frame, time in ms, meta.presentedFrames]
+// per presented frame: [video frame, time in ms, meta.presentedFrames, callback delay, upload, draw (ms, CPU side), GPU ms or null]
+const benchLog = window.benchLog = [];
+const timer = bench ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null;  // GPU time of upload + draw, if offered
+let query = null, queryRow = null;
 
 function showBench() {
   const ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -567,14 +570,27 @@ function onFrame(now, meta) {
       frameMs.push(now - lastNow);
     }
     lastIndex = index;
-    benchLog.push([index, now, meta.presentedFrames]);
     if (bg.track) Object.assign(state, { x: bg.track[index].x, z: bg.track[index].z });
   } else {
     move(dt);
   }
 
+  const t0 = performance.now();
+  if (query && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) {  // a disturbed ("disjoint") timing is dropped
+    if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) queryRow[6] = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6;
+    gl.deleteQuery(query);
+    query = null;
+  }
+  const q = timer && !query ? gl.createQuery() : null;  // one query in flight at a time
+  if (q) gl.beginQuery(timer.TIME_ELAPSED_EXT, q);
   upload();
+  const t1 = performance.now();
   draw(index);
+  if (q) { gl.endQuery(timer.TIME_ELAPSED_EXT); query = q; }
+  if (bench) {
+    benchLog.push([index, now, meta.presentedFrames, t0 - now, t1 - t0, performance.now() - t1, null]);
+    if (q) queryRow = benchLog.at(-1);
+  }
 
   if (lastNow !== null) fpsWindow.push(now - lastNow);
   if (fpsWindow.length > 30) fpsWindow.shift();
