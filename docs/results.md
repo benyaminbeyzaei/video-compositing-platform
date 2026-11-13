@@ -53,3 +53,24 @@ clip's `reference/` with `tools/measure.py`; all numbers are also in `docs/resul
 | lawn-sunmove-v1 | ours, no occlusion | 3.715 / 4.553 | 0.476 / 1.512 | - | 0.829 |
 | lawn-sunmove-v1 | ours, no relighting | 4.670 / 6.382 | 0.726 / 2.210 | - | 0.946 |
 | lawn-sunmove-v1 | ours | 3.715 / 4.553 | 0.476 / 1.512 | - | 0.829 |
+
+## Light estimated from a plain video (plan 019)
+
+Not written by `tools/evaluate.py`: `prep/score_light.py` on the captures in `data/out/p019/` (commands in `prep/README.md`, Light over time; output in `data/out/p019/cloud-score.txt` and `sunmove-score.txt`). The background is the rendered clip's video prepared as a plain one by `prep/background.py`, which never reads `light.json`; the object is the rendered clip's own (the robot has no object video). (a) no light file (`?light=off`), (b) the estimated `light.json`, (c) the true `light.json` in place of the estimate.
+
+- **camera and sun set**: the true camera, sun direction, walk and measured shadow darkness written into a copy of the prepared folder, so only the light is estimated.
+- **nothing set**: the prepared folder as `prep/` left it (estimated camera, default 45° sun, darkness 0.65; the true walk, scaled by h_est / h_true = 1.0). (c) here also takes the true sun direction from the true file.
+
+| clip | set-up | light | object box, all frames | object box, frames 60-90 | extra flicker mean |
+|---|---|---|---|---|---|
+| lawn-cloud-v1 | camera and sun set | (a) none | 4.135 | 4.761 | 0.846 |
+| lawn-cloud-v1 | camera and sun set | (b) estimated | **3.309** | **2.991** | 0.434 |
+| lawn-cloud-v1 | camera and sun set | (c) true | 3.310 | 3.005 | 0.416 |
+| lawn-cloud-v1 | nothing set | (a) none | 8.015 | 8.484 | 0.251 |
+| lawn-cloud-v1 | nothing set | (b) estimated | 7.661 | 7.644 | -0.059 |
+| lawn-cloud-v1 | nothing set | (c) true | 7.703 | 7.583 | -0.086 |
+| lawn-sunmove-v1 | camera and sun set | (a) none | 4.920 | 4.868 | 0.719 |
+| lawn-sunmove-v1 | camera and sun set | (b) estimated | 5.149 | 5.049 | 0.803 |
+| lawn-sunmove-v1 | camera and sun set | (c) true | 3.970 | 3.994 | 0.468 |
+
+Sun strength from the estimate against the truth: cloud largest difference 0.0265 at frame 104, mean 0.0126, lag 0 frames; sunmove (strength truly constant, the sun turns) read as up to 1.29, largest difference 0.292. On the moving-sun clip the estimate is worse than no file (5.149 against 4.920): a turn is read as brightening. With nothing set the cloud errors are high for every light because the estimated focal length is 9.4 % short and the object lands away from the true box (`prep/README.md`, plan 017); the light still lowers them.

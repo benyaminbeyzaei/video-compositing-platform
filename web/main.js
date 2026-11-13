@@ -213,10 +213,10 @@ async function loadBackground(name) {
   const track = (await getOptionalJson(dir + 'track.json'))?.frames ?? null;  // only the benchmark and the capture replay it
   // shadow: shadow-to-lit brightness ratio per channel, from tools/shadow_ratio.py; setup and objects: saved set-up values
   const settings = await getOptionalJson(`clips/${name}.json`);
-  // ?light=off: frame 0's light in every frame, as if the clip had no light.json
-  const light = params.get('light') === 'off' ? null
-    : (await getOptionalJson(dir + (params.get('light') === 'estimated' ? 'light_estimated.json' : 'light.json')))?.frames ?? null;
-  if (params.get('light') === 'estimated' && !light) throw new Error(`${name} has no light_estimated.json: run tools/estimate_light.py`);
+  // ?light=off: frame 0's light in every frame, as if the clip had no light.json. A prepared background's light.json
+  // (prep/light.py) has the ground's gain per frame and no sun; constant light has no frames, so nothing changes.
+  const lightFile = params.get('light') === 'off' ? null : await getOptionalJson(dir + 'light.json');
+  const light = lightFile?.frames?.length ? lightFile.frames : null;
   // shortcut: the whole atlas is fetched into memory (python's http.server has no Range requests, Chrome cannot seek without them); upgrade for clips of more than a few hundred MB.
   const src = URL.createObjectURL(await getBlob(dir + 'atlas.mp4'));
   // Depth of the background (one frozen picture) for occlusion, when web/clips/<bg>.json has its scale; ?occlusion=0 turns it off,
@@ -237,7 +237,7 @@ async function loadBackground(name) {
   video.muted = true;
   video.loop = true;
   video.playsInline = true;
-  bg = { name, clip, track, settings, light };
+  bg = { name, clip, track, settings, light, lightFile };
   if (clip.confidence === 'low') overlay.hidden = false;  // so the user sees the hint without pressing H
   if (depthTex) gl.deleteTexture(depthTex);
   depthTex = null;
@@ -312,17 +312,23 @@ const turned = sun => {
 // The ratios are sRGB values; light adds up in linear values, so they go through a 2.2 power first.
 const lin = x => x ** 2.2, srgb = x => x ** (1 / 2.2);
 function setLightAt(i) {
-  const L0 = bg.light?.[0] ?? { sun: setup.sun, sun_strength: 1, sky_strength: 1 }, L = bg.light?.[i] ?? L0;
-  const sunDir = turned(L.sun), s = L.sky_strength, k = L.sun_strength, cos = Math.max(0, sunDir[1]);
-  const sunPart = setup.shadow.map(r => (1 / lin(r) - 1) / L0.sun[1]);  // sun / sky on a surface facing the sun, frame 0
-  setShadow(sunDir, sunPart.map(x => srgb(s / (s + k * x * cos))));
+  const L0 = bg.light?.[0] ?? { sun_strength: 1, sky_strength: 1 }, L = bg.light?.[i] ?? L0;
+  const sun0 = L0.sun ?? setup.sun;  // an estimated light.json has no sun: the set-up sun, the same in every frame
+  const sunDir = turned(L.sun ?? setup.sun), cos = Math.max(0, sunDir[1]);
+  const q = setup.shadow.map(r => 1 / lin(r) - 1);  // sun / sky on the ground at frame 0
+  // An estimated ground gain G is split by a rule (brightness alone cannot): the sky stays and the sun changes,
+  // G = (1 + k q) / (1 + q); a gain below the sky's own share dims the sky too, with no sun left.
+  const k = q.map((x, c) => L.gain ? Math.max(0, (L.gain[c] * (1 + x) - 1) / x) : L.sun_strength);
+  const s = q.map((x, c) => L.gain ? Math.min(1, L.gain[c] * (1 + x)) : L.sky_strength);
+  const sunPart = q.map(x => x / sun0[1]);  // sun / sky on a surface facing the sun, frame 0
+  setShadow(sunDir, sunPart.map((x, c) => srgb(s[c] / (s[c] + k[c] * x * cos))));
   // The object's unlit side gets light bounced off the ground too, so its ambient part follows the ground's brightness.
-  gl.uniform3fv(u('ambient'), sunPart.map(x => (s + k * x * cos) / (1 + x * L0.sun[1])));
+  gl.uniform3fv(u('ambient'), sunPart.map((x, c) => (s[c] + k[c] * x * cos) / (1 + x * sun0[1])));
   // Without normals only that part stays: one gain per channel for the whole object.
-  gl.uniform3fv(u('sun'), sunPart.map(x => obj.normals ? x * k : 0));
+  gl.uniform3fv(u('sun'), sunPart.map((x, c) => obj.normals ? x * k[c] : 0));
   gl.uniform3fv(u('sun0'), sunPart.map(x => obj.normals ? x : 0));
   gl.uniform3fv(u('sunDir'), sunDir);
-  gl.uniform3fv(u('sunDir0'), L0.sun);
+  gl.uniform3fv(u('sunDir0'), sun0);
 }
 gl.uniform1f(u('horizonRow'), -1e6);
 
@@ -371,7 +377,7 @@ function saveText() {  // the form of web/clips/<bg>.json, for tools/save_setup.
   return { setup: { theta_deg, f, sun, shadow }, objects: { [obj.name]: { object_height } } };
 }
 function save() {
-  if (!bg.light && (turn[0] || turn[1])) { setSetup({ ...setup, sun: turned(setup.sun) }); setTurn(0, 0); }
+  if (!bg.light?.[0]?.sun && (turn[0] || turn[1])) { setSetup({ ...setup, sun: turned(setup.sun) }); setTurn(0, 0); }
   const text = saveText();
   try {
     const old = readStorage();
@@ -522,14 +528,17 @@ function showInfo() {
   const [az, el] = sunAngles(turned(setup.sun));
   const shadowDefault = setup.sun === DEFAULT_SUN || setup.shadow === DEFAULT_SHADOW ? '  shadow: default' : '';
   const uncertain = bg.clip.confidence === 'low' ? '\ncamera uncertain: press [ and ] to set the horizon' : '';
+  const lf = bg.lightFile, gain = bg.light?.[index]?.gain;
+  const lightLine = lf?.source === 'estimated' ? `\nlight: estimated from the video, ${
+    gain ? 'gain ' + gain.map(g => g.toFixed(3)).join(' ') : 'constant'}` : '';
   const prepared = bg.clip.prepared ? `${uncertain}\ncamera: estimated (${bg.clip.scale_source ?? ''})${(bg.clip.warnings ?? []).map(w => '\nwarning: ' + w).join('')}` : '';
   overlay.textContent = `${errorText}object ${obj.name}  background ${bg.name}
 X ${state.x.toFixed(2)}  Z ${state.z.toFixed(2)}  ${(1000 / ms).toFixed(1)} fps
 foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
-${angle}${prepared}${obj.normalsNote ? '\nnote: ' + obj.normalsNote : ''}
+${angle}${prepared}${lightLine}${obj.normalsNote ? '\nnote: ' + obj.normalsNote : ''}
 horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
 object height ${setup.object_height.toFixed(3)} m  (H / h ${(setup.object_height / bg.clip.camera.h).toFixed(4)})
-${turn[0] || turn[1] ? `light turned ${turn[0].toFixed(1)} deg, height ${turn[1].toFixed(1)} deg (L resets)  ` : ''}${bg.light ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
+${turn[0] || turn[1] ? `light turned ${turn[0].toFixed(1)} deg, height ${turn[1].toFixed(1)} deg (L resets)  ` : ''}${bg.light?.[0]?.sun ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
 }
 
 // Benchmark: replay track.json for 600 presented video frames and time them, and the screen refreshes drawn meanwhile.

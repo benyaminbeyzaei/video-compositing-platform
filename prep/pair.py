@@ -1,4 +1,4 @@
-# From two plain video files to the live page: runs background.py, object.py, normals.py (model method, so the light
+# From two plain video files to the live page: runs background.py (with light.py), object.py, normals.py (model method, so the light
 # keys shade the object by direction) and (with --depth) depth.py one after
 # another (each model needs several GB of memory), lists the pair in web/clips.local.json and prints the address.
 # Run: prep/.venv/bin/python prep/pair.py <background video> <object video> --name <pair>
@@ -74,6 +74,8 @@ def main():
     start = time.time()
 
     step("background", f"{PREP}/{bg}/clip.json", lambda: ["prep/background.py", a.background, bg], a.force)
+    # for backgrounds prepared before light.py; a forced background run has just written it
+    step("light", f"{PREP}/{bg}/light.json", lambda: ["prep/light.py", bg], False)
     with open(f"{PREP}/{bg}/clip.json") as fh:
         clip = json.load(fh)
     if clip.get("confidence") == "low":
