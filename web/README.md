@@ -66,6 +66,8 @@ Estimation gets the horizon, the object's size, the field of view and the sun wr
 | `/web/` | the live page, object and background `lawn-v1` |
 | `/web/?obj=meadow-v1&bg=park-v1` | a chosen pair; the address follows every switch, so it can be copied and linked |
 | `/web/?noobject=1` | the background only |
+| `/web/?obj=park-v1&bg=park-v1&occlusion=0` | occlusion off (the object is drawn over everything) |
+| `/web/?bg=park-v1&band=0.03` | a wider occlusion edge (share of the depth, default 0.015) |
 | `/web/?bench=1` | replays the background's walk from `track.json` for 600 frames, then shows the median, 95th percentile and maximum time between frames, the skipped and repeated video frames, the graphics renderer, and a text box with `{"fps_target", "frame_ms", "renderer"}` for `measure.py --times`. A red warning means software rendering (SwiftShader or llvmpipe): the times then say nothing about the graphics chip. `window.benchLog` holds `[video frame, time in ms, presentedFrames]` per presented frame, to see where frames were skipped. |
 
 ## Capture and measure
@@ -96,6 +98,22 @@ Measure against the reference (set up `.venv` as `tools/README.md` says):
 ```
 
 To add frame times, open `?bench=1`, copy the text box into a file, for example `data/out/lawn-v1-bench.json`, and add `--times data/out/lawn-v1-bench.json`.
+
+## Occlusion
+
+A background whose `web/clips/<bg>.json` has a `"depth"` entry hides the object behind things that stand on the ground (park-v1: the tree trunk and the bench). Its depth is one frozen picture, `<folder>/depth/0000.png`, so it cannot flicker: for each pixel `1/zc` (render/README.md) as 16 bits, high byte in red, low in green, scaled by `"inv_zc_max"`. Rules, in the shader:
+
+- The object is a flat card, so it has one depth: `zc` of its foot point.
+- Visible share = `smoothstep(-band, band, zc_background - zc_object)` with the band `band * zc_object`; it multiplies the object's colour and alpha.
+- The ground never hides the object: where the background's `zc` is within the band of the ground's `zc` at that pixel (`h / (q cos θ + sin θ)`, from the camera), the test is skipped, so noise never eats the feet. The cast shadow is drawn only there too, never on the occluders.
+
+Make the depth PNG from a rendered clip's exact depth, or from a prepared background with `prep/depth.py` (`prep/README.md`):
+
+```bash
+.venv/bin/python tools/make_depth_png.py data/clips/park-v1/depth/0000.exr data/clips/park-v1/depth/0000.png park-v1
+```
+
+Walk the fox behind the trunk: `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1`, then W to about Z 9.6 and A / D along the trunk (H shows X and Z; the trunk stands at X 1.2, Z 9.0, the bench at X −1.7, Z 6.7).
 
 ## Shadow darkness
 

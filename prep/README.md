@@ -53,6 +53,18 @@ A video does not show absolute scale: only the ratio of object height to camera 
 
 MoGe-2 and GeoCalib, the plan's first choices, are installed only from GitHub source, which was not allowed on this machine; DepthPro and Depth Anything come from PyPI's `transformers`.
 
+## Depth for occlusion
+
+`prep/depth.py <prepared name> <page name>` runs Depth Anything V2 on `plate.png`, fits its unknown scale and offset so that the ground agrees with the camera in `clip.json` (`1/zc_ground = a / d + b` over the lower 40 % of the picture, away from depth edges, refitted without outliers), prints the ground's leftover error, and writes `data/prepared/<prepared name>/depth/0000.png` and its scale into `web/clips/<page name>.json` (see `web/README.md`, Occlusion). About 20 s on the CPU.
+
+The camera is the one in `clip.json`, with `f` and `theta_deg` from `"setup"` in `web/clips/<page name>.json` when the set-up was saved there: run it again after saving a new set-up. Add the background to `web/clips.json` first (for example `{"name": "park-v1-prepared", "path": "data/prepared/park-v1"}`), then:
+
+```bash
+prep/.venv/bin/python prep/depth.py park-v1 park-v1-prepared
+```
+
+Monocular depth is softer than a rendered depth pass, so use a wider edge on the page, `&band=0.06`. Plan 012 compared bands on `data/prepared/park-v1-exactcam/` (the rendered park-v1's `clip.json`, `atlas.mp4` and `track.json` with the prepared plate), so the camera there is exact and only the depth is estimated.
+
 ## On the page
 
 To try a prepared camera on the page, make a folder in `data/clips/<name>/` with the prepared `clip.json` and `atlas.mp4`, add the name to `web/clips.json`, and open `/web/?bg=<name>`; the object comes from any rendered clip's `object_sheet.png` (see `web/README.md`). With `"sun": null` the page draws no shadow and says so in the H overlay.

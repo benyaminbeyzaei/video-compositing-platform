@@ -48,7 +48,7 @@ def error_stats(per_frame):
     return {"mean": float(np.mean(per_frame)), "max": float(per_frame[worst]), "max_frame": worst}
 
 
-def measure(out_dir, ref_dir, track_file=None, times_file=None):
+def measure(out_dir, ref_dir, track_file=None, times_file=None, mask_file=None):
     out, ref = load_frames(out_dir), load_frames(ref_dir)
     if out.shape != ref.shape:
         sys.exit(f"error: output frames {out.shape[:3]} and reference frames {ref.shape[:3]} "
@@ -61,6 +61,18 @@ def measure(out_dir, ref_dir, track_file=None, times_file=None):
         "error_picture": error_stats([mad(out[i], ref[i], whole) for i in range(n)]),
         "error_box": error_stats([mad(out[i], ref[i], boxes[i]) for i in range(n)]),
     }
+
+    if mask_file is not None:  # error only where the object box overlaps the mask (an occluder), on frames with overlap
+        mask = np.asarray(Image.open(mask_file).convert("L")) > 127
+        per = {}
+        for i, (t, b, l, r) in enumerate(boxes):
+            m = mask[t:b, l:r]
+            if m.any():
+                per[i] = float(np.abs(out[i, t:b, l:r].astype(np.int16) - ref[i, t:b, l:r])[m].mean())
+        if per:
+            worst = max(per, key=per.get)
+            result["error_overlap"] = {"mean": float(np.mean(list(per.values()))), "max": per[worst],
+                                       "max_frame": worst, "frames": len(per)}
 
     if n > 1:
         e = np.array([mad(out[t], out[t - 1], boxes[t]) - mad(ref[t], ref[t - 1], boxes[t])
@@ -85,6 +97,10 @@ def print_table(r):
         s = r[key]
         rows.append((f"{label}, mean", f"{s['mean']:.3f} (0-255)"))
         rows.append((f"{label}, max", f"{s['max']:.3f} (0-255) at frame {s['max_frame']}"))
+    if "error_overlap" in r:
+        s = r["error_overlap"]
+        rows.append(("error, overlap region, mean", f"{s['mean']:.3f} (0-255) over {s['frames']} frames"))
+        rows.append(("error, overlap region, max", f"{s['max']:.3f} (0-255) at frame {s['max_frame']}"))
     if "flicker" in r:
         f = r["flicker"]
         rows.append(("extra flicker, mean", f"{f['mean']:.3f} (0-255)"))
@@ -107,9 +123,10 @@ def main(argv=None):
     p.add_argument("--ref", required=True, help="folder of reference frames, same names and size")
     p.add_argument("--track", help="JSON with frames[i].foot and frames[i].head as [u, v]")
     p.add_argument("--times", help="JSON with fps_target and frame_ms")
+    p.add_argument("--mask", help="PNG, white where an occluder is: adds the error where it overlaps the object box")
     p.add_argument("--json", help="also write all numbers to this file")
     a = p.parse_args(argv)
-    r = measure(a.out, a.ref, a.track, a.times)
+    r = measure(a.out, a.ref, a.track, a.times, a.mask)
     print_table(r)
     if a.json:
         Path(a.json).write_text(json.dumps(r, indent=2))
