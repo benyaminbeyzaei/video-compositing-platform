@@ -2,10 +2,11 @@
 # plate.png (the clean plate) and clip.json with a camera estimated once from the plate and then frozen.
 # Run: prep/.venv/bin/python prep/background.py <video> <name>      -> data/prepared/<name>/
 # Conventions (render/README.md): camera at (0, h, 0) pitched down by theta, no roll; v = cy - f*tan(theta) is the horizon.
-import argparse, json, math, os, subprocess, sys
+import argparse, hashlib, json, math, os, subprocess, sys
 
 import numpy as np
 from PIL import Image
+from scipy.ndimage import maximum_filter1d
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "render"))
@@ -16,6 +17,10 @@ MAX_SIDE, BAND, PLATE_FRAMES = 1280, 512, 30
 GROUND = 0.4      # the lower 40% of the picture is taken as ground
 WARN_PX = 15      # horizon estimates further apart than this need the user's correction
 SKY_CLEAR = 3     # the sky edge counts when it is this many times stronger than any other row change
+MARGIN, BLOCKS, SPAN = 0.04, 16, 0.6   # sky edge: rows ignored at top and bottom, column blocks, share that must agree
+MOTION_PX = 3     # a background drifting more than this is warned about (the page assumes a fixed camera)
+AGREE_PX = 25     # horizon rows this close count as agreeing (confidence)
+FOV_RANGE, FOV_DEFAULT = (35, 80), 55   # horizontal field of view in degrees of real and game cameras for such shots
 DEPTHPRO = "apple/DepthPro-hf"
 DAV2 = "depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf"
 
@@ -122,21 +127,64 @@ def dav2(plate):
 
 
 def sky_edge(plate):
-    """Row of the strongest change in the row-mean colour (the sky/ground line) and how much it beats the runner-up."""
-    m = plate.astype(np.float64).mean(axis=1)
+    """Row of the strongest change in the row-mean colour (the sky/ground line) that spans most of the width, and how much
+    it beats any other row change. The top and bottom MARGIN of the rows and dark rows of one colour (letterbox bars) are
+    ignored; a row spans a column block when the block's own colour changes at least half as much within 3 rows."""
+    p = plate.astype(np.float64)
+    h, w = p.shape[:2]
+    m = p.mean(axis=1)
     g = np.linalg.norm(m[1:] - m[:-1], axis=1)  # g[r]: change between rows r and r + 1
-    r = int(g.argmax())
-    rest = np.delete(g, range(max(0, r - 2), min(len(g), r + 3)))
-    return {"horizon_v": r + 1.0, "strength_ratio": float(g[r] / max(rest.max(), 1e-9))}
+    b = p[:, :w // BLOCKS * BLOCKS].reshape(h, BLOCKS, -1, 3).mean(axis=2)
+    gb = maximum_filter1d(np.linalg.norm(b[1:] - b[:-1], axis=2), 7, axis=0)
+    span = (gb >= 0.5 * g[:, None]).mean(axis=1)
+    # shortcut: only dark bars count, because a flat rendered sky is one colour too; upgrade if light bars turn up.
+    bar = (p.std(axis=1).max(axis=1) < 2) & (m.max(axis=1) < 24)
+    ok = ~bar[:-1] & ~bar[1:]
+    margin = round(MARGIN * h)
+    ok[:margin] = ok[h - 1 - margin:] = False
+    r = int(np.where(ok & (span >= SPAN), g, -1).argmax())
+    if not (ok[r] and span[r] >= SPAN):  # no edge across the picture
+        return {"horizon_v": r + 1.0, "strength_ratio": 0.0, "span": float(span[r])}
+    rest = np.where(ok, g, 0)
+    rest[max(0, r - 2):r + 3] = 0
+    return {"horizon_v": r + 1.0, "strength_ratio": float(g[r] / max(rest.max(), 1e-9)), "span": float(span[r])}
 
 
-def estimate(plate):
-    """Every single estimate, keyed by method. Angles in degrees, rows in pixels (continuous, v down)."""
+def camera_motion(frames, plate):
+    """Largest shift in pixels of any frame against the plate, by phase correlation of the grey pictures (whole pixels)."""
+    h, w = plate.shape[:2]
+    win = np.outer(np.hanning(h), np.hanning(w))
+    ref = np.conj(np.fft.rfft2(plate.mean(axis=2) * win))
+    worst = 0.0
+    for fr in frames:
+        c = np.fft.rfft2(fr.mean(axis=2) * win) * ref
+        r = np.fft.irfft2(c / (np.abs(c) + 1e-9), (h, w))
+        dy, dx = np.unravel_index(r.argmax(), r.shape)
+        worst = max(worst, math.hypot((dy + h // 2) % h - h // 2, (dx + w // 2) % w - w // 2))
+    return worst
+
+
+def cached(path, run):
+    """The model's outputs from path if saved there, else run() and save them (float32 arrays, as the models give)."""
+    if os.path.exists(path):
+        z = np.load(path)
+        return [z[k].astype(np.float64) for k in sorted(z.files)]
+    out = run()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    np.savez(path, *[np.asarray(x, np.float32) for x in out])
+    return [np.asarray(x, np.float64) for x in out]
+
+
+def estimate(plate, cache):
+    """Every single estimate, keyed by method. Angles in degrees, rows in pixels (continuous, v down).
+    The depth models' outputs are kept in the folder cache, under a hash of the plate."""
     h, w = plate.shape[:2]
     cx, cy = w / 2, h / 2
     est = {}
 
-    depth, f = depthpro(plate)
+    key = hashlib.sha1(plate.tobytes()).hexdigest()[:8]
+    depth, f = cached(f"{cache}/depthpro-{key}.npz", lambda: depthpro(plate))
+    f = float(f)
     # Point map in camera coordinates (x right, y down, z forward) for the ground rows, plane fit.
     rows = ground_rows(h)
     v, u = np.meshgrid(rows + 0.5, np.arange(w) + 0.5, indexing="ij")
@@ -151,34 +199,59 @@ def estimate(plate):
                              "h": abs(d), "horizon_v": cy - f * math.tan(theta), "inlier_share": float(share)}
     vh, slope = line_fit(depth)
     est["depthpro_line"] = {"horizon_v": vh, "slope": slope}
-    est["dav2_line"] = {"horizon_v": line_fit(dav2(plate))[0]}
+    est["dav2_line"] = {"horizon_v": line_fit(cached(f"{cache}/dav2-{key}.npz", lambda: [dav2(plate)])[0])[0]}
     est["sky_edge"] = sky_edge(plate)
     return est
 
 
+def fov_deg(f, w):
+    return math.degrees(2 * math.atan(w / 2 / f))
+
+
 def combine(est, w, h):
-    """f: median of the f estimates. Horizon: the sky edge when it is clear, else the median of the depth-based rows;
-    theta from that row and f. h: the metric plane fit when plausible, else 1.6 m."""
+    """Confidence is high when a clear sky edge has a depth-based row within AGREE_PX of it, or the depth-based rows
+    agree within AGREE_PX. High: f is the median of the f estimates (the default field of view when outside the usual
+    range); the horizon is the sky edge when it is clear, else the median of the depth-based rows; h is the metric plane
+    fit when plausible, else 1.6 m. Low: a plausible start instead, from no single doubtful number: the median of all
+    rows, the default field of view, h 1.6 m and occlusion off. theta follows from the horizon row and f.
+    Returns the camera, the warnings, where h came from, and the fields for clip.json."""
     cx, cy = w / 2, h / 2
     f = float(np.median([e["f"] for e in est.values() if "f" in e]))
-    rows = [e["horizon_v"] for e in est.values()]
     sky = est["sky_edge"]
-    if sky["strength_ratio"] >= SKY_CLEAR:
+    depth_rows = [e["horizon_v"] for k, e in est.items() if k != "sky_edge"]
+    rows = depth_rows + ([sky["horizon_v"]] if sky["strength_ratio"] > 0 else [])  # 0: no edge across the picture
+    clear = sky["strength_ratio"] >= SKY_CLEAR
+    high = (clear and min(abs(r - sky["horizon_v"]) for r in depth_rows) <= AGREE_PX
+            or max(depth_rows) - min(depth_rows) <= AGREE_PX)
+    fields = {"confidence": "high" if high else "low", "horizon_spread_px": float(max(rows) - min(rows))}
+    warnings = []
+    f_default = w / 2 / math.tan(math.radians(FOV_DEFAULT) / 2)
+    if high and not FOV_RANGE[0] <= fov_deg(f, w) <= FOV_RANGE[1]:
+        warnings.append(f"estimated field of view {fov_deg(f, w):.0f} deg is outside {FOV_RANGE[0]}..{FOV_RANGE[1]}: "
+                        f"using {FOV_DEFAULT} deg")
+        f = f_default
+    if not high:
+        f, vh = f_default, float(np.median(rows))
+        fields["occlusion"] = "off"
+        warnings.append(f"camera uncertain (horizon estimates {min(rows):.0f} to {max(rows):.0f}): started from their "
+                        f"median, {FOV_DEFAULT} deg field of view, 1.6 m and occlusion off")
+    elif clear:
         vh = sky["horizon_v"]
     else:
-        vh = float(np.median([e["horizon_v"] for k, e in est.items() if k != "sky_edge"]))
-    warnings = []
-    if max(rows) - min(rows) > WARN_PX:
+        vh = float(np.median(depth_rows))
+    if high and max(rows) - min(rows) > WARN_PX:
         warnings.append(f"horizon estimates differ by {max(rows) - min(rows):.1f} px: check the horizon by hand")
     roll = est["depthpro_plane"]["roll_deg"]
     if abs(roll) > 1:
         warnings.append(f"estimated roll {roll:.2f} deg; the page assumes none")
     cam_h, scale_source = est["depthpro_plane"]["h"], "depthpro plane fit (metric depth model)"
-    if not 0.2 <= cam_h <= 50:
+    if not high:
+        cam_h, scale_source = 1.6, "default 1.6 m (camera uncertain)"
+    elif not 0.2 <= cam_h <= 50:
         cam_h, scale_source = 1.6, f"default 1.6 m (depthpro gave an implausible {cam_h:.3g} m)"
         warnings.append("camera height not measured: set the object size by hand")
     cam = {"f": f, "cx": cx, "cy": cy, "h": cam_h, "theta_deg": math.degrees(math.atan2(cy - vh, f))}
-    return cam, warnings, scale_source
+    return cam, warnings, scale_source, fields
 
 
 def main():
@@ -197,23 +270,29 @@ def main():
     plate = np.median(np.stack(read_frames(a.video, w, h, keep)), axis=0).round().astype(np.uint8)
     Image.fromarray(plate).save(f"{out}/plate.png")
     code_x = write_atlas(a.video, out, w, h, fps)
-    codes = [read_code(f, code_x, h) for f in read_frames(f"{out}/atlas.mp4", w, h + BAND, range(2 ** CODE_BITS + 1))]
+    frames = read_frames(f"{out}/atlas.mp4", w, h + BAND, range(2 ** CODE_BITS + 1))
+    codes = [read_code(f, code_x, h) for f in frames]
+    motion = camera_motion([f[:h] for f in frames], plate)
+    del frames
     n = len(codes)  # frames after the constant-rate conversion
     assert codes == list(range(n)), f"atlas frame codes do not read 0..{n - 1}"
     print(f"{a.video}: {w0}x{h0} -> {w}x{h}, {n} frames at {fps:g} fps; plate from {len(keep)} frames")
 
-    est = estimate(plate)
-    cam, warnings, scale_source = combine(est, w, h)
+    est = estimate(plate, f"{out}/cache")
+    cam, warnings, scale_source, fields = combine(est, w, h)
     for k, e in est.items():
         print(f"  {k:15s} " + "  ".join(f"{q}={x:.4g}" for q, x in e.items()))
-    print("  camera          " + "  ".join(f"{q}={x:.4g}" for q, x in cam.items()))
+    print("  camera          " + "  ".join(f"{q}={x:.4g}" for q, x in cam.items()) + f"  confidence={fields['confidence']}")
+    if motion > MOTION_PX:
+        warnings.append(f"the camera moves up to {motion:.0f} px against the plate; the page assumes a fixed camera")
+    print(f"  camera motion   {motion:.1f} px")
     for line in warnings:
         print("  warning:", line)
 
     clip = {
         "name": a.name, "prepared": True, "source": os.path.basename(a.video),
         "width": w, "height": h, "fps": fps, "frames": n,
-        "camera": cam, "scale_source": scale_source, "estimates": est, "warnings": warnings,
+        "camera": cam, **fields, "camera_motion_px": motion, "scale_source": scale_source, "estimates": est, "warnings": warnings,
         "sun": None,
         "atlas": {"width": w, "height": h + BAND, "background": [0, 0, w, h],
                   "frame_code": [code_x, h, CODE_BITS * CODE_SQUARE, BAND],
