@@ -1,12 +1,14 @@
 // Saves the live page's frames as PNGs. The server must already run: python3 -m http.server 8000 --bind 127.0.0.1
-// Usage: node tools/capture.mjs <name> [--query noobject=1] [--frames 0,45,100] [--port 8000]
+// Usage: node tools/capture.mjs <name> [--query noobject=1] [--frames 0,45,100] [--port 8000] [--track walk.json]
+// --track: a JSON {"frames": [{"x", "z"}, ...]} walk to use instead of the background's track.json (a prepared background has none).
 import { chromium } from 'playwright-core';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 const { values: opt, positionals: [name] } = parseArgs({
   allowPositionals: true,
-  options: { query: { type: 'string', default: '' }, frames: { type: 'string' }, port: { type: 'string', default: '8000' } },
+  options: { query: { type: 'string', default: '' }, frames: { type: 'string' }, port: { type: 'string', default: '8000' },
+             track: { type: 'string' } },
 });
 if (!name) throw new Error('usage: node tools/capture.mjs <name> [--query ...] [--frames ...] [--port ...]');
 
@@ -19,6 +21,7 @@ const page = await browser.newPage();
 page.on('pageerror', e => console.error('page error:', e.message));
 await page.goto(`http://127.0.0.1:${opt.port}/web/` + (opt.query ? '?' + opt.query : ''));
 await page.waitForFunction(() => window.ready);
+if (opt.track) await page.evaluate(t => { window.bg.track = t; }, JSON.parse(readFileSync(opt.track, 'utf8')).frames);
 
 const total = await page.evaluate(() => window.bg.clip.frames);
 const frames = opt.frames ? opt.frames.split(',').map(Number) : [...Array(total).keys()];

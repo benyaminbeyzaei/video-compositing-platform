@@ -37,7 +37,7 @@ const OBJS = (await Promise.all(ENTRIES.filter(e => e.kind !== 'background').map
 const SPEED = 2;  // m/s
 const LIMITS = { x: [-6, 6], z: [4, 30] };
 
-const state = { x: 0, z: 8, clock: 0 };  // clock: seconds of video time seen so far
+const state = { x: 0, z: 8 };
 window.state = state;
 let bg = null, obj = null;  // the loaded background and object, see loadBackground and loadObject
 let setup = null;  // the values in use for this pair, see loadSetup
@@ -62,7 +62,7 @@ uniform vec3 shadowRatio;
 uniform bool relit;                                   // the background has light.json: shade the object by it
 uniform vec3 sunDir, sunDir0, ambient, sun, sun0;     // light now and at frame 0 (where ambient is 1), linear, see lightAt
 uniform mat2 sunCard;                                 // columns p and (sx, sz): ground offset from the foot = a*p + y*(sx, sz)
-uniform bool showObject, showCode, useDepth;
+uniform bool showObject, showCode, useDepth, hardMask;  // hardMask: the baseline's alpha thresholded at 0.5 (?mask=hard)
 uniform float invZcMax, band;                         // depth PNG scale (tools/make_depth_png.py); band: share of zc
 out vec4 outColor;
 
@@ -116,7 +116,9 @@ void main() {
 
   float t = pos.y / fwd;  // hit the card plane Z = pos.y
   vec2 ay = vec2(t * p - pos.x, h - t * down);
-  vec4 o = objectAt(ay) * max(inFront, ground);
+  vec4 o = objectAt(ay);
+  if (hardMask) o = o.a >= 0.5 ? vec4(o.rgb / o.a, 1.0) : vec4(0.0);  // colour is premultiplied: undo it
+  o *= max(inFront, ground);
   if (relit && o.a > 0.0) {  // keep the picture's detail, times (shading now / shading at frame 0), in linear values
     vec4 e = sheetAt(normals, ay);
     vec3 n = normalize(e.rgb / max(e.a, 1e-3) * 2.0 - 1.0);  // the sheet is premultiplied: undo it, then n * 0.5 + 0.5
@@ -151,6 +153,7 @@ gl.uniform1i(u('depth'), 2);
 gl.uniform1i(u('normals'), 3);
 gl.uniform1f(u('band'), +(params.get('band') ?? 0.015));  // occlusion edge width as a share of zc
 gl.uniform1i(u('showObject'), params.has('noobject') ? 0 : 1);
+gl.uniform1i(u('hardMask'), params.get('mask') === 'hard' ? 1 : 0);
 
 function newTexture(unit) {
   const tex = gl.createTexture();
@@ -189,13 +192,15 @@ async function loadObject(name) {
   const bitmap = await createImageBitmap(await getBlob(dir + 'object_sheet.png'),
                                          { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const normals = await optionalTexture(dir + NORMALS_FILE, 3);  // a rendered clip, or prep/normals.py
-  if (!normals && params.has('normals')) throw new Error(`${name} has no ${NORMALS_FILE}: run prep/normals.py`);
+  // ?normals= set but this object has no such sheet: shade it without normals (one gain per channel) and say so.
+  const normalsNote = !normals && params.has('normals') ? `${name} has no ${NORMALS_FILE}: shaded without normals (run prep/normals.py)` : '';
+  if (normalsNote) overlay.hidden = false;
   // shortcut: the whole loop is one texture, fine for tens of 512 px frames; a long object video needs a video or a texture array.
   const tex = newTexture(1);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
   bitmap.close();
   if (obj) for (const t of [obj.tex, obj.normals]) if (t) gl.deleteTexture(t);
-  obj = { name, dir, clip, tex, sheet: clip.object_sheet, normals };
+  obj = { name, dir, clip, tex, sheet: clip.object_sheet, normals, normalsNote };
   gl.uniform2f(u('sheetSize'), obj.sheet.columns * obj.sheet.tile, obj.sheet.rows * obj.sheet.tile);
   gl.uniform2fv(u('foot'), clip.tile.foot);
 }
@@ -208,7 +213,9 @@ async function loadBackground(name) {
   const track = (await getOptionalJson(dir + 'track.json'))?.frames ?? null;  // only the benchmark and the capture replay it
   // shadow: shadow-to-lit brightness ratio per channel, from tools/shadow_ratio.py; setup and objects: saved set-up values
   const settings = await getOptionalJson(`clips/${name}.json`);
-  const light = (await getOptionalJson(dir + (params.get('light') === 'estimated' ? 'light_estimated.json' : 'light.json')))?.frames ?? null;
+  // ?light=off: frame 0's light in every frame, as if the clip had no light.json
+  const light = params.get('light') === 'off' ? null
+    : (await getOptionalJson(dir + (params.get('light') === 'estimated' ? 'light_estimated.json' : 'light.json')))?.frames ?? null;
   if (params.get('light') === 'estimated' && !light) throw new Error(`${name} has no light_estimated.json: run tools/estimate_light.py`);
   // shortcut: the whole atlas is fetched into memory (python's http.server has no Range requests, Chrome cannot seek without them); upgrade for clips of more than a few hundred MB.
   const src = URL.createObjectURL(await getBlob(dir + 'atlas.mp4'));
@@ -241,7 +248,7 @@ async function loadBackground(name) {
     gl.uniform1f(u('invZcMax'), settings.depth.inv_zc_max);
   }
   gl.uniform1i(u('useDepth'), depthTex ? 1 : 0);
-  lastMediaTime = lastNow = lastIndex = null;
+  lastNow = lastIndex = index = null;
 
   const cam = clip.camera, A = clip.atlas;
   canvas.width = clip.width;
@@ -287,7 +294,7 @@ function setShadow([dx, dy, dz], shadow) {
   const sunLen = Math.hypot(dx, dz);
   // p: horizontal unit vector at a right angle to the sun, with positive X so the picture is not mirrored.
   gl.uniformMatrix2fv(u('sunCard'), false, [-dz / sunLen, dx / sunLen, -dx / dy, -dz / dy]);
-  gl.uniform3fv(u('shadowRatio'), shadow);
+  gl.uniform3fv(u('shadowRatio'), params.get('shadow') === '0' ? [1, 1, 1] : shadow);  // ?shadow=0: no cast shadow
 }
 
 // The user's light turn (keys ; ' 9 0, L resets): compass and height change in degrees, on top of the clip's light.
@@ -403,7 +410,7 @@ function switchTo(objName, bgName) {
       if (!(fu >= 0 && fu < bg.clip.width && fv >= 0 && fv < bg.clip.height))
         Object.assign(state, bg.track ? { x: bg.track[0].x, z: bg.track[0].z } : { x: 0, z: 8 });
       if (!capturing) {
-        frameHandle = video.requestVideoFrameCallback(onFrame);
+        frameHandle = video.requestVideoFrameCallback(onVideoFrame);
         await video.play();
       }
     }
@@ -519,49 +526,50 @@ function showInfo() {
   overlay.textContent = `${errorText}object ${obj.name}  background ${bg.name}
 X ${state.x.toFixed(2)}  Z ${state.z.toFixed(2)}  ${(1000 / ms).toFixed(1)} fps
 foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
-${angle}${prepared}
+${angle}${prepared}${obj.normalsNote ? '\nnote: ' + obj.normalsNote : ''}
 horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
 object height ${setup.object_height.toFixed(3)} m  (H / h ${(setup.object_height / bg.clip.camera.h).toFixed(4)})
 ${turn[0] || turn[1] ? `light turned ${turn[0].toFixed(1)} deg, height ${turn[1].toFixed(1)} deg (L resets)  ` : ''}${bg.light ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
 }
 
-// Benchmark: replay track.json for 600 presented frames and time them.
+// Benchmark: replay track.json for 600 presented video frames and time them, and the screen refreshes drawn meanwhile.
 const bench = params.has('bench');
 const BENCH_FRAMES = 600;
-const frameMs = [];
+const frameMs = [], displayMs = [];  // time between new video frames; time between screen refreshes (drawn or not)
 let skipped = 0, repeated = 0, lastIndex = null;
-// per presented frame: [video frame, time in ms, meta.presentedFrames, callback delay, upload, draw (ms, CPU side), GPU ms or null]
+// per presented video frame: [video frame, time in ms, meta.presentedFrames, callback delay, upload, first draw (ms, CPU side),
+// GPU ms of upload + first draw or null]
 const benchLog = window.benchLog = [];
 const timer = bench ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null;  // GPU time of upload + draw, if offered
-let query = null, queryRow = null;
+let query = null, queryOpen = null, queryRow = null;
 
 function showBench() {
   const ext = gl.getExtension('WEBGL_debug_renderer_info');
   const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-  const sorted = [...frameMs].sort((a, b) => a - b);
-  const pick = q => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))].toFixed(2);
+  const stats = ms => { const s = [...ms].sort((a, b) => a - b), pick = q => +s[Math.min(s.length - 1, Math.floor(q * s.length))].toFixed(2);
+    return { median: pick(0.5), p95: pick(0.95), max: s.at(-1) }; };
+  const video = stats(frameMs), display = stats(displayMs);
   const software = /SwiftShader|llvmpipe/i.test(renderer);
   const box = document.getElementById('bench');
   box.hidden = false;
   box.innerHTML = `${software ? '<p class="warn">Software rendering: these timings do not reflect a graphics chip.</p>' : ''}
-<p>median ${pick(0.5)} ms, 95th percentile ${pick(0.95)} ms, max ${sorted.at(-1).toFixed(2)} ms,
-video frames skipped ${skipped}, shown twice ${repeated}, renderer: ${renderer}</p><textarea readonly></textarea>`;
-  box.querySelector('textarea').value = JSON.stringify({ fps_target: bg.clip.fps, frame_ms: frameMs, renderer });
-  window.benchResult = { skipped, repeated, renderer, median: +pick(0.5), p95: +pick(0.95), max: sorted.at(-1) };
+<p>video frames: median ${video.median} ms, 95th percentile ${video.p95} ms, max ${video.max.toFixed(2)} ms,
+skipped ${skipped}, shown twice ${repeated}; screen refreshes: median ${display.median} ms, 95th percentile
+${display.p95} ms, max ${display.max.toFixed(2)} ms; renderer: ${renderer}</p><textarea readonly></textarea>`;
+  box.querySelector('textarea').value = JSON.stringify({ fps_target: bg.clip.fps, frame_ms: frameMs, display_ms: displayMs, renderer });
+  window.benchResult = { skipped, repeated, renderer, ...video,
+                         display_median: display.median, display_p95: display.p95, display_max: display.max };
 }
 
-// The atlas video is the only clock: everything happens when it presents a new frame.
-let capturing = false, lastMediaTime = null, lastNow = null;
+// The atlas video is the only clock for what is shown: each new video frame is uploaded once, when it is presented
+// (onVideoFrame), and the picture is drawn on every screen refresh with the newest frame (onRefresh), so the keys
+// respond at the display's rate even on a 25 fps clip. index: the uploaded video frame, null until one arrived.
+let capturing = false, lastNow = null, index = null, lastRefresh = null, lastDrawn = null, lastDraw = null;
 
-function onFrame(now, meta) {
+function onVideoFrame(now, meta) {
   if (capturing) return;
   const { fps, frames } = bg.clip;
-  let dt = lastMediaTime === null ? 0 : meta.mediaTime - lastMediaTime;
-  if (dt < 0) dt += video.duration;  // the loop wrapped
-  lastMediaTime = meta.mediaTime;
-  state.clock += dt;
-
-  const index = Math.round(meta.mediaTime * fps) % frames;
+  index = Math.round(meta.mediaTime * fps) % frames;
   if (bench) {
     if (lastIndex !== null) {
       const step = (index - lastIndex + frames) % frames;
@@ -570,10 +578,8 @@ function onFrame(now, meta) {
       frameMs.push(now - lastNow);
     }
     lastIndex = index;
-    if (bg.track) Object.assign(state, { x: bg.track[index].x, z: bg.track[index].z });
-  } else {
-    move(dt);
   }
+  lastNow = now;
 
   const t0 = performance.now();
   if (query && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) {  // a disturbed ("disjoint") timing is dropped
@@ -581,25 +587,47 @@ function onFrame(now, meta) {
     gl.deleteQuery(query);
     query = null;
   }
-  const q = timer && !query ? gl.createQuery() : null;  // one query in flight at a time
-  if (q) gl.beginQuery(timer.TIME_ELAPSED_EXT, q);
+  if (timer && !query && !queryOpen) {  // one query in flight at a time; onRefresh ends it after the next draw
+    queryOpen = gl.createQuery();
+    gl.beginQuery(timer.TIME_ELAPSED_EXT, queryOpen);
+  }
   upload();
-  const t1 = performance.now();
-  draw(index);
-  if (q) { gl.endQuery(timer.TIME_ELAPSED_EXT); query = q; }
   if (bench) {
-    benchLog.push([index, now, meta.presentedFrames, t0 - now, t1 - t0, performance.now() - t1, null]);
-    if (q) queryRow = benchLog.at(-1);
+    benchLog.push([index, now, meta.presentedFrames, t0 - now, performance.now() - t0, null, null]);
+    if (queryOpen) queryRow = benchLog.at(-1);
   }
 
-  if (lastNow !== null) fpsWindow.push(now - lastNow);
-  if (fpsWindow.length > 30) fpsWindow.shift();
-  lastNow = now;
-  showInfo();
-
   if (bench && frameMs.length >= BENCH_FRAMES) { video.pause(); showBench(); return; }
-  frameHandle = video.requestVideoFrameCallback(onFrame);
+  frameHandle = video.requestVideoFrameCallback(onVideoFrame);
 }
+
+function onRefresh(now) {
+  if (capturing) return;
+  requestAnimationFrame(onRefresh);
+  const dt = lastRefresh === null ? 0 : Math.min(0.1, (now - lastRefresh) / 1000);  // a hidden tab pauses rAF: no jump
+  if (bench && lastRefresh !== null && index !== null && !window.benchResult) displayMs.push(now - lastRefresh);
+  lastRefresh = now;
+  if (bench) { if (index !== null && bg.track) Object.assign(state, { x: bg.track[index].x, z: bg.track[index].z }); }
+  else move(dt);
+  if (index === null) return;  // no frame of this background uploaded yet
+  // Draw only when the picture would change: the canvas keeps the last one (preserveDrawingBuffer). Drawing on every
+  // refresh with nothing new made video frames arrive late in headless runs (plan 016: 95th percentile 50 ms, not 33.4).
+  const drawn = [index, state.x, state.z, turn[0], turn[1], setup, obj, performance.now() < horizonUntil];
+  if (lastDrawn && drawn.every((v, k) => v === lastDrawn[k])) return;
+  lastDrawn = drawn;
+
+  const t0 = performance.now();
+  draw(index);
+  const row = benchLog.at(-1);
+  if (row && row[5] === null) row[5] = performance.now() - t0;
+  if (queryOpen) { gl.endQuery(timer.TIME_ELAPSED_EXT); query = queryOpen; queryOpen = null; }
+
+  if (lastDraw !== null) fpsWindow.push(now - lastDraw);  // the overlay's fps: pictures drawn, not screen refreshes
+  lastDraw = now;
+  if (fpsWindow.length > 30) fpsWindow.shift();
+  showInfo();
+}
+requestAnimationFrame(onRefresh);
 
 // Capture: draw frame i of the background with the object at walk position i; rejects if the frame code is not i.
 window.renderFrame = async i => {

@@ -1,0 +1,89 @@
+# Interactive video compositing: report
+
+Every number comes from `docs/results.json` (written by `tools/evaluate.py`, marked "results") or from a plan's `Result` section (marked "plan NNN").
+
+## 1. The task and our approach
+
+The task: insert an object into a background video so that it belongs there, consistently from frame to frame, while the user moves it in real time. Entries are ranked on consistency, then resolution and detail against a public compositing baseline, then frame rate, with a bonus for user-controlled light. Ours runs in Chrome; the object walks with W, A, S, D.
+
+Approach: prepare once offline, freeze every per-clip value, composite live in one shader. Offline we estimate the background's camera, one depth picture and its light, and cut the object out of its video into one sheet of pictures with surface normals. Frozen values cannot flicker. One WebGL 2 fragment shader draws the video frame, the object as a flat card at its foot point, a cast shadow (the same picture on a card facing the sun), occlusion against the frozen depth, and shading by the scene's or the user's light.
+
+To measure it we rendered five Blender clips with exact ground truth: `lawn-v1` (a robot), `meadow-v1` and `park-v1` (a fox; park has a tree and a bench), `lawn-cloud-v1` and `lawn-sunmove-v1` (changing light), each with a reference: the object rendered into the scene.
+
+## 2. How to run it
+
+The demo on a rendered clip, and from two video files (fixed-camera background; object in front of a plain backdrop):
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1    # then http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1
+prep/.venv/bin/python prep/pair.py background.mp4 object.mp4 --name mine --object-height 1.75
+```
+
+`pair.py` prints the page address. Set-up and keys: `README.md`, `web/README.md`. `tools/evaluate.py` regenerates the results (a full run with `--force`: 31.5 min, plan 016); `tools/demo.mjs` records the seven demo videos into `data/out/demo/`.
+
+## 3. Results
+
+### Consistency and accuracy (results)
+
+Object-box error: mean absolute colour difference (0 to 255) around the object against the reference, over 150 frames. Extra flicker: how much more that box changes between frames than in the reference; zero matches the reference, negative means it changes less (the bare background is the most negative). The **plain composite** is the baseline: segmentation plus alpha compositing, the object pasted with alpha cut at 0.5, no shadow, no occlusion, no relighting (`?shadow=0&mask=hard&occlusion=0&light=off`). Full table: `docs/results.md`.
+
+| clip | bare background | plain composite | **ours** | ours from plain videos | extra flicker mean / max, plain → ours |
+|---|---|---|---|---|---|
+| lawn-v1 | 7.615 | 3.735 | **3.419** | | 0.310 / 1.401 → 0.412 / 1.384 |
+| meadow-v1 | 8.572 | 7.857 | **7.648** | 9.588 | −0.032 / 1.627 → 0.224 / 1.591 |
+| park-v1 | 5.256 | 4.862 | **4.416** | 6.328 | −0.237 / 3.744 → −0.315 / 0.927 |
+| lawn-cloud-v1 | 6.825 | 4.143 | **3.115** | | 0.755 / 2.455 → 0.407 / 1.322 |
+| lawn-sunmove-v1 | 7.110 | 4.503 | **3.715** | | 0.615 / 2.214 → 0.476 / 1.512 |
+
+- Ours is below the plain composite on every clip, most where the light changes.
+- Flicker: ours is closer to the reference on cloud and sunmove, **further from it on lawn-v1 and meadow-v1**. On lawn-v1 the shadow causes most of it: shadow off gives 0.207. On park-v1 the worst pop drops from 3.744 to 0.927 (the fox no longer pops out of the bench), while the mean moves slightly further from zero.
+- On park-v1 the error where the object overlaps the tree and bench drops from 4.813 (occlusion off) to 3.068.
+- **The "ours" rows use the renderer's exact camera, sun, depth, normals and light**, and a shadow darkness measured from the reference. They show the compositing, not the estimation. The "from plain videos" rows use none of that: `prep/` made both from two videos, given only the object's height.
+
+Each feature's worth (ours with it off, minus ours): shadow +0.10 to +0.22 on all clips; soft edge +0.06 to +0.10 (the hard mask also raises flicker on every clip); occlusion +0.25 on park-v1; relighting +0.82 on cloud, +0.96 on sunmove.
+
+### Resolution and detail (results)
+
+The page draws at the background's size: 1280 × 720 for every rendered clip. Prepared backgrounds keep 720 lines on the short side and are never scaled up (plan 016).
+
+Detail: mean brightness-gradient strength inside the reference's object mask, page over reference (1.0 = as sharp as the truth). It is valid only where the reference's object has the flat picture's outline, the robot clips: lawn-v1 0.872 (plain composite 0.899), lawn-cloud-v1 0.841, lawn-sunmove-v1 0.829, so 13 to 17 % less sharp. Relighting lowers the object's contrast too (off: cloud 1.103). On the fox clips the outline differs, so the number measures that mismatch and is not reported (park-v1 reads 1.25).
+
+### Frame rate
+
+A frame costs 0.4 to 0.6 ms of CPU for the video upload, 0.1 to 0.3 ms to draw, and 0.7 to 1.0 ms of GPU in a window or 3.2 to 3.9 ms headless (plan 015). With every feature on, **headless Chrome on this laptop's Intel graphics** gave a video-frame median of 33.3 ms, 95th percentile 33.4 ms and 0 to 3 skipped of 600 in all 15 runs (plan 015). The page now also draws on screen refreshes where something changed, so the keys respond at 60 Hz even on a 25 fps clip: refreshes 16.7 ms, video frames 33.4 ms at the 95th percentile in 11 of 12 runs on 30 fps clips (one: 50 ms) (plan 016; details in `web/README.md`).
+
+**These are headless numbers only.** The visible window was measured on a locked screen and is bimodal; a plain `<video>` without WebGL drops frames the same way there, so that is Chrome's video presentation, not the page (plan 015). **No visible window on an unlocked screen and no course GPU were measured.**
+
+### Which estimate costs the most
+
+The **focal length**. Correcting it lowered the object-box error on a prepared lawn from 5.136 to 3.912 (plan 011). On meadow-v1 it is 80.7 % too long, the walk lands 261.4 px from the true foot, and **the confidence still says "high"**: it judges only the horizon (plan 017). So "from plain videos" on meadow-v1 (9.588) is near the bare background: the fox is mostly outside the box. On park-v1 the field-of-view limits bring it to −1.2 % and 10.8 px, with confidence "low", so occlusion starts off (plan 017). The camera height is never measured: DepthPro's guess or 1.6 m, so the object's size is set by hand (plan 009).
+
+## 4. The bonus: light the user controls
+
+`;` `'` turn the light around the vertical, `9` `0` lower and raise it. The shadow and the object's shading follow together, on any pair, while the video plays (plan 014). The shading is the object's own picture times (shading under the turned light / shading under the clip's light), per pixel, from surface normals.
+
+- **Estimated from the colour video, for a prepared object** (`pair.py` makes them; `&normals=model`): the mask (BiRefNet) and the normals (Depth Anything V2 Small on the cut-out pictures; 29.6° from the engine's normals on lawn-sunmove-v1, plan 014). **Only normals and depth are estimated as shape data; no albedo** (the ratio needs none).
+- **Estimated for a prepared background:** the camera, one depth picture (Depth Anything V2 Metric Outdoor Base), and light changes from brightness only: at most 0.0070 off on the cloud clip, but a turning sun reads as up to 0.27 too strong (plan 008).
+- **Not estimated:** the sun's direction in a prepared background (a default 45° sun until the keys turn it) and its shadow darkness (0.65); the object video's tilt (taken as level). On rendered clips normals, light and darkness are the engine's or measured from the reference.
+- Normals on lawn-sunmove-v1: exact 3.715, inflated mask 3.777, model 3.538 (plan 014). **That the model beats the exact normals is not explained** (smoothing the exact ones did not reproduce it), so it is not claimed as a win.
+
+## 5. Limits
+
+- **Flat card.** Seen from the side the outline is wrong (the fox walking at an angle, plans 004, 006); the shadow has the front view's outline (plan 005); one depth hides a near leg too early (plan 012).
+- **Shadow and light.** Shadow only on flat ground, weaker on low grass near the camera (plan 012). No shadows on the object, none on itself, highlights fixed, background never relit (plan 014). The object is assumed lit like the background's first frame (plan 006).
+- **Camera.** Focal length from one model, 81 % off on meadow-v1 with confidence "high"; scale unknown. Without sky the horizon is a guess (247 px spread on the garden video), and the object floats until the user sets it (plans 013, 017).
+- **No moving camera** (the garden drifts 6.1 px, plan 017). **No moving occluders** (one frozen depth).
+- **Objects tested only on plain backdrops**; the cut-out's foot point is 15 to 26 px off (plans 010, 013).
+- **Length.** A background is cut to its first 256 frames (8.5 s at 30 fps); an object loop to its first 90 frames (plan 016).
+- **Estimated depth**: trunk 10.3 % too far, 6 % edge band (plan 012); on a wrong camera it can hide the object, so low confidence starts with occlusion off (plans 013, 017).
+- sRGB blending, not linear; the same walk limits (X ±6 m, Z 4 to 30 m) for every background; the fox's drawn top is about 0.63 m against its nominal 0.6 m (plan 006).
+- **Unexplained:** extra flicker rose from 0.348 to 0.412 when the object moved from the video tile to an exact sheet (plan 006); the prepared object's lower extra flicker (plan 010).
+
+## 6. Not done, not checked
+
+- **GenCompositor was not run**: the brief's baseline is segmentation plus alpha compositing, which the plain composite covers (milestone review).
+- No visible window on an unlocked screen, no course GPU, Chrome on one laptop only (plan 015).
+- Keys were driven by scripts, never pressed by hand; demo 1's walk is scripted positions.
+- The "from plain videos" rows have no hand set-up; set-up pairs were measured only in plans 011 and 013.
+- The 256-frame cut was checked on a synthetic video up to the atlas, not a whole run.
+- The garden pair's person is in no demo (his licence page was never checked); the garden video is CC BY-SA 4.0, attributed in `render/ASSETS.md`. Depth Anything V2 Metric Base is non-commercial (milestone review).

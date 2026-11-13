@@ -27,15 +27,15 @@ def shadow_ratio(ref, bg, foot, head, obj=None):
     return r[shadow].mean(axis=0)
 
 
-def object_mask(tile_png, tile, height, foot, head, shape):
+def object_mask(tile_png, tile, height, foot, head, shape, size_filter=ImageFilter.MaxFilter(7), level=0):
     """The object's alpha tile scaled so `height` metres match foot - head (track.json puts the head one object
-    height above the foot), its foot pixel on `foot`, grown by 3 px."""
+    height above the foot), its foot pixel on `foot`, grown by 3 px (or changed by `size_filter`), alpha above `level`."""
     s = (foot[1] - head[1]) / (height * tile['px_per_m'])
     alpha = Image.open(tile_png).getchannel('A')
     alpha = alpha.resize((round(alpha.width * s), round(alpha.height * s)), Image.BILINEAR)
     canvas = Image.new('L', (shape[1], shape[0]))
     canvas.paste(alpha, (round(foot[0] - tile['foot'][0] * s), round(foot[1] - tile['foot'][1] * s)))
-    return np.asarray(canvas.filter(ImageFilter.MaxFilter(7))) > 0
+    return np.asarray(canvas.filter(size_filter)) > level
 
 
 def load(path):

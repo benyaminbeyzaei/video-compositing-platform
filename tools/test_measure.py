@@ -7,7 +7,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from measure import measure
+from PIL import ImageFilter
+
+from measure import detail_ratio, measure
 
 H, W, N, SQ = 48, 160, 60, 8  # 60 frames so two spikes can stand 3 std above the mean
 
@@ -125,3 +127,11 @@ def test_overlap_region_counts_only_masked_pixels_in_frames_with_overlap(ref, tm
     expected = np.mean([frames[i][16:32, max(20, 6 + 2 * i):min(24, 22 + 2 * i)].mean() for i in hits])
     assert r["error_overlap"]["frames"] == len(hits) < N
     assert r["error_overlap"]["mean"] == pytest.approx(expected, rel=0.05)
+
+
+def test_detail_ratio_is_one_for_itself_and_lower_when_blurred():
+    sharp = np.random.default_rng(1).integers(0, 256, (2, H, W, 3)).astype(np.uint8)
+    blurred = np.stack([np.asarray(Image.fromarray(f).filter(ImageFilter.GaussianBlur(1.5))) for f in sharp])
+    masks = [np.ones((H, W), bool)] * 2
+    assert detail_ratio(sharp, sharp, masks) == pytest.approx(1.0)
+    assert detail_ratio(blurred, sharp, masks) < 0.8
