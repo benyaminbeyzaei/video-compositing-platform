@@ -212,8 +212,10 @@ async function loadBackground(name) {
   if (params.get('light') === 'estimated' && !light) throw new Error(`${name} has no light_estimated.json: run tools/estimate_light.py`);
   // shortcut: the whole atlas is fetched into memory (python's http.server has no Range requests, Chrome cannot seek without them); upgrade for clips of more than a few hundred MB.
   const src = URL.createObjectURL(await getBlob(dir + 'atlas.mp4'));
-  // Depth of the background (one frozen picture) for occlusion, when web/clips/<bg>.json has its scale; ?occlusion=0 turns it off.
-  const depthBitmap = settings?.depth && params.get('occlusion') !== '0' ? await createImageBitmap(
+  // Depth of the background (one frozen picture) for occlusion, when web/clips/<bg>.json has its scale; ?occlusion=0 turns it off,
+  // and so does "occlusion": "off" in clip.json (an uncertain camera) unless ?occlusion=1.
+  const occlusion = params.get('occlusion') ?? (clip.occlusion === 'off' ? '0' : '1');
+  const depthBitmap = settings?.depth && occlusion !== '0' ? await createImageBitmap(
     await getBlob(dir + 'depth/0000.png'), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) : null;
 
   if (video) {
@@ -229,6 +231,7 @@ async function loadBackground(name) {
   video.loop = true;
   video.playsInline = true;
   bg = { name, clip, track, settings, light };
+  if (clip.confidence === 'low') overlay.hidden = false;  // so the user sees the hint without pressing H
   if (depthTex) gl.deleteTexture(depthTex);
   depthTex = null;
   if (depthBitmap) {
@@ -511,7 +514,8 @@ function showInfo() {
                            (Math.hypot(...s1) * Math.hypot(...s2)))) * 180 / Math.PI).toFixed(1)} deg` : 'sun angle unknown';
   const [az, el] = sunAngles(turned(setup.sun));
   const shadowDefault = setup.sun === DEFAULT_SUN || setup.shadow === DEFAULT_SHADOW ? '  shadow: default' : '';
-  const prepared = bg.clip.prepared ? `\ncamera: estimated (${bg.clip.scale_source ?? ''})${(bg.clip.warnings ?? []).map(w => '\nwarning: ' + w).join('')}` : '';
+  const uncertain = bg.clip.confidence === 'low' ? '\ncamera uncertain: press [ and ] to set the horizon' : '';
+  const prepared = bg.clip.prepared ? `${uncertain}\ncamera: estimated (${bg.clip.scale_source ?? ''})${(bg.clip.warnings ?? []).map(w => '\nwarning: ' + w).join('')}` : '';
   overlay.textContent = `${errorText}object ${obj.name}  background ${bg.name}
 X ${state.x.toFixed(2)}  Z ${state.z.toFixed(2)}  ${(1000 / ms).toFixed(1)} fps
 foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}

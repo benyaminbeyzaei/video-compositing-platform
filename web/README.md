@@ -73,7 +73,7 @@ Estimation gets the horizon, the object's size, the field of view and the sun wr
 | `/web/` | the live page, object and background `lawn-v1` |
 | `/web/?obj=meadow-v1&bg=park-v1` | a chosen pair; the address follows every switch, so it can be copied and linked |
 | `/web/?noobject=1` | the background only |
-| `/web/?obj=park-v1&bg=park-v1&occlusion=0` | occlusion off (the object is drawn over everything) |
+| `/web/?obj=park-v1&bg=park-v1&occlusion=0` | occlusion off (the object is drawn over everything); a prepared background with `"occlusion": "off"` (camera confidence low, `prep/README.md`) starts like this and opens the H overlay with a hint; `&occlusion=1` turns it on |
 | `/web/?bg=park-v1&band=0.03` | a wider occlusion edge (share of the depth, default 0.015) |
 | `/web/?obj=lawn-cloud-v1&bg=lawn-cloud-v1&light=estimated` | the light from `light_estimated.json` (`tools/estimate_light.py`) instead of `light.json` |
 | `/web/?obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&normals=model` | the object's normals for shading: `exact` (the engine's `object_normal_sheet.png`, the default), `inflate` or `model` (`prep/normals.py`, from the object's pictures only); an error in the overlay if the sheet is missing |

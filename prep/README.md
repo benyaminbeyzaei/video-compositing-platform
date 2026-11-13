@@ -6,7 +6,8 @@
 |---|---|
 | `atlas.mp4` | the video (long side scaled down to 1280 if larger, even sizes) on the top rows, a black band of 512 rows below it, and the frame code (eight 32 × 32 squares, MSB first) at the right end of the band; same settings as `render/README.md` |
 | `plate.png` | the clean plate: per-pixel median over 30 evenly spaced frames |
-| `clip.json` | the same shape as a rendered clip's, plus `"prepared": true`, `"camera"` (estimated once from the plate, then frozen), `"estimates"` (every single estimate), `"scale_source"`, `"warnings"` and `"sun": null` |
+| `clip.json` | the same shape as a rendered clip's, plus `"prepared": true`, `"camera"` (estimated once from the plate, then frozen), `"confidence"`, `"horizon_spread_px"`, `"occlusion": "off"` when the confidence is low, `"camera_motion_px"`, `"estimates"` (every single estimate), `"scale_source"`, `"warnings"` and `"sun": null` |
+| `cache/` | the depth models' outputs on the plate (`depthpro-<hash of the plate>.npz`, `dav2-….npz`), so a second run on the same video takes seconds |
 
 ## Set-up
 
@@ -24,7 +25,7 @@ Model weights (about 2.2 GB) download into `data/weights/hf/` on the first run.
 
 ```bash
 prep/.venv/bin/python prep/background.py <video> <name>
-prep/.venv/bin/python prep/score_background.py <name>   # only for our rendered clips: compares with data/clips/<name>/
+prep/.venv/bin/python prep/score_background.py <name>   # only for our rendered clips, one line per name (below)
 ```
 
 A rendered clip's input video, if `preview/background.mp4` is not the full clip:
@@ -45,9 +46,27 @@ All on the clean plate, camera conventions as in `render/README.md` (horizon row
 | `depthpro_plane` | Apple DepthPro (metric depth and focal length); RANSAC plane through the 3D points of the lower 40% of the picture | f, θ, roll, h, horizon row, inlier share |
 | `depthpro_line` | on flat ground 1/depth is linear in the row and zero at the horizon: line through DepthPro's 1/depth per row | horizon row |
 | `dav2_line` | the same line fit on Depth Anything V2 (metric, outdoor) | horizon row |
-| `sky_edge` | the row where the row-mean colour changes most, and how many times stronger it is than any other row | horizon row |
+| `sky_edge` | the row where the row-mean colour changes most, among rows whose change spans at least 60 % of the width (16 column blocks; a block agrees when its own change within 3 rows is at least half the row's), ignoring the top and bottom 4 % of rows and dark one-colour rows (letterbox bars); how many times stronger it is than any other row change (0 when no row spans the width) | horizon row |
 
-Combining rule: f is the median of the f estimates (only DepthPro gives one). The horizon is `sky_edge` when its strength ratio is at least 3, otherwise the median of the depth-based rows; θ follows from that row and f. h is DepthPro's plane distance when it lies between 0.2 and 50 m, otherwise 1.6 m (`scale_source` says which). A warning is written when the horizon estimates differ by more than 15 px, when the roll is above 1°, or when h was not measured.
+**Confidence** (`"confidence"` in `clip.json`): `high` when the sky edge is clear (strength ratio at least 3) and a depth-based row lies within 25 px of it, or when the depth-based rows agree within 25 px; otherwise `low`. `"horizon_spread_px"` is the distance between the highest and the lowest horizon estimate.
+
+Combining rule, confidence high: f is the median of the f estimates (only DepthPro gives one), replaced by a 55° horizontal field of view when it is outside 35° to 80° (with a warning). The horizon is `sky_edge` when it is clear, otherwise the median of the depth-based rows; θ follows from that row and f. h is DepthPro's plane distance when it lies between 0.2 and 50 m, otherwise 1.6 m (`scale_source` says which). A warning is written when the horizon estimates differ by more than 15 px, when the roll is above 1°, when h was not measured, and when the background moves more than 3 px against the plate (`"camera_motion_px"`: largest shift of any frame, phase correlation; nothing is stabilised).
+
+Confidence low: no single doubtful number is used. The start is the median of all horizon rows, 55°, h = 1.6 m, and `"occlusion": "off"`, so a depth fitted to a wrong ground cannot hide the object (`?occlusion=1` forces it on). The page opens the H overlay with "camera uncertain: press [ and ] to set the horizon": put the red line on the horizon with `[` `]`, then size and field of view as in "From two video files to the demo" below.
+
+No second opinion on f could be added: no single-image calibration model installs from PyPI with plain weights (GeoCalib, PerspectiveFields, MoGe, AnyCalib and DeepCalib are not on PyPI; DepthPro is the only model in `transformers` 5.22 that gives a focal length), and depth alone cannot give f: a flat ground unprojected with any f is still a flat plane with the same horizon row.
+
+`score_background.py` finds the truth from the prepared video's name (`data/prepared/inputs/lawn-v1.mp4` scores against `data/clips/lawn-v1/`), or else from the prepared name, and prints per name the horizon row, f, θ and object height errors, h_est / h_true, how far the walk lands from the true foot pixel (mean / max over the frames), and the confidence. Plan 017's results (prepared as `data/prepared/p017-<clip>/`):
+
+| clip | horizon | f | θ | object height | walk lands mean / max | confidence |
+|---|---|---|---|---|---|---|
+| lawn-v1 | +0.9 px | −1.6 % | +0.08° | 1.6 % | 4.5 / 7.6 px | high |
+| meadow-v1 | +0.6 px | **+80.7 %** | −2.69° | 81.7 % | 261.4 / 473.0 px | high |
+| park-v1 | +13.9 px | −1.2 % (was +74.7 %) | −0.51° | 1.2 % | 10.8 / 11.6 px (was 244.5 / 328.2) | low |
+| lawn-cloud-v1 | +0.9 px | −9.4 % | +0.78° | 9.4 % | 30.5 / 48.8 px | high |
+| lawn-sunmove-v1 | +0.9 px | +1.4 % | −0.15° | 1.4 % | 5.4 / 8.0 px | high |
+
+meadow's f (39° field of view) is inside the limits, so it is still 1.8 times too long and the confidence says high: the confidence speaks about the horizon only. The limits and the 25 px are tuned on our own renders, which share similar lenses.
 
 A video does not show absolute scale: only the ratio of object height to camera height is visible. `score_background.py` therefore scores h as `h_est / h_true` and scales the true path and object by it before projecting.
 
@@ -88,7 +107,7 @@ What to correct by hand on the page (keys in `web/README.md`, Set-up of a pair),
 4. `;` `'` and `9` `0`: the shadow's direction and length like the shadows in the video; `7` `8` its darkness.
 5. P, copy, `.venv/bin/python tools/save_setup.py <name>-bg`, paste, Ctrl+D; with `--depth`, run `prep/.venv/bin/python prep/depth.py <name>-bg <name>-bg` again afterwards so the depth follows the corrected camera.
 
-With `--depth` and a badly estimated camera the object can vanish behind the ground (the depth was fitted to the wrong ground): add `&occlusion=0` to the address, correct the set-up, save it and run `depth.py` again.
+With `--depth` and a badly estimated camera the object can vanish behind the ground (the depth was fitted to the wrong ground): add `&occlusion=0` to the address, correct the set-up, save it and run `depth.py` again. A background whose camera confidence is low starts with occlusion off already; add `&occlusion=1` once the set-up is saved and the depth refitted.
 
 # prep: an object from a plain video
 

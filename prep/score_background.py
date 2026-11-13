@@ -1,4 +1,5 @@
-# Scores the estimated camera in data/prepared/<name>/clip.json against the truth in data/clips/<name>/.
+# Scores the estimated camera in data/prepared/<name>/clip.json against the truth in data/clips/<clip>/, where <clip> is
+# the name of the prepared video without its extension (data/prepared/inputs/lawn-v1.mp4 -> lawn-v1). One line per name.
 # Run: prep/.venv/bin/python prep/score_background.py <name> [<name> ...]
 # Absolute scale cannot be seen in a video, so h is scored as the ratio h_est / h_true, and the true ground
 # positions and object height are multiplied by that ratio before projecting with the estimated camera.
@@ -22,8 +23,10 @@ def horizon(cam):
 
 def score(name):
     est = json.load(open(f"{ROOT}/data/prepared/{name}/clip.json"))
-    true = json.load(open(f"{ROOT}/data/clips/{name}/clip.json"))
-    track = json.load(open(f"{ROOT}/data/clips/{name}/track.json"))["frames"]
+    clip = os.path.splitext(est["source"])[0]
+    clip = clip if os.path.isdir(f"{ROOT}/data/clips/{clip}") else name
+    true = json.load(open(f"{ROOT}/data/clips/{clip}/clip.json"))
+    track = json.load(open(f"{ROOT}/data/clips/{clip}/track.json"))["frames"]
     assert (est["width"], est["height"]) == (true["width"], true["height"]), "prepared size differs from the truth"
     e, t = est["camera"], true["camera"]
     r = e["h"] / t["h"]
@@ -41,21 +44,17 @@ def score(name):
         "h_ratio": r,
         "foot_mean_px": float(np.mean(foot_err)), "foot_max_px": float(np.max(foot_err)),
         "height_mean_pct": float(np.mean(height_err)), "height_max_pct": float(np.max(height_err)),
-    }, est["estimates"], horizon(t)
+        "confidence": est.get("confidence", "-"),
+    }
 
 
 def main():
+    # walk: how far the projected walk lands from the true foot pixel (plan 013's foot error), mean and max over the frames
+    print(f"{'name':24s} {'horizon':>8s} {'f':>7s} {'theta':>7s} {'h ratio':>7s} {'height':>7s} {'walk mean/max':>14s}  confidence")
     for name in sys.argv[1:]:
-        s, estimates, true_vh = score(name)
-        print(f"{name}  (true horizon row {true_vh:.1f})")
-        for k, v in estimates.items():
-            print(f"  estimate {k:15s} " + "  ".join(f"{q}={x:.4g}" for q, x in v.items()))
-        print(f"  horizon row error   {s['horizon_px']:+.1f} px")
-        print(f"  f error             {s['f_pct']:+.1f} %")
-        print(f"  theta error         {s['theta_deg']:+.2f} deg")
-        print(f"  h ratio (est/true)  {s['h_ratio']:.3f}")
-        print(f"  foot pixel error    mean {s['foot_mean_px']:.1f} px, max {s['foot_max_px']:.1f} px")
-        print(f"  object height error mean {s['height_mean_pct']:.1f} %, max {s['height_max_pct']:.1f} %")
+        s = score(name)
+        print(f"{name:24s} {s['horizon_px']:+7.1f}px {s['f_pct']:+6.1f}% {s['theta_deg']:+6.2f}d {s['h_ratio']:7.3f} "
+              f"{s['height_mean_pct']:6.1f}% {s['foot_mean_px']:6.1f}/{s['foot_max_px']:5.1f}px  {s['confidence']}")
 
 
 if __name__ == "__main__":
