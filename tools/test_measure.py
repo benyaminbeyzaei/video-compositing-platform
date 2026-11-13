@@ -109,3 +109,19 @@ def test_box_partly_outside_is_clipped(ref):
     frames[7] = {"foot": [2, 28], "head": [2, 20]}  # box reaches 6 px left of the picture
     track.write_text(json.dumps({"frames": frames}))
     assert measure(ref_dir, ref_dir, track)["error_box"]["max"] == 0
+
+
+def test_overlap_region_counts_only_masked_pixels_in_frames_with_overlap(ref, tmp_path):
+    frames, ref_dir, track = ref
+    mask = np.zeros((H, W), np.uint8)
+    mask[:, 20:24] = 255  # a post the square passes early in the clip
+    Image.fromarray(mask).save(tmp_path / "mask.png")
+    out = [f.copy() for f in frames]
+    for f in out:
+        f[:, 20:24] = 0  # wrong only on the post
+    r = measure(save(tmp_path / "out", out), ref_dir, track, mask_file=tmp_path / "mask.png")
+    # the box (track: square from head to foot plus half its size each side) is x - 4 .. x + 12, rows 16 .. 32
+    hits = [i for i in range(N) if 10 + 2 * i - 4 < 24 and 10 + 2 * i + 12 > 20]
+    expected = np.mean([frames[i][16:32, max(20, 6 + 2 * i):min(24, 22 + 2 * i)].mean() for i in hits])
+    assert r["error_overlap"]["frames"] == len(hits) < N
+    assert r["error_overlap"]["mean"] == pytest.approx(expected, rel=0.05)

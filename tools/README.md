@@ -32,6 +32,17 @@ save(d / 'ref', frames); save(d / 'out', [np.roll(f, 3, axis=1) for f in frames]
 
 Frames are `0000.png`, `0001.png`, ... with the same size and count in both folders. The object box comes from the track: a square around the object from its head to its foot, with half its size added on every side. Without `--track` it is the whole picture.
 
+`--mask data/clips/park-v1/occluders/0000.png` adds the error inside the part of the object box that the mask (white: an occluder) covers, over the frames where they overlap.
+
+## Occlusion tools
+
+- `make_depth_png.py <exr> <png> <bg>`: writes a depth picture for the page and its scale into `web/clips/<bg>.json` (`web/README.md`, Occlusion). Needs `OpenEXR` (in `requirements.txt`).
+- `occlusion_pass.mjs`: walks the object along straight lines on the page (server running), with the video and the walk frame held still, and prints the visible share of the object and of its feet per step and the number of visibility flips (a pass behind something gives 2):
+
+```bash
+node tools/occlusion_pass.mjs --obj park-v1 --bg park-v1 --port 8000 --pass=0.2,9.6,2.2,9.6 --pass=0.2,8.4,2.2,8.4
+```
+
 ## What the numbers mean
 
 Colour differences are mean absolute differences on a 0-255 scale over the three colour channels.

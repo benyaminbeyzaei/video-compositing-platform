@@ -48,7 +48,7 @@ window.project = (X, Y, Z) => {
 
 const FRAG = `#version 300 es
 precision highp float;
-uniform sampler2D atlas, sheet;
+uniform sampler2D atlas, sheet, depth;
 uniform vec2 atlasSize, sheetSize;
 uniform vec4 bgRect, codeRect, objRect;               // [x, y, width, height] in atlas or sheet pixels, y down
 uniform float f, h, cosT, sinT, ppm;
@@ -56,7 +56,8 @@ uniform vec2 c, foot, pos;                            // foot: tile foot pixel; 
 uniform float horizonRow;                             // a thin line is drawn at this row; far outside the picture when hidden
 uniform vec3 shadowRatio;
 uniform mat2 sunCard;                                 // columns p and (sx, sz): ground offset from the foot = a*p + y*(sx, sz)
-uniform bool showObject, showCode;
+uniform bool showObject, showCode, useDepth;
+uniform float invZcMax, band;                         // depth PNG scale (tools/make_depth_png.py); band: share of zc
 out vec4 outColor;
 
 // Bilinear lookup inside one atlas rectangle, clamped so the filter never reads across its border.
@@ -82,7 +83,18 @@ void main() {
 
   // Ray through the pixel: X = t*p, h - Y = t*down, Z = t*fwd.
   float p = (px.x - c.x) / f, q = (px.y - c.y) / f;
-  float down = q * cosT + sinT, fwd = cosT - q * sinT;
+  float down = q * cosT + sinT, fwd = cosT - q * sinT;  // also the ray point with zc = 1, so the ground's zc is h / down
+
+  // Occlusion (web/README.md): the background's zc against the object's one zc, softened over a band proportional to depth.
+  // ground: 1 where the background is the ground itself, which never hides the object and does take its shadow.
+  float ground = 1.0, inFront = 1.0;
+  if (useDepth) {
+    vec4 d = texelFetch(depth, ivec2(px), 0);
+    float zb = 1.0 / max((d.r * 65280.0 + d.g * 255.0) / 65535.0 * invZcMax, 1e-10);
+    float zg = down > 0.0 ? h / down : 1e10, zo = h * sinT + pos.y * cosT;
+    ground = 1.0 - smoothstep(band, 2.0 * band, abs(zb - zg) / zg);
+    inFront = smoothstep(-band * zo, band * zo, zb - zo);
+  }
 
   if (down > 0.0) {  // the pixel shows the ground at (gx, gz)
     float t = h / down;
@@ -91,11 +103,11 @@ void main() {
     float d = 2.0 / ppm + 0.01 * max(y, 0.0), s = 0.0;  // soft edge: 3 x 3 samples, spread grows with height (0.01 tuned)
     for (int i = -1; i <= 1; i++)
       for (int j = -1; j <= 1; j++) s += objectAt(vec2(a, y) + d * vec2(i, j)).a;
-    bg *= mix(vec3(1.0), shadowRatio, s / 9.0);
+    bg *= mix(vec3(1.0), shadowRatio, ground * s / 9.0);
   }
 
   float t = pos.y / fwd;  // hit the card plane Z = pos.y
-  vec4 o = objectAt(vec2(t * p - pos.x, h - t * down));
+  vec4 o = objectAt(vec2(t * p - pos.x, h - t * down)) * max(inFront, ground);
   // shortcut: blends sRGB values, not linear light; upgrade when edges or shadows look too dark.
   outColor = vec4(o.rgb + (1.0 - o.a) * bg, 1.0);  // colour is premultiplied already
 }`;
@@ -120,6 +132,8 @@ gl.useProgram(prog);
 const u = name => gl.getUniformLocation(prog, name);
 gl.uniform1i(u('atlas'), 0);
 gl.uniform1i(u('sheet'), 1);
+gl.uniform1i(u('depth'), 2);
+gl.uniform1f(u('band'), +(params.get('band') ?? 0.015));  // occlusion edge width as a share of zc
 gl.uniform1i(u('showObject'), params.has('noobject') ? 0 : 1);
 
 function newTexture(unit) {
@@ -153,7 +167,7 @@ async function loadObject(name) {
 }
 
 // The background: its atlas video, camera, sun, walk and shadow darkness. Everything about the scene comes from here.
-let video = null, frameHandle = null;
+let video = null, frameHandle = null, depthTex = null;
 async function loadBackground(name) {
   const dir = DIRS[name];
   const clip = await getJson(dir + 'clip.json');
@@ -162,6 +176,9 @@ async function loadBackground(name) {
   const settings = await getOptionalJson(`clips/${name}.json`);
   // shortcut: the whole atlas is fetched into memory (python's http.server has no Range requests, Chrome cannot seek without them); upgrade for clips of more than a few hundred MB.
   const src = URL.createObjectURL(await getBlob(dir + 'atlas.mp4'));
+  // Depth of the background (one frozen picture) for occlusion, when web/clips/<bg>.json has its scale; ?occlusion=0 turns it off.
+  const depthBitmap = settings?.depth && params.get('occlusion') !== '0' ? await createImageBitmap(
+    await getBlob(dir + 'depth/0000.png'), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) : null;
 
   if (video) {
     video.cancelVideoFrameCallback(frameHandle);
@@ -176,6 +193,15 @@ async function loadBackground(name) {
   video.loop = true;
   video.playsInline = true;
   bg = { name, clip, track, settings };
+  if (depthTex) gl.deleteTexture(depthTex);
+  depthTex = null;
+  if (depthBitmap) {
+    depthTex = newTexture(2);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, depthBitmap);
+    depthBitmap.close();
+    gl.uniform1f(u('invZcMax'), settings.depth.inv_zc_max);
+  }
+  gl.uniform1i(u('useDepth'), depthTex ? 1 : 0);
   lastMediaTime = lastNow = lastIndex = null;
 
   const cam = clip.camera, A = clip.atlas;
