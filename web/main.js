@@ -24,12 +24,16 @@ async function getBlob(url) {
   return r.blob();
 }
 
-// web/clips.json, written by hand: a name means data/clips/<name>/, {"name", "path"} names another folder.
-const ENTRIES = (await getJson('clips.json')).map(e => typeof e === 'string' ? { name: e, path: `data/clips/${e}` } : e);
+// web/clips.json, written by hand, then web/clips.local.json (git-ignored, written by prep/pair.py; same name wins).
+// A name means data/clips/<name>/; {"name", "path", "kind"} names another folder; kind is "clip" (default), "background" or "object".
+const LIST = [...await getJson('clips.json'), ...(await getOptionalJson('clips.local.json') ?? [])];
+const ENTRIES = Object.values(Object.fromEntries(LIST.map(e => typeof e === 'string' ? { name: e } : e)
+  .map(e => [e.name, { kind: 'clip', path: `data/clips/${e.name}`, ...e }])));
 const DIRS = Object.fromEntries(ENTRIES.map(e => [e.name, `../${e.path}/`]));
-const BGS = ENTRIES.map(e => e.name);
+const BGS = ENTRIES.filter(e => e.kind !== 'object').map(e => e.name);
 // Only clips with an object sheet are offered as objects; a background prepared from a plain video has none.
-const OBJS = (await Promise.all(BGS.map(async n => (await getOptionalJson(DIRS[n] + 'clip.json'))?.object_sheet ? n : null))).filter(Boolean);
+const OBJS = (await Promise.all(ENTRIES.filter(e => e.kind !== 'background').map(async e =>
+  (await getOptionalJson(DIRS[e.name] + 'clip.json'))?.object_sheet ? e.name : null))).filter(Boolean);
 const SPEED = 2;  // m/s
 const LIMITS = { x: [-6, 6], z: [4, 30] };
 
@@ -191,7 +195,7 @@ async function loadObject(name) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
   bitmap.close();
   if (obj) for (const t of [obj.tex, obj.normals]) if (t) gl.deleteTexture(t);
-  obj = { name, clip, tex, sheet: clip.object_sheet, normals };
+  obj = { name, dir, clip, tex, sheet: clip.object_sheet, normals };
   gl.uniform2f(u('sheetSize'), obj.sheet.columns * obj.sheet.tile, obj.sheet.rows * obj.sheet.tile);
   gl.uniform2fv(u('foot'), clip.tile.foot);
 }

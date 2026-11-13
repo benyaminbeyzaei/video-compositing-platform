@@ -67,7 +67,28 @@ Monocular depth is softer than a rendered depth pass, so use a wider edge on the
 
 ## On the page
 
-To try a prepared camera on the page, make a folder in `data/clips/<name>/` with the prepared `clip.json` and `atlas.mp4`, add the name to `web/clips.json`, and open `/web/?bg=<name>`; the object comes from any rendered clip's `object_sheet.png` (see `web/README.md`). With `"sun": null` the page draws no shadow and says so in the H overlay.
+To try a prepared background on the page, add `{"name": "<name>", "path": "data/prepared/<name>", "kind": "background"}` to `web/clips.local.json` (or `web/clips.json` to commit it) and open `/web/?bg=<name>` (`prep/pair.py` does this for you). With `"sun": null` the page uses its default shadow and says so in the H overlay.
+
+# From two video files to the demo
+
+One command takes a background video (fixed camera, flat ground) and an object video (the object in its own scene, fixed camera) and prints the address of the page with the object standing in the background, moved with W, A, S, D. Set-up as above; from the repository root:
+
+```bash
+prep/.venv/bin/python prep/pair.py <background video> <object video> --name mypair --object-height 1.75
+python3 -m http.server 8000 --bind 127.0.0.1      # then open the printed address in Chrome
+```
+
+It runs `background.py`, `object.py` and, with `--depth` (add it once the camera is set up, see below), `depth.py` one after another into `data/prepared/<name>-bg/` and `data/prepared/<name>-obj/`, prints each step's time, and lists the two in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). A step whose output exists is skipped (`--force` runs it again); `--object-height` and `--camera-height` (metres) are applied whenever they are given; without them the values already there are kept (first run: 1.0 and the estimate). The page shows object frame i on background frame i, so an object video that is not square, longer than 90 frames or at another frame rate than the background is first converted to the background's frame rate, padded to a square with black, scaled to 512 × 512 and cut to its first 90 frames (`data/prepared/inputs/<name>-obj.mp4`). It reads nothing but the two videos. `depth.py` and `save_setup.py` write the pair's settings into `web/clips/<name>-bg.json`, which git ignores; a changed `--camera-height` deletes the depth, so the next `--depth` run fits it again.
+
+What to correct by hand on the page (keys in `web/README.md`, Set-up of a pair), press H first:
+
+1. `[` `]`: the red line onto the horizon (where the flat ground would meet the sky).
+2. `-` `=`: the object's size next to something of known size.
+3. `,` `.`: the field of view, until walking with W and S covers the right distance.
+4. `;` `'` and `9` `0`: the shadow's direction and length like the shadows in the video; `7` `8` its darkness.
+5. P, copy, `.venv/bin/python tools/save_setup.py <name>-bg`, paste, Ctrl+D; with `--depth`, run `prep/.venv/bin/python prep/depth.py <name>-bg <name>-bg` again afterwards so the depth follows the corrected camera.
+
+With `--depth` and a badly estimated camera the object can vanish behind the ground (the depth was fitted to the wrong ground): add `&occlusion=0` to the address, correct the set-up, save it and run `depth.py` again.
 
 # prep: an object from a plain video
 
@@ -125,7 +146,7 @@ Memory: the BiRefNet ONNX run peaks at about 14 GB, SAM 2.1 at about 2.6 GB; run
 
 ## On the page
 
-The page loads objects from `data/clips/<name>/` only and lists names in `web/clips.json`. To show a prepared object without changing either, serve a separate folder that mirrors the repository: `web/` files linked one by one with its own `clips.json` that adds the name, and `data/clips/<name>-obj` linked to `data/prepared/<name>-obj`. Then `?obj=meadow-v1-obj&bg=lawn-v1`, and `tools/capture.mjs` run from that folder writes into its own `data/out/`.
+List a prepared object as `{"name": "<name>", "path": "data/prepared/<name>", "kind": "object"}` in `web/clips.local.json` (`prep/pair.py` does this for you), then `?obj=<name>&bg=lawn-v1`. Before plan 013 the page could not list prepared objects; the table below was measured from a mirror folder that linked `data/clips/<name>-obj` to the prepared one.
 
 Measured with `tools/measure.py` against each clip's `reference/` (150 frames; prepared with `--height 0.6`, the true size):
 
