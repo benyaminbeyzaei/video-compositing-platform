@@ -1,6 +1,6 @@
 # Interactive video compositing: report
 
-Every number comes from `docs/results.json` (written by `tools/evaluate.py`, marked "results") or from a plan's `Result` section (marked "plan NNN").
+Every number comes from `docs/results.json` (written by `tools/evaluate.py`, marked "results"), from `docs/results.md`'s further sections, or from a plan's `Result` section (marked "plan NNN").
 
 ## 1. The task and our approach
 
@@ -63,8 +63,9 @@ The **focal length**. Correcting it lowered the object-box error on a prepared l
 `;` `'` turn the light around the vertical, `9` `0` lower and raise it. The shadow and the object's shading follow together, on any pair, while the video plays (plan 014). The shading is the object's own picture times (shading under the turned light / shading under the clip's light), per pixel, from surface normals.
 
 - **Estimated from the colour video, for a prepared object** (`pair.py` makes them; `&normals=model`): the mask (BiRefNet) and the normals (Depth Anything V2 Small on the cut-out pictures; 29.6° from the engine's normals on lawn-sunmove-v1, plan 014). **Only normals and depth are estimated as shape data; no albedo** (the ratio needs none).
-- **Estimated for a prepared background:** the camera, one depth picture (Depth Anything V2 Metric Outdoor Base), and light changes from brightness only: at most 0.0070 off on the cloud clip, but a turning sun reads as up to 0.27 too strong (plan 008).
-- **Not estimated:** the sun's direction in a prepared background (a default 45° sun until the keys turn it) and its shadow darkness (0.65); the object video's tilt (taken as level). On rendered clips normals, light and darkness are the engine's or measured from the reference.
+- **Estimated for a prepared background:** the camera, one depth picture (Depth Anything V2 Metric Outdoor Base), and how the light changes over the video: `pair.py` freezes the ground's brightness and colour per frame into `light.json` (median ratio to the clean plate below the horizon, per colour channel, a centred 5-frame mean, constant when within 3 %), and the page uses it with no switch: the object and its shadow follow a cloud, dusk or a warmer light. On the cloud clip prepared as a plain video, with camera and sun set to the truth, the object-box error is 3.309 with the estimate, 3.310 with the true light and 4.135 with none; the sun strength is at most 0.026 off with 0 frames lag (plan 019, `docs/results.md`). A steady clip gives constant light and an identical picture. On a garden recording darkened 1 → 0.5 → 1 the curve is within 0.026 (plan 019).
+- **A rule, not a measurement:** brightness cannot separate sun from sky; the page assumes the sky stays and the sun changes, split by the shadow darkness, so a weaker sun gives a fainter shadow (plan 019).
+- **Not estimated:** the sun's direction in a prepared background (a default 45° sun until the keys turn it, then constant over the clip) and its shadow darkness (0.65). Following a turning sun from a cast shadow's edge was tried: none of our plates has a strong cast shadow on the ground and no test clip has a turning one, so it was not kept. A sun that turns without dimming is read as a brighter sun, which makes the moving-sun clip worse than no light file (5.149 against 4.920, plan 019); the object video's tilt (taken as level). On rendered clips normals, light and darkness are the engine's or measured from the reference.
 - Normals on lawn-sunmove-v1: exact 3.715, inflated mask 3.777, model 3.538 (plan 014). **That the model beats the exact normals is not explained** (smoothing the exact ones did not reproduce it), so it is not claimed as a win.
 
 ## 5. Limits

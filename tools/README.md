@@ -63,13 +63,7 @@ node tools/occlusion_pass.mjs --obj park-v1 --bg park-v1 --port 8000 --pass=0.2,
 
 ## Light estimate
 
-`estimate_light.py <clip folder>` reads only `background/` (plus the frame-0 sun from `clip.json` and the shadow ratio from `web/clips/<clip>.json`) and writes `light_estimated.json` in the shape of `light.json`, for the page's `?light=estimated` (`web/README.md`, Changing light). Per frame it prints the ground's gain (mean linear colour of the lower half divided by frame 0's, smoothed over 5 frames) and the sun strength that gives it; the sky's strength is taken as constant and the sun's direction is frame 0's. When `light.json` exists it prints the largest difference to it:
-
-```bash
-.venv/bin/python tools/estimate_light.py data/clips/lawn-cloud-v1 | tail -1
-```
-
-It reads brightness only: a sun that turns without dimming (`lawn-sunmove-v1`) still changes the ground's brightness a little and is read as a change of strength (up to 0.27 there).
+Moved to `prep/light.py` (plan 019), where plain videos are prepared: `prep/README.md`, Light over time. `estimate_light.py` and `?light=estimated` are gone.
 
 ## What the numbers mean
 

@@ -1,5 +1,6 @@
 # Prepares a background from a plain video for the live page: atlas.mp4 (background plus frame code),
-# plate.png (the clean plate) and clip.json with a camera estimated once from the plate and then frozen.
+# plate.png (the clean plate), clip.json with a camera estimated once from the plate and then frozen, and light.json
+# (prep/light.py: how the light changes over the video).
 # Run: prep/.venv/bin/python prep/background.py <video> <name>      -> data/prepared/<name>/
 # Conventions (render/README.md): camera at (0, h, 0) pitched down by theta, no roll; v = cy - f*tan(theta) is the horizon.
 import argparse, hashlib, json, math, os, subprocess, sys
@@ -11,6 +12,7 @@ from scipy.ndimage import maximum_filter1d
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "render"))
 from encoding import CODE_BITS, CODE_SQUARE, ENCODE, TO_YUV, frame_code, read_code
+import light
 
 os.environ.setdefault("HF_HOME", os.path.join(ROOT, "data", "weights", "hf"))  # model weights stay in data/
 MIN_SHORT, BAND, PLATE_FRAMES = 720, 512, 30
@@ -305,6 +307,7 @@ def main():
     with open(f"{out}/clip.json", "w") as fh:
         json.dump(clip, fh, indent=2)
     print(f"wrote {out}/atlas.mp4, plate.png, clip.json")
+    light.run(out)
 
 
 if __name__ == "__main__":

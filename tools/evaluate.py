@@ -1,6 +1,7 @@
 """One results table over every rendered clip: captures each page variant with tools/capture.mjs, measures it against
 the clip's reference with tools/measure.py, and writes docs/results.json and docs/results.md.
 The server must already run (web/README.md). Captures and their numbers in data/out/eval/<clip>/ are reused unless --force.
+Sections of docs/results.md after the table (a "## " heading, written from other tools) are kept.
 Usage: .venv/bin/python tools/evaluate.py [--port 8000] [--force]"""
 import argparse
 import json
@@ -112,6 +113,8 @@ def main():
     minutes = (time.time() - start) / 60
     Path("docs").mkdir(exist_ok=True)
     Path("docs/results.json").write_text(json.dumps({"rows": rows}, indent=2))
+    old = Path("docs/results.md").read_text() if Path("docs/results.md").exists() else ""
+    kept = old[old.find("\n## "):] if "\n## " in old else ""  # sections written by other tools (plan 019) stay
     Path("docs/results.md").write_text(f"""# Results
 
 Written by `tools/evaluate.py`. Every row is the live page captured frame by frame with `tools/capture.mjs` along the clip's scripted walk and measured against the
@@ -129,7 +132,7 @@ clip's `reference/` with `tools/measure.py`; all numbers are also in `docs/resul
   object far from the true box, the box error mostly measures background (`docs/REPORT.md`).
 
 {table(rows)}
-""")
+{kept}""")
     print(f"wrote docs/results.md and docs/results.json in {minutes:.1f} min")
 
 

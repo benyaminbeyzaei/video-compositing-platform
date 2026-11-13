@@ -7,6 +7,7 @@
 | `atlas.mp4` | the video (short side scaled down to 720 if larger, never below, even sizes; at most its first 256 frames) on the top rows, a black band of 512 rows below it, and the frame code (eight 32 × 32 squares, MSB first) at the right end of the band; same settings as `render/README.md` |
 | `plate.png` | the clean plate: per-pixel median over 30 evenly spaced frames |
 | `clip.json` | the same shape as a rendered clip's, plus `"prepared": true`, `"camera"` (estimated once from the plate, then frozen), `"confidence"`, `"horizon_spread_px"`, `"occlusion": "off"` when the confidence is low, `"camera_motion_px"`, `"estimates"` (every single estimate), `"scale_source"`, `"warnings"` and `"sun": null` |
+| `light.json` | how the light changes over the video (Light over time, below): per frame the ground's gain per colour channel relative to frame 0, or `"constant": true` with no frames |
 | `cache/` | the depth models' outputs on the plate (`depthpro-<hash of the plate>.npz`, `dav2-….npz`), so a second run on the same video takes seconds |
 
 ## Set-up
@@ -75,6 +76,34 @@ A video does not show absolute scale: only the ratio of object height to camera 
 
 MoGe-2 and GeoCalib, the plan's first choices, are installed only from GitHub source, which was not allowed on this machine; DepthPro and Depth Anything come from PyPI's `transformers`.
 
+## Light over time
+
+`prep/light.py <prepared name>` (run by `background.py` at its end, and by `pair.py` for a background prepared before it) reads the prepared `atlas.mp4`, `plate.png` and the camera in `clip.json`, nothing else, and writes `light.json`. A few seconds.
+
+- **What is estimated: brightness and colour over time.** The ground is every pixel from 2 % of the height below the estimated horizon down, leaving out plate pixels darker than 0.01 (linear). Each frame is divided by the clean plate pixel by pixel, in linear values (sRGB through a 2.2 power), and the median over the ground is taken per colour channel, so things that move, or grass in wind, do not pull it; divided by frame 0's, this is the ground's gain G per channel. A warmer or bluer light therefore tints the object. A centred 5-frame mean smooths it: it cannot lag (measured lag 0 frames on the cloud clip), a sudden change is spread over 2 frames either side. If every frame and channel stays within ±3 % of 1, the file says constant light and has no frames, so a steady clip cannot make the object flicker from noise, and the page draws exactly what it draws without the file.
+- **Sun against sky is a rule, not a measurement.** Brightness alone cannot separate them. Lit ground is sky + sun; the page assumes the sky stays and the sun changes, with the split from the shadow darkness r (per channel: sun / sky on the ground q = 1/r^2.2 − 1, measured for rendered clips, 0.65 by default, `7` `8` on the page): G = (1 + k q) / (1 + q) gives the sun strength k. A gain below the sky's own share dims the sky too, with no sun left. A weaker sun gives a fainter shadow. The page does the split, so the darkness the user sets is the one used.
+- **What is not estimated: the sun's direction.** It is set once with the light keys and saved, and stays the same over the clip. Tried (plan 019): looking for a strong cast shadow on the plate's ground (a dark region with the ground's colour tone) whose edge angle could be followed over time. None of the cloud, moving-sun and garden plates has one (0 %, 0 % and scattered dark leaves, the largest region 0.34 % of the ground), and no clip with a turning shadow exists to test it on, so it was not kept. A sun that turns without dimming changes the ground's brightness a little and is read as a stronger sun (below).
+
+`prep/score_light.py <prepared name> <clip> [capture folders]` (only for our rendered clips) turns the gain into k with the clip's measured darkness and prints the largest difference to the true `light.json` and the lag, and for each capture folder the object-box error over all frames and frames 60 to 90 and the extra flicker. Plan 019 prepared each rendered background's video as a plain one (`data/prepared/p019-cloud-bg/`, `p019-sunmove-bg/`, `p019-lawn-bg/`):
+
+| clip | light.json | largest difference in sun strength | lag |
+|---|---|---|---|
+| lawn-cloud-v1 (sun 1.0 → 0.25 → 1.0) | changing | 0.026 at frame 104 (mean 0.013) | 0 frames |
+| lawn-sunmove-v1 (turns 60°, strength constant) | changing, read as up to 1.29 | 0.292 at frame 149 | |
+| lawn-v1 (steady) | constant | | |
+
+The old estimator (`tools/estimate_light.py`, plan 008, removed) got 0.007 on the cloud clip from the lossless PNG frames; on the re-encoded video a plain mean of the lower half gives 0.016 to 0.022, so most of the gap is the video encoding. On the garden video, the darkened copy below aside, the light really changes: the whole picture gets 17 % brighter (linear) between frames 0 and 60, and the estimate follows it (gain up to 1.15).
+
+A darkened copy of the garden video tests a real recording: every frame's sRGB values times 0.75 + 0.25 cos(2π i / 149), 1 → 0.5 → 1:
+
+```bash
+ffmpeg -i data/prepared/inputs/plain-garden.mp4 -vf "format=gbrp,geq=r='r(X,Y)*(0.75+0.25*cos(2*PI*N/149))':g='g(X,Y)*(0.75+0.25*cos(2*PI*N/149))':b='b(X,Y)*(0.75+0.25*cos(2*PI*N/149))',format=yuv420p" \
+    -c:v libx264 -crf 16 data/prepared/inputs/p019-garden-dark.mp4
+prep/.venv/bin/python prep/pair.py data/prepared/inputs/p019-garden-dark.mp4 data/prepared/inputs/plain-obj.mp4 --name p019-gdark
+```
+
+Its estimated gain is within 0.026 (linear; 0.019 as an sRGB factor) of the darkening times the garden's own gain, at every frame.
+
 ## Depth for occlusion
 
 `prep/depth.py <prepared name> <page name>` runs Depth Anything V2 on `plate.png`, fits its unknown scale and offset so that the ground agrees with the camera in `clip.json` (`1/zc_ground = a / d + b` over the lower 40 % of the picture, away from depth edges, refitted without outliers), prints the ground's leftover error, and writes `data/prepared/<prepared name>/depth/0000.png` and its scale into `web/clips/<page name>.json` (see `web/README.md`, Occlusion). About 20 s on the CPU.
@@ -89,7 +118,7 @@ Monocular depth is softer than a rendered depth pass, so use a wider edge on the
 
 ## On the page
 
-To try a prepared background on the page, add `{"name": "<name>", "path": "data/prepared/<name>", "kind": "background"}` to `web/clips.local.json` (or `web/clips.json` to commit it) and open `/web/?bg=<name>` (`prep/pair.py` does this for you). With `"sun": null` the page uses its default shadow and says so in the H overlay.
+To try a prepared background on the page, add `{"name": "<name>", "path": "data/prepared/<name>", "kind": "background"}` to `web/clips.local.json` (or `web/clips.json` to commit it) and open `/web/?bg=<name>` (`prep/pair.py` does this for you). With `"sun": null` the page uses its default shadow and says so in the H overlay. Its `light.json` is used without any address switch; the H overlay says "light: estimated from the video" with the current gain, and `?light=off` ignores the file.
 
 # From two video files to the demo
 
@@ -100,7 +129,7 @@ prep/.venv/bin/python prep/pair.py <background video> <object video> --name mypa
 python3 -m http.server 8000 --bind 127.0.0.1      # then open the printed address in Chrome
 ```
 
-It runs `background.py`, `object.py`, `normals.py --method model` (so the light keys shade the object by direction; open the printed address, which carries `&normals=model`) and, with `--depth` (add it once the camera is set up, see below), `depth.py` one after another into `data/prepared/<name>-bg/` and `data/prepared/<name>-obj/`, prints each step's time, and lists the two in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). A step whose output exists is skipped (`--force` runs it again); `--object-height` and `--camera-height` (metres) are applied whenever they are given; without them the values already there are kept (first run: 1.0 and the estimate). The page shows object frame i on background frame i, so an object video that is not square, longer than 90 frames or at another frame rate than the background is first converted to the background's frame rate, padded to a square with black, scaled to 512 × 512 and cut to its first 90 frames (`data/prepared/inputs/<name>-obj.mp4`). It prints a note when the camera estimate's confidence is low. It reads nothing but the two videos. `depth.py` and `save_setup.py` write the pair's settings into `web/clips/<name>-bg.json`, which git ignores; a changed `--camera-height` deletes the depth, so the next `--depth` run fits it again.
+It runs `background.py` (which writes `light.json`), `object.py`, `normals.py --method model` (so the light keys shade the object by direction; open the printed address, which carries `&normals=model`) and, with `--depth` (add it once the camera is set up, see below), `depth.py` one after another into `data/prepared/<name>-bg/` and `data/prepared/<name>-obj/`, prints each step's time, and lists the two in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). A step whose output exists is skipped (`--force` runs it again); `--object-height` and `--camera-height` (metres) are applied whenever they are given; without them the values already there are kept (first run: 1.0 and the estimate). The page shows object frame i on background frame i, so an object video that is not square, longer than 90 frames or at another frame rate than the background is first converted to the background's frame rate, padded to a square with black, scaled to 512 × 512 and cut to its first 90 frames (`data/prepared/inputs/<name>-obj.mp4`). It prints a note when the camera estimate's confidence is low. It reads nothing but the two videos. `depth.py` and `save_setup.py` write the pair's settings into `web/clips/<name>-bg.json`, which git ignores; a changed `--camera-height` deletes the depth, so the next `--depth` run fits it again.
 
 What to correct by hand on the page (keys in `web/README.md`, Set-up of a pair), press H first:
 

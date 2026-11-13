@@ -25,6 +25,7 @@ def test_height_round_trip_and_low_confidence_note():
         for name, data in (("t-bg", bg), ("t-obj", obj)):
             json.dump(data, open(os.path.join(pair.PREP, name, "clip.json"), "w"))
         open(os.path.join(pair.PREP, "t-obj", "object_normal_model_sheet.png"), "w").close()
+        open(os.path.join(pair.PREP, "t-bg", "light.json"), "w").close()
         ppm = lambda: json.load(open(os.path.join(pair.PREP, "t-obj", "clip.json")))["tile"]["px_per_m"]
         printed = run("--object-height", "1.2")
         assert abs(ppm() - 90.8335) < 1e-6, ppm()
