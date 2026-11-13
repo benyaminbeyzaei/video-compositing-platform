@@ -11,6 +11,8 @@
   #overlay { position: absolute; top: 8px; left: 8px; background: #000a; padding: 4px 8px; white-space: pre; }
   #bench, #controls { margin: 8px; }
   #bench textarea { width: 1260px; height: 120px; }
+  #help, #save { margin: 8px; width: 1260px; }
+  #save textarea { width: 1260px; height: 60px; }
   .warn { color: #f66; font-weight: bold; }
 </style>
 </head>
@@ -20,6 +22,8 @@
   <div id="overlay" hidden></div>
 </div>
 <div id="controls">object <select id="obj"></select> background <select id="bg"></select> (keys O and B: next)</div>
+<div id="help"></div>
+<div id="save" hidden><p></p><textarea readonly></textarea><button>copy</button></div>
 <div id="bench" hidden></div>
 <script type="module" src="main.js"></script>
 </body>

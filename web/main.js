@@ -24,17 +24,23 @@ async function getBlob(url) {
   return r.blob();
 }
 
-const CLIPS = await getJson('clips.json');  // clip names, written by hand
+// web/clips.json, written by hand: a name means data/clips/<name>/, {"name", "path"} names another folder.
+const ENTRIES = (await getJson('clips.json')).map(e => typeof e === 'string' ? { name: e, path: `data/clips/${e}` } : e);
+const DIRS = Object.fromEntries(ENTRIES.map(e => [e.name, `../${e.path}/`]));
+const BGS = ENTRIES.map(e => e.name);
+// Only clips with an object sheet are offered as objects; a background prepared from a plain video has none.
+const OBJS = (await Promise.all(BGS.map(async n => (await getOptionalJson(DIRS[n] + 'clip.json'))?.object_sheet ? n : null))).filter(Boolean);
 const SPEED = 2;  // m/s
 const LIMITS = { x: [-6, 6], z: [4, 30] };
 
 const state = { x: 0, z: 8, clock: 0 };  // clock: seconds of video time seen so far
 window.state = state;
 let bg = null, obj = null;  // the loaded background and object, see loadBackground and loadObject
+let setup = null;  // the values in use for this pair, see loadSetup
 
 // Projection of a world point to a pixel (u right, v down) with the background's camera, the same formula the shader inverts.
 window.project = (X, Y, Z) => {
-  const cam = bg.clip.camera, theta = cam.theta_deg * Math.PI / 180;
+  const cam = { ...bg.clip.camera, theta_deg: setup.theta_deg, f: setup.f }, theta = cam.theta_deg * Math.PI / 180;
   const yc = (cam.h - Y) * Math.cos(theta) - Z * Math.sin(theta);
   const zc = (cam.h - Y) * Math.sin(theta) + Z * Math.cos(theta);
   return [cam.cx + cam.f * X / zc, cam.cy + cam.f * yc / zc];
@@ -47,9 +53,10 @@ uniform vec2 atlasSize, sheetSize;
 uniform vec4 bgRect, codeRect, objRect;               // [x, y, width, height] in atlas or sheet pixels, y down
 uniform float f, h, cosT, sinT, ppm;
 uniform vec2 c, foot, pos;                            // foot: tile foot pixel; pos: object (X, Z)
+uniform float horizonRow;                             // a thin line is drawn at this row; far outside the picture when hidden
 uniform vec3 shadowRatio;
 uniform mat2 sunCard;                                 // columns p and (sx, sz): ground offset from the foot = a*p + y*(sx, sz)
-uniform bool showObject, showShadow, showCode;
+uniform bool showObject, showCode;
 out vec4 outColor;
 
 // Bilinear lookup inside one atlas rectangle, clamped so the filter never reads across its border.
@@ -69,6 +76,7 @@ vec4 objectAt(vec2 ay) {
 void main() {
   vec2 px = vec2(gl_FragCoord.x, bgRect.w - gl_FragCoord.y);  // picture pixel, v down
   if (showCode) { outColor = atlasAt(codeRect, px); return; }
+  if (floor(px.y) == floor(horizonRow)) { outColor = vec4(1.0, 0.2, 0.2, 1.0); return; }
   vec3 bg = atlasAt(bgRect, px).rgb;
   if (!showObject) { outColor = vec4(bg, 1.0); return; }
 
@@ -76,7 +84,7 @@ void main() {
   float p = (px.x - c.x) / f, q = (px.y - c.y) / f;
   float down = q * cosT + sinT, fwd = cosT - q * sinT;
 
-  if (showShadow && down > 0.0) {  // the pixel shows the ground at (gx, gz)
+  if (down > 0.0) {  // the pixel shows the ground at (gx, gz)
     float t = h / down;
     vec2 ay = inverse(sunCard) * (vec2(t * p, t * fwd) - pos);  // the shadow's card faces the sun
     float a = ay.x, y = ay.y;
@@ -128,7 +136,7 @@ newTexture(0);  // the atlas video frame, uploaded on every frame
 
 // The object: its sheet in a texture, and its size and foot point. Everything about the object comes from its own clip.
 async function loadObject(name) {
-  const dir = `../data/clips/${name}/`;
+  const dir = DIRS[name];
   const clip = await getJson(dir + 'clip.json');
   if (!clip.object_sheet) throw new Error(`${name} has no object_sheet entry: run tools/make_sheet.py`);
   // 'none': the PNG's values arrive untouched, so the premultiplied colour and the alpha stay exact.
@@ -141,18 +149,17 @@ async function loadObject(name) {
   if (obj) gl.deleteTexture(obj.tex);
   obj = { name, clip, tex, sheet: clip.object_sheet };
   gl.uniform2f(u('sheetSize'), obj.sheet.columns * obj.sheet.tile, obj.sheet.rows * obj.sheet.tile);
-  gl.uniform1f(u('ppm'), clip.tile.px_per_m);
   gl.uniform2fv(u('foot'), clip.tile.foot);
 }
 
 // The background: its atlas video, camera, sun, walk and shadow darkness. Everything about the scene comes from here.
 let video = null, frameHandle = null;
 async function loadBackground(name) {
-  const dir = `../data/clips/${name}/`;
+  const dir = DIRS[name];
   const clip = await getJson(dir + 'clip.json');
   const track = (await getOptionalJson(dir + 'track.json'))?.frames ?? null;  // only the benchmark and the capture replay it
-  const settings = await getOptionalJson(`clips/${name}.json`);  // shadow: shadow-to-lit brightness ratio per channel, from tools/shadow_ratio.py
-  const noShadow = clip.sun ? (settings ? '' : `no shadow: web/clips/${name}.json is missing`) : 'no shadow: the clip has no sun';
+  // shadow: shadow-to-lit brightness ratio per channel, from tools/shadow_ratio.py; setup and objects: saved set-up values
+  const settings = await getOptionalJson(`clips/${name}.json`);
   // shortcut: the whole atlas is fetched into memory (python's http.server has no Range requests, Chrome cannot seek without them); upgrade for clips of more than a few hundred MB.
   const src = URL.createObjectURL(await getBlob(dir + 'atlas.mp4'));
 
@@ -168,43 +175,114 @@ async function loadBackground(name) {
   video.muted = true;
   video.loop = true;
   video.playsInline = true;
-  bg = { name, clip, track, settings, noShadow };
+  bg = { name, clip, track, settings };
   lastMediaTime = lastNow = lastIndex = null;
 
-  const cam = clip.camera, theta = cam.theta_deg * Math.PI / 180, A = clip.atlas;
+  const cam = clip.camera, A = clip.atlas;
   canvas.width = clip.width;
   canvas.height = clip.height;
   gl.viewport(0, 0, clip.width, clip.height);
   gl.uniform2f(u('atlasSize'), A.width, A.height);
   gl.uniform4fv(u('bgRect'), A.background);
   gl.uniform4fv(u('codeRect'), A.frame_code);
-  gl.uniform1f(u('f'), cam.f);
   gl.uniform1f(u('h'), cam.h);
+  gl.uniform2f(u('c'), cam.cx, cam.cy);
+}
+
+// Set-up: the few values estimation gets wrong, corrected once per pair with keys, then frozen.
+// Estimate < web/clips/<bg>.json ("setup", "objects") < localStorage (written by P).
+const DEFAULT_SUN = [-0.5, Math.SQRT1_2, -0.5];  // 45 deg high, from the upper left behind the camera
+const DEFAULT_SHADOW = [0.65, 0.65, 0.65];
+const storageKey = () => `setup:${bg.name}`;
+function readStorage() {
+  try { return JSON.parse(localStorage.getItem(storageKey())); } catch { return null; }
+}
+function estimated() {
+  return { theta_deg: bg.clip.camera.theta_deg, f: bg.clip.camera.f, sun: bg.clip.sun ?? DEFAULT_SUN,
+           shadow: bg.settings?.shadow ?? DEFAULT_SHADOW, object_height: obj.clip.object_height };
+}
+function loadSetup(keepScene) {  // keepScene: an object-only switch keeps the unsaved background values
+  const flat = saved => saved ? { ...saved.setup, ...saved.objects?.[obj.name] } : {};
+  const fresh = { ...estimated(), ...flat(bg.settings), ...flat(readStorage()) };
+  setSetup(keepScene ? { ...setup, object_height: fresh.object_height } : fresh);
+}
+function setSetup(values) {  // also used by scripts: window.setSetup({...window.setup, f: 1244.44})
+  setup = window.setup = values;
+  document.getElementById('save').hidden = true;  // its text would be stale
+  const theta = setup.theta_deg * Math.PI / 180, [dx, dy, dz] = setup.sun, sunLen = Math.hypot(dx, dz);
+  gl.uniform1f(u('f'), setup.f);
   gl.uniform1f(u('cosT'), Math.cos(theta));
   gl.uniform1f(u('sinT'), Math.sin(theta));
-  gl.uniform2f(u('c'), cam.cx, cam.cy);
-  gl.uniform1i(u('showShadow'), noShadow ? 0 : 1);
-  if (!noShadow) {
-    const [dx, dy, dz] = clip.sun;
-    // p: horizontal unit vector at a right angle to the sun, with positive X so the picture is not mirrored.
-    const sunLen = Math.hypot(dx, dz);
-    gl.uniformMatrix2fv(u('sunCard'), false, [-dz / sunLen, dx / sunLen, -dx / dy, -dz / dy]);
-    gl.uniform3fv(u('shadowRatio'), settings.shadow);
-  }
+  // A taller object H at the same camera height h: fewer tile pixels per metre.
+  gl.uniform1f(u('ppm'), obj.clip.tile.px_per_m * (obj.clip.object_height / setup.object_height));
+  // p: horizontal unit vector at a right angle to the sun, with positive X so the picture is not mirrored.
+  gl.uniformMatrix2fv(u('sunCard'), false, [-dz / sunLen, dx / sunLen, -dx / dy, -dz / dy]);
+  gl.uniform3fv(u('shadowRatio'), setup.shadow);
 }
+window.setSetup = setSetup;
+gl.uniform1f(u('horizonRow'), -1e6);
+
+const horizon = () => bg.clip.camera.cy - setup.f * Math.tan(setup.theta_deg * Math.PI / 180);
+const thetaFor = (row, f) => Math.atan((bg.clip.camera.cy - row) / f) * 180 / Math.PI;
+const toSun = (az, el) => [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
+const sunAngles = ([x, y, z]) => [Math.atan2(x, z), Math.atan2(y, Math.hypot(x, z))];  // compass angle, height (radians)
+const deg = Math.PI / 180;
+let horizonUntil = 0;  // the horizon line shows until this time (ms)
+
+// Key: [character, what it changes, step, function(setup, step) -> changed values]. Shift: a ten times smaller step.
+const SETUP_KEYS = {
+  BracketLeft: ['[', 'horizon up', 1, (s, d) => ({ theta_deg: thetaFor(horizon() - d, s.f) })],
+  BracketRight: [']', 'horizon down', 1, (s, d) => ({ theta_deg: thetaFor(horizon() + d, s.f) })],
+  Minus: ['-', 'object smaller (m)', 0.01, (s, d) => ({ object_height: Math.max(0.01, s.object_height - d) })],
+  Equal: ['=', 'object larger (m)', 0.01, (s, d) => ({ object_height: s.object_height + d })],
+  Comma: [',', 'field of view wider: f down (px)', 10, (s, d) => ({ f: Math.max(50, s.f - d), theta_deg: thetaFor(horizon(), Math.max(50, s.f - d)) })],
+  Period: ['.', 'field of view narrower: f up (px)', 10, (s, d) => ({ f: s.f + d, theta_deg: thetaFor(horizon(), s.f + d) })],
+  Semicolon: [';', 'sun turns left (deg)', 5, (s, d) => { const [a, e] = sunAngles(s.sun); return { sun: toSun(a - d * deg, e) }; }],
+  Quote: ["'", 'sun turns right (deg)', 5, (s, d) => { const [a, e] = sunAngles(s.sun); return { sun: toSun(a + d * deg, e) }; }],
+  Digit9: ['9', 'sun lower, longer shadow (deg)', 2, (s, d) => { const [a, e] = sunAngles(s.sun); return { sun: toSun(a, Math.max(2 * deg, e - d * deg)) }; }],
+  Digit0: ['0', 'sun higher, shorter shadow (deg)', 2, (s, d) => { const [a, e] = sunAngles(s.sun); return { sun: toSun(a, Math.min(89 * deg, e + d * deg)) }; }],
+  Digit7: ['7', 'shadow darker', 0.02, (s, d) => ({ shadow: s.shadow.map(r => Math.max(0.3, r - d)) })],
+  Digit8: ['8', 'shadow lighter', 0.02, (s, d) => ({ shadow: s.shadow.map(r => Math.min(1, r + d)) })],
+};
+
+function saveText() {  // the form of web/clips/<bg>.json, for tools/save_setup.py
+  const { theta_deg, f, sun, shadow, object_height } = setup;
+  return { setup: { theta_deg, f, sun, shadow }, objects: { [obj.name]: { object_height } } };
+}
+function save() {
+  const text = saveText();
+  try {
+    const old = readStorage();
+    localStorage.setItem(storageKey(), JSON.stringify({ ...text, objects: { ...old?.objects, ...text.objects } }));
+  } catch { /* no storage (private window): the text box still has the values */ }
+  const box = document.getElementById('save');
+  box.hidden = false;
+  box.querySelector('textarea').value = JSON.stringify(text);
+  box.querySelector('p').textContent = `Copy into: .venv/bin/python tools/save_setup.py ${bg.name}`;
+}
+document.querySelector('#save button').addEventListener('click', e => {
+  navigator.clipboard.writeText(document.querySelector('#save textarea').value);
+  e.target.blur();
+});
+document.getElementById('help').textContent = 'Set-up keys (Shift: ten times smaller steps): ' +
+  Object.values(SETUP_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') +
+  ' | P save | R back to the estimates';
 
 // Switches run one after another, so ten quick key presses cannot load two clips at once.
 // `wanted` is the last requested pair, so each press moves on from it, not from the pair still loading.
 let switching = Promise.resolve(), wanted = null;
 const objSelect = document.getElementById('obj'), bgSelect = document.getElementById('bg');
-for (const sel of [objSelect, bgSelect]) sel.innerHTML = CLIPS.map(n => `<option>${n}</option>`).join('');
+objSelect.innerHTML = OBJS.map(n => `<option>${n}</option>`).join('');
+bgSelect.innerHTML = BGS.map(n => `<option>${n}</option>`).join('');
 
 function switchTo(objName, bgName) {
   wanted = { obj: objName, bg: bgName };
   switching = switching.then(async () => {
+    const newBg = bgName !== bg?.name;
     if (objName !== obj?.name) await loadObject(objName);
-    if (bgName !== bg?.name) {
-      await loadBackground(bgName);
+    if (newBg) await loadBackground(bgName);
+    loadSetup(!newBg && setup !== null);
+    if (newBg) {
       const [fu, fv] = project(state.x, 0, state.z);
       if (!(fu >= 0 && fu < bg.clip.width && fv >= 0 && fv < bg.clip.height))
         Object.assign(state, bg.track ? { x: bg.track[0].x, z: bg.track[0].z } : { x: 0, z: 8 });
@@ -218,6 +296,7 @@ function switchTo(objName, bgName) {
   }).catch(e => {
     fail(e.message);
     if (!obj || !bg) return;
+    if (setup) loadSetup(true);  // the object may have changed before the background failed
     wanted = { obj: obj.name, bg: bg.name };  // the next key press moves on from what is on screen
     showLoaded();
   });
@@ -237,7 +316,7 @@ window.switchTo = switchTo;
 window.idle = () => switching;  // resolves when every queued switch is done
 objSelect.addEventListener('change', () => { objSelect.blur(); switchTo(objSelect.value, wanted.bg); });
 bgSelect.addEventListener('change', () => { bgSelect.blur(); switchTo(wanted.obj, bgSelect.value); });
-const next = name => CLIPS[(CLIPS.indexOf(name) + 1) % CLIPS.length];
+const next = (list, name) => list[(list.indexOf(name) + 1) % list.length];
 
 function upload() {
   gl.activeTexture(gl.TEXTURE0);
@@ -249,6 +328,7 @@ function draw(index) {
   const s = obj.sheet, k = index % s.frames;
   gl.uniform4f(u('objRect'), (k % s.columns) * s.tile, Math.floor(k / s.columns) * s.tile, s.tile, s.tile);
   gl.uniform2f(u('pos'), state.x, state.z);
+  gl.uniform1f(u('horizonRow'), performance.now() < horizonUntil ? horizon() : -1e6);
   gl.uniform1i(u('showCode'), 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -268,10 +348,20 @@ function readCode() {
 // Keys and overlay.
 const keys = new Set();
 addEventListener('keydown', e => {  // e.code names the physical key, so any keyboard layout works
+  if (e.ctrlKey || e.metaKey || e.altKey) return;  // browser shortcuts such as Ctrl+- (zoom) and Ctrl+R
+  const k = SETUP_KEYS[e.code];
+  if (k && setup) {  // acts on every repeat while the key is held
+    setSetup({ ...setup, ...k[3](setup, e.shiftKey ? k[2] / 10 : k[2]) });
+    if (['BracketLeft', 'BracketRight', 'Comma', 'Period'].includes(e.code)) horizonUntil = performance.now() + 1500;
+    overlay.hidden = false;
+    showInfo();
+  }
   if (e.repeat) return keys.add(e.code);
+  if (e.code === 'KeyP' && setup) save();
+  if (e.code === 'KeyR' && setup) { setSetup(estimated()); showInfo(); }
   if (e.code === 'KeyH') { overlay.hidden = !overlay.hidden; showInfo(); }
-  if (e.code === 'KeyO') switchTo(next(wanted.obj), wanted.bg);
-  if (e.code === 'KeyB') switchTo(wanted.obj, next(wanted.bg));
+  if (e.code === 'KeyO') switchTo(next(OBJS, wanted.obj), wanted.bg);
+  if (e.code === 'KeyB') switchTo(wanted.obj, next(BGS, wanted.bg));
   keys.add(e.code);
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -294,10 +384,16 @@ function showInfo() {
   const s1 = obj.clip.sun, s2 = bg.clip.sun;
   const angle = s1 && s2 ? `sun angle object to background ${(Math.acos(Math.min(1, (s1[0] * s2[0] + s1[1] * s2[1] + s1[2] * s2[2]) /
                            (Math.hypot(...s1) * Math.hypot(...s2)))) * 180 / Math.PI).toFixed(1)} deg` : 'sun angle unknown';
+  const [az, el] = sunAngles(setup.sun);
+  const shadowDefault = setup.sun === DEFAULT_SUN || setup.shadow === DEFAULT_SHADOW ? '  shadow: default' : '';
+  const prepared = bg.clip.prepared ? `\ncamera: estimated (${bg.clip.scale_source ?? ''})${(bg.clip.warnings ?? []).map(w => '\nwarning: ' + w).join('')}` : '';
   overlay.textContent = `${errorText}object ${obj.name}  background ${bg.name}
 X ${state.x.toFixed(2)}  Z ${state.z.toFixed(2)}  ${(1000 / ms).toFixed(1)} fps
 foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
-${angle}${bg.noShadow ? '\n' + bg.noShadow : ''}`;
+${angle}${prepared}
+horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
+object height ${setup.object_height.toFixed(3)} m  (H / h ${(setup.object_height / bg.clip.camera.h).toFixed(4)})
+sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg  shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
 }
 
 // Benchmark: replay track.json for 600 presented frames and time them.
@@ -383,8 +479,9 @@ window.renderFrame = async i => {
   return code;
 };
 
-const unknown = ['obj', 'bg'].filter(k => params.has(k) && !CLIPS.includes(params.get(k))).map(k => `${k}=${params.get(k)}`);
-const fromAddress = name => CLIPS.includes(params.get(name)) ? params.get(name) : 'lawn-v1';
+const lists = { obj: OBJS, bg: BGS };
+const unknown = ['obj', 'bg'].filter(k => params.has(k) && !lists[k].includes(params.get(k))).map(k => `${k}=${params.get(k)}`);
+const fromAddress = k => lists[k].includes(params.get(k)) ? params.get(k) : 'lawn-v1';
 await switchTo(fromAddress('obj'), fromAddress('bg'));
 window.ready = !errorText;
 if (unknown.length) fail(`unknown clip ${unknown.join(', ')} (not in web/clips.json), showing lawn-v1`);
