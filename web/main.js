@@ -171,6 +171,11 @@ async function optionalTexture(url, unit) {  // null when the file does not exis
   return tex;
 }
 
+// ?normals=exact (the engine's, the default), inflate or model (prep/normals.py, from the object's pictures only).
+const NORMALS_FILE = { exact: 'object_normal_sheet.png', inflate: 'object_normal_inflate_sheet.png',
+                       model: 'object_normal_model_sheet.png' }[params.get('normals') ?? 'exact'];
+if (!NORMALS_FILE) fail(`unknown normals=${params.get('normals')}: use exact, inflate or model`);
+
 // The object: its sheet in a texture, and its size and foot point. Everything about the object comes from its own clip.
 async function loadObject(name) {
   const dir = DIRS[name];
@@ -179,7 +184,8 @@ async function loadObject(name) {
   // 'none': the PNG's values arrive untouched, so the premultiplied colour and the alpha stay exact.
   const bitmap = await createImageBitmap(await getBlob(dir + 'object_sheet.png'),
                                          { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-  const normals = await optionalTexture(dir + 'object_normal_sheet.png', 3);  // only a rendered clip has one
+  const normals = await optionalTexture(dir + NORMALS_FILE, 3);  // a rendered clip, or prep/normals.py
+  if (!normals && params.has('normals')) throw new Error(`${name} has no ${NORMALS_FILE}: run prep/normals.py`);
   // shortcut: the whole loop is one texture, fine for tens of 512 px frames; a long object video needs a video or a texture array.
   const tex = newTexture(1);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
@@ -277,20 +283,31 @@ function setShadow([dx, dy, dz], shadow) {
   gl.uniform3fv(u('shadowRatio'), shadow);
 }
 
+// The user's light turn (keys ; ' 9 0, L resets): compass and height change in degrees, on top of the clip's light.
+const [turnCompass = 0, turnHeight = 0] = (params.get('turn') ?? '').split(',').map(v => +v || 0);  // ?turn=90,0
+let turn = [turnCompass, turnHeight];
+const turned = sun => {
+  if (!turn[0] && !turn[1]) return sun;  // exactly the clip's light, so the picture stays identical
+  const [a, e] = sunAngles(sun);
+  return toSun(a + turn[0] * deg, clamp(e + turn[1] * deg, [2 * deg, 89 * deg]));
+};
+
 // Changing light (web/README.md): background frame i is lit by light.json frame i, strengths relative to frame 0.
+// Without light.json the clip's light is the set-up sun at full strength in every frame.
 // The frame-0 shadow ratio r = sky / (sky + sun x cos) per channel on flat ground gives the sun-to-sky part sunPart.
 // The ratios are sRGB values; light adds up in linear values, so they go through a 2.2 power first.
 const lin = x => x ** 2.2, srgb = x => x ** (1 / 2.2);
 function setLightAt(i) {
-  const L = bg.light[i], L0 = bg.light[0], s = L.sky_strength, k = L.sun_strength, cos = Math.max(0, L.sun[1]);
+  const L0 = bg.light?.[0] ?? { sun: setup.sun, sun_strength: 1, sky_strength: 1 }, L = bg.light?.[i] ?? L0;
+  const sunDir = turned(L.sun), s = L.sky_strength, k = L.sun_strength, cos = Math.max(0, sunDir[1]);
   const sunPart = setup.shadow.map(r => (1 / lin(r) - 1) / L0.sun[1]);  // sun / sky on a surface facing the sun, frame 0
-  setShadow(L.sun, sunPart.map(x => srgb(s / (s + k * x * cos))));
+  setShadow(sunDir, sunPart.map(x => srgb(s / (s + k * x * cos))));
   // The object's unlit side gets light bounced off the ground too, so its ambient part follows the ground's brightness.
   gl.uniform3fv(u('ambient'), sunPart.map(x => (s + k * x * cos) / (1 + x * L0.sun[1])));
   // Without normals only that part stays: one gain per channel for the whole object.
   gl.uniform3fv(u('sun'), sunPart.map(x => obj.normals ? x * k : 0));
   gl.uniform3fv(u('sun0'), sunPart.map(x => obj.normals ? x : 0));
-  gl.uniform3fv(u('sunDir'), L.sun);
+  gl.uniform3fv(u('sunDir'), sunDir);
   gl.uniform3fv(u('sunDir0'), L0.sun);
 }
 gl.uniform1f(u('horizonRow'), -1e6);
@@ -310,19 +327,37 @@ const SETUP_KEYS = {
   Equal: ['=', 'object larger (m)', 0.01, (s, d) => ({ object_height: s.object_height + d })],
   Comma: [',', 'field of view wider: f down (px)', 10, (s, d) => ({ f: Math.max(50, s.f - d), theta_deg: thetaFor(horizon(), Math.max(50, s.f - d)) })],
   Period: ['.', 'field of view narrower: f up (px)', 10, (s, d) => ({ f: s.f + d, theta_deg: thetaFor(horizon(), s.f + d) })],
-  Semicolon: [';', 'sun turns left (deg)', 5, (s, d) => { const [a, e] = sunAngles(s.sun); return { sun: toSun(a - d * deg, e) }; }],
-  Quote: ["'", 'sun turns right (deg)', 5, (s, d) => { const [a, e] = sunAngles(s.sun); return { sun: toSun(a + d * deg, e) }; }],
-  Digit9: ['9', 'sun lower, longer shadow (deg)', 2, (s, d) => { const [a, e] = sunAngles(s.sun); return { sun: toSun(a, Math.max(2 * deg, e - d * deg)) }; }],
-  Digit0: ['0', 'sun higher, shorter shadow (deg)', 2, (s, d) => { const [a, e] = sunAngles(s.sun); return { sun: toSun(a, Math.min(89 * deg, e + d * deg)) }; }],
   Digit7: ['7', 'shadow darker', 0.02, (s, d) => ({ shadow: s.shadow.map(r => Math.max(0.3, r - d)) })],
   Digit8: ['8', 'shadow lighter', 0.02, (s, d) => ({ shadow: s.shadow.map(r => Math.min(1, r + d)) })],
 };
+
+// Light keys: [character, what it does, step in degrees, [compass, height] sign]. They turn the light for shadow and
+// shading together, on every clip; P makes the turned sun the pair's set-up sun (not for a clip with light.json).
+const LIGHT_KEYS = {
+  Semicolon: [';', 'light turns left', 5, [-1, 0]],
+  Quote: ["'", 'light turns right', 5, [1, 0]],
+  Digit9: ['9', 'light lower, longer shadow', 2, [0, -1]],
+  Digit0: ['0', 'light higher, shorter shadow', 2, [0, 1]],
+};
+const sunIcon = document.getElementById('sun');
+function setTurn(compassDeg, heightDeg) {  // also used by scripts: window.setTurn(90, 0)
+  // Rounded to 0.1 deg so key presses there and back end at exactly 0; the height stops where the light stops (2 to 89).
+  const e0 = sunAngles(bg.light?.[0]?.sun ?? setup.sun)[1] / deg, round = v => Math.round(v * 10) / 10;
+  turn = [round(compassDeg), round(clamp(e0 + heightDeg, [2, 89]) - e0)];
+  // shortcut: the icon shows a light.json clip's frame-0 sun, not the moving one; update it per frame if that confuses.
+  // The icon: the light seen from above, centre = straight overhead, rim = on the horizon, up = away from the camera.
+  const [x, y, z] = turned(bg.light?.[0]?.sun ?? setup.sun), r = 22 * Math.acos(Math.min(1, y)) / (Math.PI / 2) / (Math.hypot(x, z) || 1);
+  sunIcon.firstElementChild.style.transform = `translate(${x * r}px, ${-z * r}px)`;
+  sunIcon.classList.toggle('turned', !!(turn[0] || turn[1]));
+}
+window.setTurn = setTurn;
 
 function saveText() {  // the form of web/clips/<bg>.json, for tools/save_setup.py
   const { theta_deg, f, sun, shadow, object_height } = setup;
   return { setup: { theta_deg, f, sun, shadow }, objects: { [obj.name]: { object_height } } };
 }
 function save() {
+  if (!bg.light && (turn[0] || turn[1])) { setSetup({ ...setup, sun: turned(setup.sun) }); setTurn(0, 0); }
   const text = saveText();
   try {
     const old = readStorage();
@@ -339,7 +374,8 @@ document.querySelector('#save button').addEventListener('click', e => {
 });
 document.getElementById('help').textContent = 'Set-up keys (Shift: ten times smaller steps): ' +
   Object.values(SETUP_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') +
-  ' | P save | R back to the estimates';
+  ' | P save | R back to the estimates | Light keys: ' +
+  Object.values(LIGHT_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') + ' | L back to the clip\'s light';
 
 // Switches run one after another, so ten quick key presses cannot load two clips at once.
 // `wanted` is the last requested pair, so each press moves on from it, not from the pair still loading.
@@ -384,6 +420,7 @@ function showLoaded() {  // lists and address follow the pair on screen
   history.replaceState(null, '', '?' + params);
   window.bg = bg;
   window.obj = obj;
+  setTurn(...turn);  // the icon shows the new background's light
 }
 window.switchTo = switchTo;
 window.idle = () => switching;  // resolves when every queued switch is done
@@ -403,8 +440,10 @@ function draw(index) {
   gl.uniform2f(u('pos'), state.x, state.z);
   gl.uniform1f(u('horizonRow'), performance.now() < horizonUntil ? horizon() : -1e6);
   gl.uniform1i(u('showCode'), 0);
-  gl.uniform1i(u('relit'), bg.light ? 1 : 0);
-  if (bg.light) setLightAt(index);
+  const relit = bg.light || turn[0] || turn[1];
+  gl.uniform1i(u('relit'), relit ? 1 : 0);
+  if (relit) setLightAt(index);
+  else setShadow(setup.sun, setup.shadow);  // after L, back to exactly the uniforms the set-up gives
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
@@ -431,9 +470,16 @@ addEventListener('keydown', e => {  // e.code names the physical key, so any key
     overlay.hidden = false;
     showInfo();
   }
+  const lk = LIGHT_KEYS[e.code];
+  if (lk && setup) {
+    const d = e.shiftKey ? lk[2] / 10 : lk[2];
+    setTurn(turn[0] + lk[3][0] * d, turn[1] + lk[3][1] * d);
+    showInfo();
+  }
   if (e.repeat) return keys.add(e.code);
+  if (e.code === 'KeyL' && setup) { setTurn(0, 0); showInfo(); }
   if (e.code === 'KeyP' && setup) save();
-  if (e.code === 'KeyR' && setup) { setSetup(estimated()); showInfo(); }
+  if (e.code === 'KeyR' && setup) { setSetup(estimated()); setTurn(0, 0); showInfo(); }
   if (e.code === 'KeyH') { overlay.hidden = !overlay.hidden; showInfo(); }
   if (e.code === 'KeyO') switchTo(next(OBJS, wanted.obj), wanted.bg);
   if (e.code === 'KeyB') switchTo(wanted.obj, next(BGS, wanted.bg));
@@ -459,7 +505,7 @@ function showInfo() {
   const s1 = obj.clip.sun, s2 = bg.clip.sun;
   const angle = s1 && s2 ? `sun angle object to background ${(Math.acos(Math.min(1, (s1[0] * s2[0] + s1[1] * s2[1] + s1[2] * s2[2]) /
                            (Math.hypot(...s1) * Math.hypot(...s2)))) * 180 / Math.PI).toFixed(1)} deg` : 'sun angle unknown';
-  const [az, el] = sunAngles(setup.sun);
+  const [az, el] = sunAngles(turned(setup.sun));
   const shadowDefault = setup.sun === DEFAULT_SUN || setup.shadow === DEFAULT_SHADOW ? '  shadow: default' : '';
   const prepared = bg.clip.prepared ? `\ncamera: estimated (${bg.clip.scale_source ?? ''})${(bg.clip.warnings ?? []).map(w => '\nwarning: ' + w).join('')}` : '';
   overlay.textContent = `${errorText}object ${obj.name}  background ${bg.name}
@@ -468,7 +514,7 @@ foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
 ${angle}${prepared}
 horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
 object height ${setup.object_height.toFixed(3)} m  (H / h ${(setup.object_height / bg.clip.camera.h).toFixed(4)})
-${bg.light ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
+${turn[0] || turn[1] ? `light turned ${turn[0].toFixed(1)} deg, height ${turn[1].toFixed(1)} deg (L resets)  ` : ''}${bg.light ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
 }
 
 // Benchmark: replay track.json for 600 presented frames and time them.
