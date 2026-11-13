@@ -137,3 +137,31 @@ Measured with `tools/measure.py` against each clip's `reference/` (150 frames; p
 | park-v1 | prepared (birefnet) | 5.88 | −0.562 |
 
 On meadow the prepared object is drawn about 10% smaller than the rendered one (181.7 px/m against 162.8): its pixels per metre come from the mask's height, the rendered clip's from the 3D model. On park the two scales agree (152.5 against 152.3), so there the higher box error comes mostly from the foot point, 18 px from the true one (see above), which shifts the whole object. Why the prepared object's extra flicker is lower than the exact one's on both clips is not explained; a smaller or shifted object inside the fixed box is a guess.
+
+# prep: the object's normals for relighting
+
+`prep/normals.py <folder> --method inflate|model` reads only `<folder>/object/` (the object's colour pictures with alpha, a rendered clip's or one cut out by `prep/object.py`) and writes `<folder>/object_normal_<method>_sheet.png`, laid out like `object_sheet.png`, normals as `n × 0.5 + 0.5` in world coordinates. The page uses it with `?normals=<method>` (`web/README.md`, The user's light). For an object prepared by `prep/object.py` everything it reads (colour, the alpha BiRefNet cut, no tilt) comes from the plain video; for a rendered clip the alpha and the tilt (`camera.theta_deg`) are the engine's. When the folder also has the engine's `object_normal/` (our rendered clips), it prints the mean angle to it; that is never used for the output.
+
+```bash
+prep/.venv/bin/python prep/normals.py data/clips/lawn-sunmove-v1 --method inflate      # a few seconds
+prep/.venv/bin/python prep/normals.py data/clips/lawn-sunmove-v1 --method model        # about 1.5 min for 30 frames on the CPU
+prep/.venv/bin/python prep/test_normals.py                                             # prints ok
+```
+
+| `--method` | How |
+|---|---|
+| `inflate` | the mask blown up like a balloon: height = a sphere's profile over the distance to the mask's edge (radius = the largest distance), smoothed, normals from its slope. No model. |
+| `model` | Depth Anything V2 Small (`depth-anything/Depth-Anything-V2-Small-hf` in `transformers`, plain weights, Apache 2.0, about 100 MB) on each picture over mid-grey gives relative inverse depth; its unknown scale is set so its spread inside the mask equals the inflated surface's; normals from its slope; then each pixel more than 3 px inside the mask becomes the mean of its frame and the two neighbours (the loop wraps). `--no-smooth` skips that. |
+
+The card faces the camera, so normals are turned by the camera's tilt from `clip.json` (`camera.theta_deg`; a prepared object has none and is taken as level).
+
+On `lawn-sunmove-v1` (mean angle to the engine's normals inside the mask; flicker = mean angle between neighbouring frames, inside the mask's interior; the engine's own normals change 1.30° per frame because the robot walks):
+
+| normals | mean angle | flicker |
+|---|---|---|
+| flat card facing the camera | 41.10° | |
+| `inflate` | 23.42° | |
+| `model`, no time mean | 29.58° | 1.09° |
+| `model` | 29.57° | 0.73° |
+
+Tried and not kept: the metric Depth Anything V2 (Outdoor Base, the one `background.py` uses) with its depth in metres, 67° (its depth inside the cut-out spans about 1 m, far too steep; 38.7° at best with a hand-picked scale); a dedicated normal model (the ones known to work, such as StableNormal or Marigold, need GitHub code or a diffusion run per frame, minutes on the CPU).

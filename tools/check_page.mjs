@@ -158,6 +158,7 @@ async function checkSetup() {
   for (const [key, field, step] of keys) for (const shift of [false, true]) {
     const a = await read();
     await page.keyboard.press(shift ? `Shift+${key}` : key);
+    if (field === 'compass' || field === 'height') await page.keyboard.press('KeyP');  // light keys turn the light; P makes it the set-up sun
     const b = await read(), want = shift ? step / 10 : step;
     check(Math.abs(b[field] - a[field] - want) < 1e-9, `${shift ? 'Shift+' : ''}${key}: ${field} changed by ${(b[field] - a[field]).toFixed(6)}, step ${want}`);
     if (field === 'f') check(Math.abs(b.horizon - a.horizon) < 0.01, `  horizon row moved ${(b.horizon - a.horizon).toExponential(1)} px`);

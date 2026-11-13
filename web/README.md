@@ -40,6 +40,9 @@ Open `http://127.0.0.1:8000/web/` in Chrome. (Another port, such as 8011, works 
 | W / S | move away from / towards the camera, 2 m/s |
 | A / D | move left / right, 2 m/s (also 2 m/s with two keys held) |
 | O / B | next object / next background in `web/clips.json` |
+| `;` / `'` | the light turns left / right around the vertical, 5° (Shift: 0.5°): shadow and object shading follow (The user's light, below) |
+| `9` / `0` | the light lower / higher, 2°, kept between 2° and 89° |
+| L | the light back to the clip's own |
 | H | show or hide the clip names, X, Z, frames per second, the foot pixel, the angle between the two suns, the set-up values, and whether the shadow or the camera is a default or an estimate |
 
 The two lists under the picture pick the object and the background too. On a switch the object keeps its ground position if its foot is inside the new picture; otherwise it goes to the background's first walk position (`track.json` frame 0). The object starts at X = 0, Z = 8 m and stays inside X from −6 to 6 and Z from 4 to 30. Speed follows the video's clock, not the screen's frame rate.
@@ -53,16 +56,14 @@ Estimation gets the horizon, the object's size, the field of view and the sun wr
 | `[` / `]` | horizon up / down (camera tilt θ); a red line shows the horizon for 1.5 s | 1 px |
 | `-` / `=` | object height H, so the ratio H / h (camera height) | 0.01 m |
 | `,` / `.` | f down / up (wider / narrower view); θ follows so the horizon row stays | 10 px |
-| `;` / `'` | sun turns left / right around the vertical | 5° |
-| `9` / `0` | sun lower / higher (longer / shorter shadow), 2° to 89° | 2° |
 | `7` / `8` | shadow darker / lighter: the same step on all three channel ratios, 0.3 to 1.0 | 0.02 |
-| P | save: keeps the values in `localStorage` and shows them as text with a copy button | |
+| P | save: keeps the values in `localStorage` and shows them as text with a copy button; a turned light becomes the pair's sun | |
 | R | back to the estimates (P saves that) | |
 
 1. Open the pair, for example `http://127.0.0.1:8000/web/?obj=lawn-v1&bg=lawn-v1-prepared`, and press H.
 2. `[` `]` until the red line lies on the horizon (where the flat ground would meet the sky).
 3. `-` `=` until the object has the right size next to something of known size; `,` `.` until it moves the right distance when walking with W and S.
-4. `;` `'` and `9` `0` until the shadow points like the shadows in the video; `7` `8` until it is as dark.
+4. The light keys `;` `'` and `9` `0` until the shadow points like the shadows in the video (P makes the turned light the set-up sun); `7` `8` until it is as dark.
 5. P, copy, then `.venv/bin/python tools/save_setup.py <bg>`, paste, Ctrl+D: merges the text into `web/clips/<bg>.json` to be committed.
 
 ## Modes
@@ -75,6 +76,8 @@ Estimation gets the horizon, the object's size, the field of view and the sun wr
 | `/web/?obj=park-v1&bg=park-v1&occlusion=0` | occlusion off (the object is drawn over everything) |
 | `/web/?bg=park-v1&band=0.03` | a wider occlusion edge (share of the depth, default 0.015) |
 | `/web/?obj=lawn-cloud-v1&bg=lawn-cloud-v1&light=estimated` | the light from `light_estimated.json` (`tools/estimate_light.py`) instead of `light.json` |
+| `/web/?obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&normals=model` | the object's normals for shading: `exact` (the engine's `object_normal_sheet.png`, the default), `inflate` or `model` (`prep/normals.py`, from the object's pictures only); an error in the overlay if the sheet is missing |
+| `/web/?turn=90,0` | starts with the light turned 90° around the vertical and 0° higher (what the keys do), for captures and the benchmark |
 | `/web/?bench=1` | replays the background's walk from `track.json` for 600 frames, then shows the median, 95th percentile and maximum time between frames, the skipped and repeated video frames, the graphics renderer, and a text box with `{"fps_target", "frame_ms", "renderer"}` for `measure.py --times`. A red warning means software rendering (SwiftShader or llvmpipe): the times then say nothing about the graphics chip. `window.benchLog` holds `[video frame, time in ms, presentedFrames]` per presented frame, to see where frames were skipped. |
 
 ## Capture and measure
@@ -132,11 +135,35 @@ Walk the fox behind the trunk: `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v
 .venv/bin/python tools/shadow_ratio.py data/clips/park-v1 30 45 120 135 > web/clips/park-v1.json
 ```
 
+## The user's light
+
+The light keys turn one light direction, on top of the clip's own light (the set-up sun, or `light.json` frame by frame), and it drives the shadow and the object's shading together, on any pair, while the video plays. The circle in the bottom right corner shows the light seen from above (middle: straight overhead, rim: on the horizon, up: away from the camera); it turns yellow while the light is turned. `window.setTurn(compass, height)` does the same from a script, in degrees.
+
+- The shading is a ratio, as in Changing light below: picture x shading(turned light) / shading(clip's light), per pixel with the object's normals. A raised or lowered light also changes the ambient part, which follows the ground's brightness.
+- Untouched, the page draws exactly what it drew before (same uniforms, the shading branch off unless `light.json` is there): captures of `lawn-v1`, `park-v1` and `lawn-sunmove-v1` frames 0, 60, 149 differ by 0 from the page before this feature.
+- Normals: `?normals=exact|inflate|model`. `inflate` and `model` come from the object's pictures (colour and alpha) and the tilt in its `clip.json`, made by `prep/normals.py` (`prep/README.md`). For a prepared object (`prep/object.py`) all of that is estimated from its plain video; for a rendered clip the alpha and the tilt are the engine's, only the shape comes from the pictures; an object without any normal sheet gets the ambient gain only, so turning the light then moves only its shadow.
+
+```bash
+prep/.venv/bin/python prep/normals.py data/clips/lawn-sunmove-v1 --method model
+prep/.venv/bin/python prep/normals.py data/prepared/park-v1-obj --method inflate
+```
+
+How good each normal source is, on `lawn-sunmove-v1` with the sun turning 60° from `light.json` (object-box error against `reference/`, 0-255; the page as above, only `?normals=` changes):
+
+| normals | box, all frames | box, frames 120-149 | extra flicker mean / max |
+|---|---|---|---|
+| none (one gain per channel) | 4.260 | 5.172 | 0.744 / 2.283 |
+| `exact` | 3.715 | 4.155 | 0.476 / 1.512 |
+| `inflate` | 3.777 | 4.219 | 0.567 / 1.627 |
+| `model` | **3.538** | **3.923** | 0.445 / 1.455 |
+
+Limits: the background is not relit (its shadows and shading stay as filmed); nothing in the scene casts a shadow on the object, and the object casts none on itself; no reflections or highlights move (a highlight in the object's picture stays where it was filmed); the object's shadow is still its picture on a card facing the light, so a light far round the side gives a thin shadow.
+
 ## Changing light
 
 A background with `light.json` (`render/README.md`: per frame the sun's direction and the sun's and sky's strength, relative to frame 0) lights its frame i with entry i. The light depends only on the frame number, so the same frame always looks the same; nothing is estimated live. A background without `light.json` looks exactly as before. All sums below are in linear values: the sRGB ratios go through a 2.2 power first.
 
-- **Shadow.** The frame-0 shadow ratio r from `web/clips/<bg>.json` is sky / (sky + sun x cos) per channel on flat ground, so the sun-to-sky part is q = 1/r − 1. Frame i: the shadow card faces that frame's sun, and the ratio is sky_i / (sky_i + sun_i x q x cos_i / cos_0). With `light.json` the sun keys `;` `'` `9` `0` have no effect (the file gives the direction); `7` `8` still change the frame-0 darkness.
+- **Shadow.** The frame-0 shadow ratio r from `web/clips/<bg>.json` is sky / (sky + sun x cos) per channel on flat ground, so the sun-to-sky part is q = 1/r − 1. Frame i: the shadow card faces that frame's sun, and the ratio is sky_i / (sky_i + sun_i x q x cos_i / cos_0). With `light.json` the light keys turn each frame's sun from the file; `7` `8` still change the frame-0 darkness.
 - **Object.** Its picture keeps its detail and is multiplied per pixel by (shading now / shading at frame 0), shading = ambient + sun x max(0, normal · sun direction), with the sun-to-sky part from the shadow ratio and the normal from `object_normal_sheet.png`. The ambient part follows the ground's brightness, because the object's unlit side also gets light bounced off the ground. An object without a normal sheet gets the ambient part only: one gain per colour channel.
 - The object is assumed to be lit like the background's frame 0 (true for an object and a background from the same clip).
 - `?light=estimated` reads `light_estimated.json` instead, written by `tools/estimate_light.py` from the background video alone (`tools/README.md`).

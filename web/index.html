@@ -13,6 +13,9 @@
   #bench textarea { width: 1260px; height: 120px; }
   #help, #save { margin: 8px; width: 1260px; }
   #save textarea { width: 1260px; height: 60px; }
+  #sun { position: absolute; right: 8px; bottom: 8px; width: 48px; height: 48px; border: 1px solid #fff8; border-radius: 50%; }
+  #sun span { position: absolute; left: 20px; top: 20px; width: 8px; height: 8px; border-radius: 50%; background: #fd4; }
+  #sun.turned { border-color: #fd4; }
   .warn { color: #f66; font-weight: bold; }
 </style>
 </head>
@@ -20,6 +23,7 @@
 <div id="wrap">
   <canvas id="view" width="1280" height="720"></canvas>
   <div id="overlay" hidden></div>
+  <div id="sun" title="light seen from above; keys ; ' 9 0 turn it, L resets"><span></span></div>
 </div>
 <div id="controls">object <select id="obj"></select> background <select id="bg"></select> (keys O and B: next)</div>
 <div id="help"></div>
