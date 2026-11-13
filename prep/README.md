@@ -56,3 +56,72 @@ MoGe-2 and GeoCalib, the plan's first choices, are installed only from GitHub so
 ## On the page
 
 To try a prepared camera on the page, make a folder in `data/clips/<name>/` with the prepared `clip.json` and `atlas.mp4`, add the name to `web/clips.json`, and open `/web/?bg=<name>`; the object comes from any rendered clip's `object_sheet.png` (see `web/README.md`). With `"sun": null` the page draws no shadow and says so in the H overlay.
+
+# prep: an object from a plain video
+
+`prep/object.py` takes nothing but an object video (the object in its own scene, fixed camera, no mask) and cuts the object out for the live page into `data/prepared/<name>/`. It never reads a truth file. The video is taken as one loop.
+
+| File | What |
+|---|---|
+| `object/0000.png` … | the cut-out per frame: colour with the old backdrop colour removed at the edge, soft alpha; straight alpha like a rendered clip's `object/` |
+| `object_sheet.png` | the same frames packed by `tools/make_sheet.py` (premultiplied colour, exact alpha, 8 columns) |
+| `clip.json` | `loop`, `object_height` (1.0 m and `"height_source": "default"` unless `--height` is given: a video does not show real size), `tile.foot` (middle of the lowest mask row, median over the frames, so it cannot wobble), `tile.px_per_m` (median mask height in px / `object_height`), `object_sheet`, `"sun": null`, and the method used |
+
+## Run
+
+Set-up as above (`prep/requirements.txt` has everything). From the repository root:
+
+```bash
+prep/.venv/bin/python prep/object.py data/clips/meadow-v1/object_backdrop.mp4 meadow-v1-obj      # BiRefNet, the default
+prep/.venv/bin/python prep/object.py data/clips/meadow-v1/object_backdrop.mp4 meadow-v1-obj-key --method key
+prep/.venv/bin/python prep/test_object.py               # prints ok
+prep/.venv/bin/python prep/score_object.py meadow-v1     # only for our rendered clips: scores every data/prepared/meadow-v1-obj*/
+```
+
+Options: `--method key|birefnet|sam2`, `--time-filter`, `--no-foreground` (keep the video's edge colours, for comparison), `--height <m>`. Model runs use at most 6 CPU threads (`THREADS`). Weights download into `data/weights/hf/` on the first run: BiRefNet 0.9 GB, SAM 2.1 large 0.9 GB.
+
+## The methods
+
+| `--method` | How | Time on this laptop's CPU (a Blender render running beside it) |
+|---|---|---|
+| `key` | backdrop = a quadratic surface per colour channel fitted to the per-pixel median over time, above and below the wall-floor edge, refitted without outliers; alpha from the colour distance to it. A pixel darker than the backdrop (ratio 0.38 to 1) is judged only by its colour tone, so the shadow drops out; holes inside the mask are filled | 10 s |
+| `birefnet` | BiRefNet (general weights, ONNX export `onnx-community/BiRefNet-ONNX`, MIT) per frame at 1024 × 1024 | about 18 min for 30 frames |
+| `sam2` | SAM 2.1 large (`facebook/sam2.1-hiera-large` in `transformers`, Apache 2.0) tracks the object through the video from a box around the key's mask in frame 0; alpha = sigmoid of its mask logits | about 18 min for 30 frames |
+
+Then for every method `pymatting`'s `estimate_foreground_ml` removes the old backdrop colour from the edge pixels. With `--time-filter`, each pixel in the edge band (alpha between 0.02 and 0.98, widened by 2 px) first becomes the median of itself and its two neighbours in time (the loop wraps); the inside and outside stay as they are.
+
+## Scores and the choice
+
+`prep/score_object.py` against the exact object of our two rendered clips (30 frames each). alpha: mean |alpha error| (0-255) over the tile; a.edge: the same in the edge band (true alpha strictly between 0 and 255, widened by 3 px); flick: mean change of the alpha error between neighbouring frames (lower is steadier); colour, c.edge: error of the premultiplied colour (0-255); foot: px from the true `tile.foot`; shadow: share of the true shadow area kept.
+
+| clip | method | alpha | a.edge | flick | colour | c.edge | foot | shadow |
+|---|---|---|---|---|---|---|---|---|
+| meadow-v1 | key | 1.13 | 43.97 | 0.712 | 0.61 | 18.74 | 25.3 | 0.0% |
+| meadow-v1 | **birefnet** | 0.22 | **12.07** | **0.216** | 0.40 | **10.90** | 26.0 | 0.1% |
+| meadow-v1 | birefnet + time filter | 0.26 | 14.05 | 0.248 | 0.41 | 11.37 | 26.0 | 0.1% |
+| meadow-v1 | sam2 + time filter | 0.25 | 13.74 | 0.299 | 0.49 | 15.71 | 27.5 | 0.0% |
+| park-v1 | key | 1.25 | 67.38 | 0.439 | 0.42 | 19.23 | 16.6 | 0.0% |
+| park-v1 | **birefnet** | 0.19 | **13.39** | 0.167 | 0.26 | **9.90** | 18.0 | 0.4% |
+| park-v1 | birefnet + time filter | 0.20 | 13.75 | 0.156 | 0.26 | 9.94 | 17.7 | 0.2% |
+| park-v1 | sam2 + time filter | 0.28 | 20.13 | 0.276 | 0.35 | 16.03 | 18.7 | 0.0% |
+
+**Default: `birefnet` without the time filter.** It has the lowest edge error on both clips and the lowest flicker on meadow; on park the time filter lowers flicker a little (0.156 against 0.167) but raises the edge error, and on meadow it makes both worse, because the legs move fast and the median lags behind them. SAM 2.1 alone tracks the whole object, but its edge is a mask's, coarser than BiRefNet's. The planned video method was SAM 2.1 followed by MatAnyone 2 for the soft edge, on the cluster GPU. MatAnyone 2 is installable only from GitHub source (not on PyPI), which is not allowed on this machine, so it was not tried; without it nothing needs a GPU, so SAM 2.1 ran on the CPU. These numbers say nothing about MatAnyone 2. The key is fast and drops the shadow, but it also drops the grey parts of the fox (legs, chest, tail tip), which look like shadow in colour.
+
+The foot is 18 to 26 px from the rendered clip's `tile.foot` for every method: that point is the projection of the object's ground position (between the feet), while the mask's lowest row is the front foot nearer the camera. Removing the old backdrop colour (`estimate_foreground_ml`) lowers the edge colour error of BiRefNet from 14.56 to 11.37 (meadow) and from 12.35 to 9.94 (park); for the key, whose alpha is the larger problem, from 19.0 to 18.8.
+
+Memory: the BiRefNet ONNX run peaks at about 14 GB, SAM 2.1 at about 2.6 GB; run one at a time on a shared machine.
+
+## On the page
+
+The page loads objects from `data/clips/<name>/` only and lists names in `web/clips.json`. To show a prepared object without changing either, serve a separate folder that mirrors the repository: `web/` files linked one by one with its own `clips.json` that adds the name, and `data/clips/<name>-obj` linked to `data/prepared/<name>-obj`. Then `?obj=meadow-v1-obj&bg=lawn-v1`, and `tools/capture.mjs` run from that folder writes into its own `data/out/`.
+
+Measured with `tools/measure.py` against each clip's `reference/` (150 frames; prepared with `--height 0.6`, the true size):
+
+| clip | object | error, object box | extra flicker, mean |
+|---|---|---|---|
+| meadow-v1 | exact (rendered) | 7.65 | 0.224 |
+| meadow-v1 | prepared (birefnet) | 9.04 | −1.486 |
+| park-v1 | exact (rendered) | 4.67 | −0.050 |
+| park-v1 | prepared (birefnet) | 5.88 | −0.562 |
+
+On meadow the prepared object is drawn about 10% smaller than the rendered one (181.7 px/m against 162.8): its pixels per metre come from the mask's height, the rendered clip's from the 3D model. On park the two scales agree (152.5 against 152.3), so there the higher box error comes mostly from the foot point, 18 px from the true one (see above), which shifts the whole object. Why the prepared object's extra flicker is lower than the exact one's on both clips is not explained; a smaller or shifted object inside the fixed box is a guess.
