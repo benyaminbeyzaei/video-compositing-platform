@@ -55,4 +55,4 @@ MoGe-2 and GeoCalib, the plan's first choices, are installed only from GitHub so
 
 ## On the page
 
-`web/main.js` still loads `data/clips/lawn-v1/` and needs the object tiles of a rendered atlas, so a prepared camera is tried on the page by serving a folder that looks like that path (all inside `data/prepared/<name>/page/`): `web` linked to the repository's `web/`, and `data/clips/lawn-v1/` holding the rendered `atlas.mp4` and `track.json` and a `clip.json` that is the rendered one with `"camera"` replaced by the prepared one. Serve that folder with `python3 -m http.server <port>` and capture with a copy of `tools/capture.mjs` that uses that port.
+To try a prepared camera on the page, make a folder in `data/clips/<name>/` with the prepared `clip.json` and `atlas.mp4`, add the name to `web/clips.json`, and open `/web/?bg=<name>`; the object comes from any rendered clip's `object_sheet.png` (see `web/README.md`). With `"sun": null` the page draws no shadow and says so in the H overlay.
