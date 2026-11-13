@@ -1,18 +1,31 @@
 # web: the live page
 
-Plays the test clip `lawn-v1` and draws the object on the lawn, with its shadow, in one WebGL 2 fragment shader. Everything comes from one video, `data/clips/lawn-v1/atlas.mp4` (layout in `render/README.md`), so the background, the object and its shadow always come from the same decoded frame. Plain HTML and JavaScript: no build step.
+Draws an object walking on a background video, with its shadow, in one WebGL 2 fragment shader. Object and background are picked separately from the clips listed in `web/clips.json` (names of folders in `data/clips/`, written by hand), so any object can stand on any background.
 
-The object is drawn as a flat card facing the camera. Its shadow uses the same picture on a second card that stands on the foot point and faces the sun, so the shadow has the object's full width. The shadow darkens each colour channel by the ratio in `web/clips/lawn-v1.json`, measured from the reference with `tools/shadow_ratio.py` (below), and its edge gets softer with height above the ground.
+- **Background:** `data/clips/<bg>/atlas.mp4` (layout in `render/README.md`), rows 0 to 719 and the frame code. This video is the only clock. Its object tiles are ignored. Camera, sun, size and frame count come from the background's `clip.json`, the walk for the benchmark and the capture from its `track.json`, and the shadow darkness from `web/clips/<bg>.json`.
+- **Object:** `data/clips/<obj>/object_sheet.png`, the object's loop as one picture (premultiplied colour, exact alpha), loaded once into a texture. Background frame i shows object frame i mod the loop length. Foot point, pixels per metre and the sun it was lit by come from the object's `clip.json`.
+
+The object is drawn as a flat card facing the camera. Its shadow uses the same picture on a second card that stands on the foot point and faces the background's sun, so the shadow has the object's full width. The shadow darkens each colour channel by the ratio in `web/clips/<bg>.json`, measured from the reference with `tools/shadow_ratio.py` (below), and its edge gets softer with height above the ground. A background whose `clip.json` has `"sun": null`, or that has no `web/clips/<bg>.json`, is drawn without a shadow, and the H overlay says so.
+
+An object lit by one sun on a background lit by another has its bright side on the wrong side; the H overlay shows the angle between the two suns. A missing or broken input file shows its error in the overlay.
+
+## Add a clip
+
+Make the object sheet once per clip (it also writes the `"object_sheet"` entry into the clip's `clip.json`), then add the name to `web/clips.json`:
+
+```bash
+.venv/bin/python tools/make_sheet.py data/clips/meadow-v1/object data/clips/meadow-v1/object_sheet.png
+```
 
 ## Start
 
-From the repository root (the page loads `data/clips/lawn-v1/`, which must exist; see `render/README.md`):
+From the repository root (the page loads `data/clips/`, see `render/README.md`):
 
 ```bash
-python3 -m http.server 8000
+python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-Open `http://localhost:8000/web/` in Chrome.
+Open `http://127.0.0.1:8000/web/` in Chrome.
 
 ## Keys
 
@@ -20,28 +33,38 @@ Open `http://localhost:8000/web/` in Chrome.
 |---|---|
 | W / S | move away from / towards the camera, 2 m/s |
 | A / D | move left / right, 2 m/s (also 2 m/s with two keys held) |
-| H | show or hide X, Z and frames per second |
+| O / B | next object / next background in `web/clips.json` |
+| H | show or hide the clip names, X, Z, frames per second, the foot pixel, the angle between the two suns, and why there is no shadow |
 
-The object starts at X = 0, Z = 8 m and stays inside X from −6 to 6 and Z from 4 to 30. Speed follows the video's clock, not the screen's frame rate.
+The two lists under the picture pick the object and the background too. On a switch the object keeps its ground position if its foot is inside the new picture; otherwise it goes to the background's first walk position (`track.json` frame 0). The object starts at X = 0, Z = 8 m and stays inside X from −6 to 6 and Z from 4 to 30. Speed follows the video's clock, not the screen's frame rate.
 
 ## Modes
 
 | Address | What it does |
 |---|---|
-| `/web/` | the live page |
+| `/web/` | the live page, object and background `lawn-v1` |
+| `/web/?obj=meadow-v1&bg=park-v1` | a chosen pair; the address follows every switch, so it can be copied and linked |
 | `/web/?noobject=1` | the background only |
-| `/web/?bench=1` | replays the walk from `track.json` for 600 frames, then shows the median, 95th percentile and maximum time between frames, the skipped and repeated video frames, the graphics renderer, and a text box with `{"fps_target", "frame_ms", "renderer"}` for `measure.py --times`. A red warning means software rendering (SwiftShader or llvmpipe): the times then say nothing about the graphics chip. `window.benchLog` holds `[video frame, time in ms, presentedFrames]` per presented frame, to see where frames were skipped. |
+| `/web/?bench=1` | replays the background's walk from `track.json` for 600 frames, then shows the median, 95th percentile and maximum time between frames, the skipped and repeated video frames, the graphics renderer, and a text box with `{"fps_target", "frame_ms", "renderer"}` for `measure.py --times`. A red warning means software rendering (SwiftShader or llvmpipe): the times then say nothing about the graphics chip. `window.benchLog` holds `[video frame, time in ms, presentedFrames]` per presented frame, to see where frames were skipped. |
 
 ## Capture and measure
 
-The page has `window.renderFrame(i)`: it seeks to frame i, places the object at walk position i, draws, and rejects if the frame code in the picture is not i. `tools/capture.mjs` calls it for every frame through the installed Chrome (Node 24, no browser download). Leave the server running in another terminal, then:
+The page has `window.renderFrame(i)`: it seeks to frame i, places the object at walk position i of the background, draws, and rejects if the frame code in the picture is not i. `tools/capture.mjs` calls it for every frame of the background through the installed Chrome (Node 24, no browser download). It refuses `--frames` into a folder that already holds other frames. Leave the server running in another terminal, then:
 
 ```bash
 npm install
-node tools/capture.mjs lawn-v1-page                                # all 150 frames to data/out/lawn-v1-page/
+node tools/capture.mjs lawn-v1-page                                # all frames to data/out/lawn-v1-page/
 node tools/capture.mjs lawn-v1-noobject --query noobject=1         # the background only
 node tools/capture.mjs test --frames 0,45,100                      # some frames
 node tools/capture.mjs test --port 8005                            # server on another port
+node tools/capture.mjs pair --query "obj=meadow-v1&bg=park-v1"     # a pair
+```
+
+Check a pair: the foot pixel in the H overlay against the formula in `render/README.md`, the object's height in pixels, and that no pixel outside the object and shadow boxes differs from `?noobject=1` (frames 0 and 100 by default). `--switch` presses O and B ten times each in four rounds, prints the memory after each, and then checks the frame code on 30 frames. Both exit with 1 when a check fails:
+
+```bash
+node tools/check_page.mjs --obj meadow-v1 --bg park-v1 --port 8000
+node tools/check_page.mjs --switch --port 8000
 ```
 
 Measure against the reference (set up `.venv` as `tools/README.md` says):
@@ -55,8 +78,10 @@ To add frame times, open `?bench=1`, copy the text box into a file, for example 
 
 ## Shadow darkness
 
-`web/clips/lawn-v1.json` is written by a script, not by hand. It averages the reference-to-background ratio per colour channel in the shadow next to the feet:
+`web/clips/<clip>.json` is written by a script, not by hand. It averages the reference-to-background ratio per colour channel in the shadow next to the feet, leaving out the object itself (its alpha from `object/`, scaled and placed at the foot pixel), and prints the number of shadow pixels per frame. Pick frames where the object stands near X = 0, where the flat tile matches its outline:
 
 ```bash
 .venv/bin/python tools/shadow_ratio.py data/clips/lawn-v1 0 45 100 149 > web/clips/lawn-v1.json
+.venv/bin/python tools/shadow_ratio.py data/clips/meadow-v1 45 60 75 100 > web/clips/meadow-v1.json
+.venv/bin/python tools/shadow_ratio.py data/clips/park-v1 30 45 120 135 > web/clips/park-v1.json
 ```
