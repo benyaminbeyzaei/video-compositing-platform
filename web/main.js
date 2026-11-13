@@ -35,6 +35,8 @@ const BGS = ENTRIES.filter(e => e.kind !== 'object').map(e => e.name);
 const OBJS = (await Promise.all(ENTRIES.filter(e => e.kind !== 'background').map(async e =>
   (await getOptionalJson(DIRS[e.name] + 'clip.json'))?.object_sheet ? e.name : null))).filter(Boolean);
 const SPEED = 2;  // m/s
+// shortcut: the same walk limits for every background, in metres; upgrade to limits from the camera's view (ground seen
+// on screen) when a background's ground is smaller or larger than this.
 const LIMITS = { x: [-6, 6], z: [4, 30] };
 
 const state = { x: 0, z: 8 };
@@ -247,15 +249,21 @@ function newTexture(unit) {
 }
 newTexture(0);  // the atlas video frame, uploaded on every frame
 
-async function optionalTexture(url, unit) {  // null when the file does not exist
-  const r = await fetch(url);
-  if (r.status === 404) return null;
-  if (!r.ok) throw new Error(`${url}: ${r.status} ${r.statusText}`);
-  const bitmap = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+// 'none': the PNG's values arrive untouched, so premultiplied colour, alpha and depth bytes stay exact.
+const RAW = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+const getBitmap = async url => createImageBitmap(await getBlob(url), RAW);
+function textureFrom(bitmap, unit) {
   const tex = newTexture(unit);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
   bitmap.close();
   return tex;
+}
+
+async function optionalTexture(url, unit) {  // null when the file does not exist
+  const r = await fetch(url);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`${url}: ${r.status} ${r.statusText}`);
+  return textureFrom(await createImageBitmap(await r.blob(), RAW), unit);
 }
 
 // ?normals=exact (the engine's, the default), inflate or model (prep/normals.py, from the object's pictures only).
@@ -268,17 +276,13 @@ async function loadObject(name) {
   const dir = DIRS[name];
   const clip = await getJson(dir + 'clip.json');
   if (!clip.object_sheet) throw new Error(`${name} has no object_sheet entry: run tools/make_sheet.py`);
-  // 'none': the PNG's values arrive untouched, so the premultiplied colour and the alpha stay exact.
-  const bitmap = await createImageBitmap(await getBlob(dir + 'object_sheet.png'),
-                                         { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const bitmap = await getBitmap(dir + 'object_sheet.png');
   const normals = await optionalTexture(dir + NORMALS_FILE, 3);  // a rendered clip, or prep/normals.py
   // ?normals= set but this object has no such sheet: shade it without normals (one gain per channel) and say so.
   const normalsNote = !normals && params.has('normals') ? `${name} has no ${NORMALS_FILE}: shaded without normals (run prep/normals.py)` : '';
   if (normalsNote) overlay.hidden = false;
-  // shortcut: the whole loop is one texture, fine for tens of 512 px frames; a long object video needs a video or a texture array.
-  const tex = newTexture(1);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-  bitmap.close();
+  // shortcut: the whole loop is one texture (prep/pair.py caps it at 300 frames of 384 px); a video texture when longer objects matter.
+  const tex = textureFrom(bitmap, 1);
   if (obj) for (const t of [obj.tex, obj.normals]) if (t) gl.deleteTexture(t);
   obj = { name, dir, clip, tex, sheet: clip.object_sheet, normals, normalsNote };
   gl.uniform2f(u('sheetSize'), obj.sheet.columns * obj.sheet.tile, obj.sheet.rows * obj.sheet.tile);
@@ -303,13 +307,11 @@ async function loadBackground(name) {
   // Depth of the background (one frozen picture) for occlusion, when web/clips/<bg>.json has its scale; ?occlusion=0 turns it off,
   // and so does "occlusion": "off" in clip.json (an uncertain camera) unless ?occlusion=1.
   const occlusion = params.get('occlusion') ?? (clip.occlusion === 'off' ? '0' : '1');
-  const depthBitmap = settings?.depth && occlusion !== '0' ? await createImageBitmap(
-    await getBlob(dir + 'depth/0000.png'), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) : null;
+  const depthBitmap = settings?.depth && occlusion !== '0' ? await getBitmap(dir + 'depth/0000.png') : null;
   // The G-buffer for relighting the background (prep/gbuffer.py): ?gbuffer=estimated (default) or exact; ?bgrelight=0 off.
   const gbKind = params.get('gbuffer') ?? 'estimated';
   const gb = params.get('bgrelight') === '0' ? null : (await getOptionalJson(dir + 'gbuffer/gbuffer.json'))?.[gbKind] ?? null;
-  const gbBitmaps = gb && await Promise.all([gb.depth, gb.normal].map(async file => createImageBitmap(
-    await getBlob(dir + 'gbuffer/' + file), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })));
+  const gbBitmaps = gb && await Promise.all([gb.depth, gb.normal].map(file => getBitmap(dir + 'gbuffer/' + file)));
 
   if (video) {
     video.cancelVideoFrameCallback(frameHandle);
@@ -328,19 +330,12 @@ async function loadBackground(name) {
   if (depthTex) gl.deleteTexture(depthTex);
   depthTex = null;
   if (depthBitmap) {
-    depthTex = newTexture(2);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, depthBitmap);
-    depthBitmap.close();
+    depthTex = textureFrom(depthBitmap, 2);
     gl.uniform1f(u('invZcMax'), settings.depth.inv_zc_max);
   }
   gl.uniform1i(u('useDepth'), depthTex ? 1 : 0);
   for (const t of gbTex) gl.deleteTexture(t);
-  gbTex = gbBitmaps ? gbBitmaps.map((bitmap, k) => {
-    const tex = newTexture(4 + k);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-    bitmap.close();
-    return tex;
-  }) : [];
+  gbTex = gbBitmaps ? gbBitmaps.map((bitmap, k) => textureFrom(bitmap, 4 + k)) : [];
   if (gb) gl.uniform1f(u('gInvZcMax'), gb.inv_zc_max);
   bg.gbuffer = gb ? gbKind : null;
   gl.deleteTexture(litTex);
@@ -367,7 +362,8 @@ async function loadBackground(name) {
 // Estimate < web/clips/<bg>.json ("setup", "objects") < localStorage (written by P).
 const DEFAULT_SUN = [-0.5, Math.SQRT1_2, -0.5];  // 45 deg high, from the upper left behind the camera
 const DEFAULT_SHADOW = [0.65, 0.65, 0.65];
-const storageKey = () => `setup:${bg.name}`;
+// A prepared background replaced by another video (prep/pair.py --force) has a new version: older saved values do not apply.
+const storageKey = () => `setup:${bg.name}` + (bg.clip.version > 1 ? `:v${bg.clip.version}` : '');
 function readStorage() {
   try { return JSON.parse(localStorage.getItem(storageKey())); } catch { return null; }
 }
@@ -417,7 +413,7 @@ function setLightAt(i) {
   const L0 = bg.light?.[0] ?? { sun_strength: 1, sky_strength: 1 }, L = bg.light?.[i] ?? L0;
   const sun0 = L0.sun ?? setup.sun;  // an estimated light.json has no sun: the set-up sun, the same in every frame
   const sunDir = turned(L.sun ?? setup.sun), cos = Math.max(0, sunDir[1]);
-  const q = setup.shadow.map(r => 1 / lin(r) - 1);  // sun / sky on the ground at frame 0
+  const q = setup.shadow.map(r => 1 / lin(Math.min(0.99, r)) - 1);  // sun / sky on the ground at frame 0; 1 (no sun) would give 0 / 0 below
   // An estimated ground gain G is split by a rule (brightness alone cannot): the sky stays and the sun changes,
   // G = (1 + k q) / (1 + q); a gain below the sky's own share dims the sky too, with no sun left.
   const k = q.map((x, c) => L.gain ? Math.max(0, (L.gain[c] * (1 + x) - 1) / x) : L.sun_strength);
@@ -470,7 +466,7 @@ const SETUP_KEYS = {
   Comma: [',', 'field of view wider: f down (px)', 10, (s, d) => ({ f: Math.max(50, s.f - d), theta_deg: thetaFor(horizon(), Math.max(50, s.f - d)) })],
   Period: ['.', 'field of view narrower: f up (px)', 10, (s, d) => ({ f: s.f + d, theta_deg: thetaFor(horizon(), s.f + d) })],
   Digit7: ['7', 'shadow darker', 0.02, (s, d) => ({ shadow: s.shadow.map(r => Math.max(0.3, r - d)) })],
-  Digit8: ['8', 'shadow lighter', 0.02, (s, d) => ({ shadow: s.shadow.map(r => Math.min(1, r + d)) })],
+  Digit8: ['8', 'shadow lighter', 0.02, (s, d) => ({ shadow: s.shadow.map(r => Math.min(0.99, r + d)) })],  // 1: no sun to split
 };
 
 // Light keys: [character, what it does, step in degrees, [compass, height] sign]. They turn the light for shadow and
@@ -486,7 +482,8 @@ function setTurn(compassDeg, heightDeg) {  // also used by scripts: window.setTu
   // Rounded to 0.1 deg so key presses there and back end at exactly 0; the height stops where the light stops (2 to 89).
   const e0 = sunAngles(bg.light?.[0]?.sun ?? setup.sun)[1] / deg, round = v => Math.round(v * 10) / 10;
   turn = [round(compassDeg), round(clamp(e0 + heightDeg, [2, 89]) - e0)];
-  // shortcut: the icon shows a light.json clip's frame-0 sun, not the moving one; update it per frame if that confuses.
+  // shortcut: the icon shows a light.json clip's frame-0 sun, not the moving one; update it per frame when a clip whose sun
+  // turns (lawn-sunmove-v1) is shown with the icon.
   // The icon: the light seen from above, centre = straight overhead, rim = on the horizon, up = away from the camera.
   const [x, y, z] = turned(bg.light?.[0]?.sun ?? setup.sun), r = 22 * Math.acos(Math.min(1, y)) / (Math.PI / 2) / (Math.hypot(x, z) || 1);
   sunIcon.firstElementChild.style.transform = `translate(${x * r}px, ${-z * r}px)`;

@@ -147,20 +147,19 @@ def write_light(c, s, L, out, frames, scale):
 
 
 def object_passes(c, s, L, out, frames, scale):
-    """object_albedo/ and object_normal/: the object's diffuse colour (sRGB) and world normal in project
-    coordinates (n * 0.5 + 0.5), both with its alpha, for the tile of the object loop."""
+    """object_normal/: the object's world normal in project coordinates (n * 0.5 + 0.5) with its alpha, for the tile
+    of the object loop."""
     import OpenImageIO as oiio
     show(L.figure, True)
     show(L.hidden_for_object, False)
     s.render.film_transparent = True
     vl = s.view_layers[0]
-    vl.use_pass_diffuse_color = vl.use_pass_normal = True
+    vl.use_pass_normal = True
     s.render.image_settings.media_type = "MULTI_LAYER_IMAGE"  # every pass in one EXR
     s.render.image_settings.color_depth = "32"
     L.place(0, c.ref_z)
     ox, oy, t = round(c.tile_origin()[0] * scale), round(c.tile_origin()[1] * scale), round(TILE * scale)
-    for d in ("object_albedo", "object_normal"):
-        os.makedirs(f"{out}/{d}", exist_ok=True)
+    os.makedirs(f"{out}/object_normal", exist_ok=True)
     for f in [f for f in frames if f < LOOP]:
         L.set_frame(f)
         exr = f"{out}/object_passes_tmp.exr"
@@ -172,15 +171,11 @@ def object_passes(c, s, L, out, frames, scale):
                 px[name] = buf.get_pixels(oiio.FLOAT)[oy:oy + t, ox:ox + t, k]
         ch = lambda layer, comps: np.stack([px[f"{vl.name}.{layer}.{k}"] for k in comps], -1)
         a = ch("Combined", "A")
-        cover = np.maximum(a, 1e-6)  # passes are summed over pixel coverage: divide it out
-        alb = np.clip(ch("Diffuse Color", "RGB") / cover, 0, 1)
-        alb = np.where(alb <= 0.0031308, 12.92 * alb, 1.055 * alb ** (1 / 2.4) - 0.055)
         n = ch("Normal", "XZY")  # Blender (x, y, z) -> project (x, z, y)
         n = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
-        for d, rgb in (("object_albedo", alb), ("object_normal", n * 0.5 + 0.5)):
-            img = np.round(np.concatenate([rgb, a], -1).clip(0, 1) * 255).astype(np.uint8)
-            img[a[..., 0] <= 0] = 0
-            oiio.ImageBuf(img).write(f"{out}/{d}/{f:04d}.png")
+        img = np.round(np.concatenate([n * 0.5 + 0.5, a], -1).clip(0, 1) * 255).astype(np.uint8)
+        img[a[..., 0] <= 0] = 0
+        oiio.ImageBuf(img).write(f"{out}/object_normal/{f:04d}.png")
         os.remove(exr)
 
 

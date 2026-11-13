@@ -1,11 +1,11 @@
-# Self-check of the key, the time filter and the foot point on a synthetic object video.
+# Self-check of the key and the foot point on a synthetic object video.
 # Run: prep/.venv/bin/python prep/test_object.py
 import os, sys
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from object import backdrop, foot_and_height, key_alpha, time_filter
+from object import backdrop, foot_and_height, key_alpha
 
 H = W = 128
 
@@ -32,16 +32,6 @@ def test_key_keeps_object_drops_shadow():
     assert a[:, 42:78, 52:68].min() == 1, "object not solid"
     assert a[:, 85:95, 72:110].max() == 0, "shadow kept"
     assert a[:, :30].max() == 0, "wall kept"
-
-
-def test_time_filter_keeps_sure_parts_and_removes_a_pop():
-    a = np.zeros((5, 20, 20))
-    a[:, 5:15, 5:15] = 1
-    a[:, 5:15, 15] = 0.5                                     # an edge column
-    a[2, 5:15, 15] = 0.9                                     # one frame pops
-    b = time_filter(a)
-    assert (b[:, 6:14, 6:14] == 1).all() and (b[:, :, :3] == 0).all()
-    assert np.allclose(b[2, 5:15, 15], 0.5)
 
 
 def test_foot_and_height():

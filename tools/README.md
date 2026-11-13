@@ -38,11 +38,14 @@ Frames are `0000.png`, `0001.png`, ... with the same size and count in both fold
 
 ## The results table
 
-`evaluate.py` captures every page variant of every rendered clip (bare background, the plain composite, each feature off, ours, and ours from plain videos where a prepared pair exists) and writes `docs/results.md` and `docs/results.json`. Server running; captures and their numbers in `data/out/eval/` are reused unless `--force` (a full run with `--force` took 31.5 min on this laptop, plan 016):
+`evaluate.py` captures every page variant of every rendered clip (bare background, the plain composite, each feature off, ours, and ours from plain videos for meadow-v1 and park-v1) and writes `docs/results.md` and `docs/results.json`. Server running; captures and their numbers in `data/out/eval/` are reused unless `--force` (a full run with `--force` took 36.0 min on this laptop, plan 020):
 
 ```bash
+.venv/bin/python tools/evaluate.py --prepare      # once: makes the pairs eval-meadow and eval-park (41 min, plan 020)
 .venv/bin/python tools/evaluate.py --port 8000
 ```
+
+`--prepare` encodes `data/clips/<clip>/background/` as `data/prepared/inputs/<clip>.mp4` (unless it exists; the command in `prep/README.md`) and runs `prep/pair.py <that video> data/clips/<clip>/object_backdrop.mp4 --name eval-<meadow|park> --object-height 0.6`. Without those pairs the table stops with the command to run.
 
 ## Demo videos
 

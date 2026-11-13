@@ -1,7 +1,7 @@
 // Records the demo videos into data/out/demo/<name>.mp4 (1280 x 720, H.264), each with a one-line <name>.txt caption.
 // The server must already run (web/README.md). Frames go through window.renderFrame, as in tools/capture.mjs.
 // Usage: node tools/demo.mjs [--port 8000] [--only walk,tree]
-// Run tools/evaluate.py first: side-by-side uses its park-v1 captures, and it lists the garden and the cut-out fox
+// Run tools/evaluate.py --prepare and tools/evaluate.py first: side-by-side uses its park-v1 captures, and they list the garden and the cut-out fox
 // in web/clips.local.json.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
@@ -30,10 +30,10 @@ const DEMOS = {
     caption: 'switching every second: robot on lawn, fox on lawn, fox (park) on meadow, robot on park, fox (meadow) on park; each object and background as loaded by the O and B keys' },
   cloud: { frames: Array.from({ length: N }, () => ({ obj: 'lawn-cloud-v1', bg: 'lawn-cloud-v1' })), fps: 30,
     caption: 'lawn-cloud-v1: a cloud dims the lawn around seconds 2 to 3; the robot and its shadow dim with it (light.json, nothing estimated live)' },
-  light: { frames: Array.from({ length: N }, (_, i) => ({ obj: 'lawn-sunmove-v1', bg: 'lawn-v1', x: 0, z: 7, turn: [i * 360 / N, 0] })), fps: 30,
-    caption: 'the light turned once around (what the ; and \' keys do): the shadow swings and the robot\'s shading follows, from the engine\'s normals; the background is not relit' },
+  light: { frames: Array.from({ length: N }, (_, i) => ({ obj: 'lawn-sunmove-v1', bg: 'park-v1', x: -1, z: 6, turn: [i * 360 / N, 0] })), fps: 30,
+    caption: 'park-v1, the light turned once around (what the ; and \' keys do): the robot\'s shadow swings and its shading follows, from the engine\'s normals; the background is relit from its estimated G-buffer: the trunk casts a new shadow where the light puts it, while part of its old shadow stays as a ghost and the bench shows speckles (estimated normals)' },
   garden: { query: 'normals=model', fps: 25,
-    frames: Array.from({ length: N }, (_, i) => ({ obj: 'park-v1-pair-obj', bg: 'p017-garden', x: -1.5 + 3 * i / N, z: 5, turn: [i * 360 / N, 0] })),
+    frames: Array.from({ length: N }, (_, i) => ({ obj: 'eval-park-obj', bg: 'p017-garden', x: -1.5 + 3 * i / N, z: 5, turn: [i * 360 / N, 0] })),
     caption: 'two plain videos, no hand set-up: the fox cut out by prep/object.py on a real garden video (Pittigrilli, Wikimedia Commons, CC BY-SA 4.0), camera estimated (confidence low), normals by prep/normals.py; its feet do not touch the lawn until the horizon is set with [ and ]' },
 };
 

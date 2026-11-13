@@ -107,6 +107,14 @@ async function checkPair() {
     check(height <= drawn + 0.5 && drawn - height <= 1.5, `frame ${i}: object height ${height.toFixed(2)} px (foot v minus centre of top row ${topRow}); projected top of the drawn ${objTop.toFixed(3)} m: ${drawn.toFixed(2)} px (f * height / zc: ${approx.toFixed(2)} px)`);
     console.log(`${Math.abs(height - nominal) <= 1 ? 'ok  ' : 'note'} frame ${i}: f * object_height / zc = ${nominal.toFixed(2)} px with the nominal object_height ${setup.object_height} m`);
   }
+  if (await page.evaluate(() => !!window.bg.light?.[0]?.gain)) {  // estimated light: 8 to its cap must not make 0 / 0 (NaN, drawn black)
+    for (let k = 0; k < 30; k++) await page.keyboard.press('Digit8');
+    const i = +opt.frames.split(',')[0], [a, n] = [await grab(page, i), await grab(plain, i)];
+    let black = 0;
+    for (let k = 0; k < a.length; k += 4) if (a[k] + a[k + 1] + a[k + 2] === 0 && n[k] + n[k + 1] + n[k + 2] > 0) black++;
+    const shadow = await page.evaluate(() => window.setup.shadow);
+    check(black === 0, `frame ${i}, shadow key 8 to its cap ${shadow.join(' ')}: ${black} pixels black where the background is not`);
+  }
 }
 
 // Sum of the resident memory of every Chrome process, in MB (Linux: /proc).

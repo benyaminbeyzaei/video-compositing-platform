@@ -370,23 +370,23 @@
       "clip": "meadow-v1",
       "variant": "from-videos",
       "label": "ours from plain videos",
-      "query": "obj=meadow-v1-pair-obj&bg=p017-meadow-v1",
-      "walk_scale": 0.8822274243787432,
+      "query": "obj=eval-meadow-obj&bg=eval-meadow-bg",
+      "walk_scale": 0.8822219432911063,
       "numbers": {
         "error_picture": {
-          "mean": 2.4967551818094136,
-          "max": 3.2070015914351853,
+          "mean": 2.4967609616126545,
+          "max": 3.207017144097222,
           "max_frame": 17
         },
         "error_box": {
-          "mean": 9.587887852777259,
-          "max": 14.584384938955576,
+          "mean": 9.587926666653717,
+          "max": 14.584669926929083,
           "max_frame": 40
         },
-        "detail": 0.4029850645621596,
+        "detail": 0.4029851908256323,
         "flicker": {
-          "mean": -5.866451576374396,
-          "max": -3.6022392600705855,
+          "mean": -5.866438213289357,
+          "max": -3.602081051478642,
           "spikes": []
         }
       }
@@ -634,29 +634,29 @@
       "clip": "park-v1",
       "variant": "from-videos",
       "label": "ours from plain videos",
-      "query": "obj=park-v1-pair-obj&bg=p017-park-v1",
+      "query": "obj=eval-park-obj&bg=eval-park-bg",
       "walk_scale": 0.9411764705882354,
       "numbers": {
         "error_picture": {
-          "mean": 1.891163633294753,
-          "max": 2.098409649884259,
+          "mean": 1.891167891589506,
+          "max": 2.098308376736111,
           "max_frame": 149
         },
         "error_box": {
-          "mean": 6.328447474191922,
-          "max": 7.603095238095238,
+          "mean": 6.32890376479579,
+          "max": 7.603658008658009,
           "max_frame": 94
         },
         "error_overlap": {
-          "mean": 5.866177007078568,
-          "max": 14.816215441913766,
+          "mean": 5.866317750298116,
+          "max": 14.814496490474145,
           "max_frame": 110,
           "frames": 91
         },
-        "detail": 1.1031270393001757,
+        "detail": 1.1037689514400473,
         "flicker": {
-          "mean": -0.446373161033102,
-          "max": 3.731773556407575,
+          "mean": -0.4462531481785946,
+          "max": 3.7315411874056,
           "spikes": [
             1,
             2,

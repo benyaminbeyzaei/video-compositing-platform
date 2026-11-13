@@ -4,35 +4,39 @@
 # Run: prep/.venv/bin/python prep/pair.py <background video> <object video> --name <pair>
 #          [--object-height M] [--camera-height M] [--depth] [--force] [--port 8000]
 #      -> data/prepared/<pair>-bg/, data/prepared/<pair>-obj/
-# Reads nothing but the two videos. A step whose output exists is skipped unless --force.
+# Reads nothing but the two videos. A step whose output exists is skipped unless --force; the G-buffer and the depth are
+# also made again when the camera they were made with (stored beside them) is not the current one. A name made from other
+# videos stops the run, unless --force.
 import argparse, json, os, subprocess, sys, time
+
+from background import check_input, input_record, probe
+from depth import camera, made_with
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREP = os.path.join(ROOT, "data", "prepared")
-TILE, MAX_LOOP = 512, 90  # the object's square tile and the longest loop the page's sheet takes comfortably
-
-
-def probe(video):
-    """Width, height, frame rate and frame count."""
-    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
-                          "stream=width,height,r_frame_rate,nb_read_frames", "-of", "csv=p=0", video],
-                         check=True, capture_output=True, text=True).stdout
-    w, h, rate, n = out.strip().split(",")[:4]
-    num, den = map(int, rate.split("/"))
-    return int(w), int(h), num / den, int(n)
+TILE, BIG_TILE_LOOP, MAX_LOOP = 512, 150, 300  # tile size; longer loops get SMALL_TILE so the sheet stays in GPU memory
+SMALL_TILE = 384
+CUT_S = 17  # seconds per frame of object.py with BiRefNet on this laptop's CPU (6 threads, plan 020: 2574 s for 150)
 
 
 def object_input(video, pair, fps):
     """object.py takes a square video as one loop, and the page shows object frame i on background frame i:
-    pad a wide or tall video to a square, scale it to TILE, convert it to the background's fps, cut to MAX_LOOP."""
+    pad a wide or tall video to a square, scale it to the tile size, convert it to the background's fps, cut to MAX_LOOP."""
     w, h, rate, n = probe(video)
-    if w == h and n <= MAX_LOOP and abs(rate - fps) < 0.01:
+    loop = round(n * fps / rate)  # after the frame-rate conversion
+    if loop > MAX_LOOP:
+        print(f"warning: the object video has {loop} frames at {fps:g} fps; only the first {MAX_LOOP} are used")
+        loop = MAX_LOOP
+    tile = TILE if loop <= BIG_TILE_LOOP else SMALL_TILE
+    print(f"object: {loop} frames of {tile} px; the cut-out takes about {loop * CUT_S / 60:.0f} min ({CUT_S} s per frame)")
+    if w == h == tile and n <= MAX_LOOP and abs(rate - fps) < 0.01:
         return video
-    # shortcut: the pad is black and only the first MAX_LOOP frames are kept; pick the loop by hand if it matters.
+    # shortcut: the pad is black and a loop longer than MAX_LOOP is cut, not looped smoothly (the whole loop is one sheet
+    # texture and the cut-out takes CUT_S s per frame); upgrade to a video texture when objects longer than 10 s matter.
     out = os.path.join(PREP, "inputs", f"{pair}-obj.mp4")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-frames:v", str(MAX_LOOP), "-vf",
-                    f"fps={fps:g},pad='max(iw,ih)':'max(iw,ih)':(ow-iw)/2:(oh-ih)/2,scale={TILE}:{TILE}",
+                    f"fps={fps:g},pad='max(iw,ih)':'max(iw,ih)':(ow-iw)/2:(oh-ih)/2,scale={tile}:{tile}",
                     "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", out], check=True)
     w2, h2, rate2, n2 = probe(out)
     print(f"object video {w}x{h}, {rate:g} fps, {n} frames -> {out}: {w2}x{h2}, {rate2:g} fps, {n2} frames")
@@ -40,13 +44,14 @@ def object_input(video, pair, fps):
 
 
 def step(label, output, args, force):
-    """Runs the script and arguments that args() gives, unless output exists."""
+    """Runs the script and arguments that args() gives, unless output exists. True when it ran."""
     if os.path.exists(output) and not force:
         print(f"{label}: skipped, {os.path.relpath(output, ROOT)} exists")
-        return
+        return False
     t = time.time()
     subprocess.run([sys.executable, *args()], check=True, cwd=ROOT)
     print(f"{label}: {time.time() - t:.0f} s")
+    return True
 
 
 def update_json(path, change):
@@ -72,36 +77,45 @@ def main():
     sys.stdout.reconfigure(line_buffering=True)  # step times appear in order with the tools' own output
     bg, obj = f"{a.name}-bg", f"{a.name}-obj"
     start = time.time()
+    check_input(f"{PREP}/{bg}", a.background, a.force)  # stops when the name was used for other videos, unless --force
+    # a new object video under --force: its saved size lives in the background's set-up, which is removed (version 2+)
+    new_object = check_input(f"{PREP}/{obj}", a.object, a.force, setup=bg) > 1
+    had_record = os.path.exists(f"{PREP}/{obj}/clip.json") and "input" in json.load(open(f"{PREP}/{obj}/clip.json"))
 
-    step("background", f"{PREP}/{bg}/clip.json", lambda: ["prep/background.py", a.background, bg], a.force)
+    step("background", f"{PREP}/{bg}/clip.json",
+         lambda: ["prep/background.py", a.background, bg, *(["--force"] if a.force else [])], a.force)
     # for backgrounds prepared before light.py; a forced background run has just written it
     step("light", f"{PREP}/{bg}/light.json", lambda: ["prep/light.py", bg], False)
+    if new_object:  # so the page ignores the object size the browser saved for the old video
+        update_json(f"{PREP}/{bg}/clip.json", lambda c: c.update(version=c.get("version", 1) + 1))
     with open(f"{PREP}/{bg}/clip.json") as fh:
         clip = json.load(fh)
     if clip.get("confidence") == "low":
         print("note: the camera estimate is unsure (confidence low): occlusion starts off; on the page press [ and ]"
               " until the red line lies on the horizon, then save the set-up (prep/README.md)")
-    new_h = a.camera_height and a.camera_height != clip["camera"]["h"]  # the depth must then be fitted again
-    if new_h:
+    if a.camera_height and a.camera_height != clip["camera"]["h"]:
         clip["camera"]["h"] = a.camera_height
         clip["scale_source"] = "given"
         clip["warnings"] = [w for w in clip["warnings"] if not w.startswith("camera height not measured")]
         with open(f"{PREP}/{bg}/clip.json", "w") as fh:
             json.dump(clip, fh, indent=2)
-        if os.path.exists(f"{PREP}/{bg}/depth/0000.png"):  # fitted to the old height: the next --depth fits it again
-            os.remove(f"{PREP}/{bg}/depth/0000.png")
-    gb, setup = f"{PREP}/{bg}/gbuffer/gbuffer.json", os.path.join(ROOT, "web", "clips", f"{bg}.json")
-    saved_later = os.path.exists(gb) and os.path.exists(setup) and os.path.getmtime(setup) > os.path.getmtime(gb)
-    step("gbuffer", gb, lambda: ["prep/gbuffer.py", bg], a.force or new_h or saved_later)  # baked with the camera
+    cam = made_with(camera(f"{PREP}/{bg}", bg))  # the estimate, or the saved set-up's f and theta_deg
+
+    def stale(record, made):  # depth and G-buffer are baked with the camera: made again when it changed (or is unknown)
+        return not os.path.exists(record) or made(json.load(open(record))) != cam
+    gb = f"{PREP}/{bg}/gbuffer/gbuffer.json"
+    step("gbuffer", gb, lambda: ["prep/gbuffer.py", bg], a.force or stale(gb, lambda d: d.get("estimated", {}).get("camera")))
     height = ["--height", str(a.object_height)] if a.object_height else []
-    step("object", f"{PREP}/{obj}/clip.json",
-         lambda: ["prep/object.py", object_input(a.object, a.name, clip["fps"]), obj, *height], a.force)
+    cut = step("object", f"{PREP}/{obj}/clip.json",
+               lambda: ["prep/object.py", object_input(a.object, a.name, clip["fps"]), obj, *height], a.force)
 
     def set_height(c):  # a skipped object step keeps its cut-out; only the size changes
         c["tile"]["px_per_m"] *= c["object_height"] / a.object_height
         c.update(object_height=a.object_height, height_source="given")
     if a.object_height:
         update_json(f"{PREP}/{obj}/clip.json", set_height)
+    if cut or had_record:  # an older folder without a record may hold another video: no record vouches for it
+        update_json(f"{PREP}/{obj}/clip.json", lambda c: c.update(input=input_record(a.object)))
     step("normals", f"{PREP}/{obj}/object_normal_model_sheet.png",
          lambda: ["prep/normals.py", f"{PREP}/{obj}", "--method", "model"], a.force)
 
@@ -113,8 +127,9 @@ def main():
     with open(local, "w") as fh:
         json.dump(entries, fh, indent=1)
 
-    if a.depth:
-        step("depth", f"{PREP}/{bg}/depth/0000.png", lambda: ["prep/depth.py", bg, bg], a.force or new_h)
+    if a.depth or os.path.exists(f"{PREP}/{bg}/depth/0000.png"):  # an existing depth must follow the camera too
+        step("depth", f"{PREP}/{bg}/depth/0000.png", lambda: ["prep/depth.py", bg, bg],
+             a.force or stale(f"{PREP}/{bg}/depth/0000.json", lambda d: d["camera"]))
     print(f"done in {time.time() - start:.0f} s. Start the server from {ROOT}:\n"
           f"  python3 -m http.server {a.port} --bind 127.0.0.1\n"
           f"then open http://127.0.0.1:{a.port}/web/?obj={obj}&bg={bg}&normals=model")

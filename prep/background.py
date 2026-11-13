@@ -11,12 +11,15 @@ from scipy.ndimage import maximum_filter1d
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "render"))
-from encoding import CODE_BITS, CODE_SQUARE, ENCODE, TO_YUV, frame_code, read_code
+from encoding import CODE_SQUARE, ENCODE, TO_YUV, frame_code, read_code
 import light
 
 os.environ.setdefault("HF_HOME", os.path.join(ROOT, "data", "weights", "hf"))  # model weights stay in data/
 MIN_SHORT, BAND, PLATE_FRAMES = 720, 512, 30
-MAX_FRAMES = 2 ** CODE_BITS  # the 8-bit frame code counts to 256: a longer video is cut to its first 256 frames
+# shortcut: the frame code counts to 4096 (2 min 16 s at 30 fps), so a longer video is cut to its first 4096 frames, and
+# the page holds the whole atlas in memory; upgrade (more bits, a server with Range requests) for longer backgrounds.
+CODE_BITS = 12
+MAX_FRAMES = 2 ** CODE_BITS
 GROUND = 0.4      # the lower 40% of the picture is taken as ground
 WARN_PX = 15      # horizon estimates further apart than this need the user's correction
 SKY_CLEAR = 3     # the sky edge counts when it is this many times stronger than any other row change
@@ -46,23 +49,19 @@ def target_size(w, h):
     return round(w * k / 2) * 2, round(h * k / 2) * 2
 
 
-def read_frames(video, w, h, keep):
-    """The frames whose index is in keep, as RGB arrays of size w x h."""
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", video, "-frames:v", str(max(keep) + 1), "-vf", f"scale={w}:{h}", "-f", "rawvideo",
+def read_frames(video, w, h, n):
+    """The first n frames as RGB arrays of size w x h, one at a time."""
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", video, "-frames:v", str(n), "-vf", f"scale={w}:{h}", "-f", "rawvideo",
                           "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
-    frames, i = [], 0
     while chunk := p.stdout.read(w * h * 3):
-        if i in keep:
-            frames.append(np.frombuffer(chunk, np.uint8).reshape(h, w, 3))
-        i += 1
+        yield np.frombuffer(chunk, np.uint8).reshape(h, w, 3)
     assert p.wait() == 0, f"ffmpeg could not read {video}"
-    return frames
 
 
 def write_atlas(video, out, w, h, fps):
     """Background on rows 0..h-1, a black band of BAND rows below it, the frame code at its right end."""
     code_x = w - CODE_BITS * CODE_SQUARE
-    graph = f"fps={fps},scale={w}:{h},format=rgb24,pad={w}:{h + BAND}:0:0:black,{frame_code(code_x, h)},{TO_YUV}"
+    graph = f"fps={fps},scale={w}:{h},format=rgb24,pad={w}:{h + BAND}:0:0:black,{frame_code(code_x, h, CODE_BITS)},{TO_YUV}"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf", graph, "-frames:v", str(MAX_FRAMES), *ENCODE,
                     f"{out}/atlas.mp4"], check=True)
     return code_x
@@ -178,6 +177,39 @@ def cached(path, run):
     return [np.asarray(x, np.float64) for x in out]
 
 
+def dav2_cached(plate, cache):
+    """Depth Anything V2 on the plate, kept in the folder cache under a hash of the plate (background.py, depth.py and
+    gbuffer.py all need it for the same plate)."""
+    key = hashlib.sha1(plate.tobytes()).hexdigest()[:8]
+    return cached(f"{cache}/dav2-{key}.npz", lambda: [dav2(plate)])[0]
+
+
+def input_record(video):
+    s = os.stat(video)
+    return {"path": os.path.realpath(video), "size": s.st_size, "mtime": s.st_mtime}
+
+
+def check_input(folder, video, force, setup=None):
+    """The version for the folder's clip.json: the recorded one, or one more when another input was recorded and force is
+    given (the saved set-up web/clips/<setup>.json, default <folder name>, is then removed). Stops when another input was
+    recorded and force is not given, so a reused name cannot show the old video or the old set-up."""
+    path = f"{folder}/clip.json"
+    old = json.load(open(path)) if os.path.exists(path) else {}
+    if old and "input" not in old:
+        print(f"warning: {folder} was made before inputs were recorded, so it cannot be checked against {video}; "
+              "if it was made from another video, run again with --force")
+    if old.get("input", input_record(video)) == input_record(video):
+        return old.get("version", 1)
+    if not force:
+        sys.exit(f"{folder} was made from {old['input']['path']}, not from {os.path.realpath(video)} (or that file changed "
+                 "since): use another --name, or --force to replace it (this also removes its saved set-up)")
+    settings = os.path.join(ROOT, "web", "clips", f"{setup or os.path.basename(folder)}.json")
+    if os.path.exists(settings):
+        os.remove(settings)
+        print(f"removed the saved set-up {settings}")
+    return old.get("version", 1) + 1
+
+
 def estimate(plate, cache):
     """Every single estimate, keyed by method. Angles in degrees, rows in pixels (continuous, v down).
     The depth models' outputs are kept in the folder cache, under a hash of the plate."""
@@ -202,7 +234,7 @@ def estimate(plate, cache):
                              "h": abs(d), "horizon_v": cy - f * math.tan(theta), "inlier_share": float(share)}
     vh, slope = line_fit(depth)
     est["depthpro_line"] = {"horizon_v": vh, "slope": slope}
-    est["dav2_line"] = {"horizon_v": line_fit(cached(f"{cache}/dav2-{key}.npz", lambda: [dav2(plate)])[0])[0]}
+    est["dav2_line"] = {"horizon_v": line_fit(dav2_cached(plate, cache))[0]}
     est["sky_edge"] = sky_edge(plate)
     return est
 
@@ -261,25 +293,31 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("video")
     p.add_argument("name")
+    p.add_argument("--force", action="store_true", help="replace a folder made from another video")
     a = p.parse_args()
     out = os.path.join(ROOT, "data", "prepared", a.name)
+    version = check_input(out, a.video, a.force)
     os.makedirs(out, exist_ok=True)
 
     w0, h0, fps, n = probe(a.video)
     w, h = target_size(w0, h0)
-    assert w >= CODE_BITS * CODE_SQUARE, "the picture must be at least 256 px wide for the frame code"
+    assert w >= CODE_BITS * CODE_SQUARE, f"the picture must be at least {CODE_BITS * CODE_SQUARE} px wide for the frame code"
     if n > MAX_FRAMES:
         print(f"warning: {n} frames; only the first {MAX_FRAMES} ({MAX_FRAMES / fps:.1f} s) are used, "
-              "because the 8-bit frame code counts only to 256")
+              f"because the {CODE_BITS}-bit frame code counts only to {MAX_FRAMES}")
         n = MAX_FRAMES
     keep = set(np.linspace(0, n - 1, min(PLATE_FRAMES, n)).round().astype(int).tolist())
-    plate = np.median(np.stack(read_frames(a.video, w, h, keep)), axis=0).round().astype(np.uint8)
+    plate = [f for i, f in enumerate(read_frames(a.video, w, h, max(keep) + 1)) if i in keep]
+    plate = np.median(np.stack(plate), axis=0).round().astype(np.uint8)
     Image.fromarray(plate).save(f"{out}/plate.png")
     code_x = write_atlas(a.video, out, w, h, fps)
-    frames = read_frames(f"{out}/atlas.mp4", w, h + BAND, range(2 ** CODE_BITS + 1))
-    codes = [read_code(f, code_x, h) for f in frames]
-    motion = camera_motion([f[:h] for f in frames], plate)
-    del frames
+    codes = []
+
+    def pictures():  # the atlas frame by frame, reading each frame code on the way
+        for f in read_frames(f"{out}/atlas.mp4", w, h + BAND, MAX_FRAMES + 1):
+            codes.append(read_code(f, code_x, h, CODE_BITS))
+            yield f[:h]
+    motion = camera_motion(pictures(), plate)
     n = len(codes)  # frames after the constant-rate conversion
     assert codes == list(range(n)), f"atlas frame codes do not read 0..{n - 1}"
     print(f"{a.video}: {w0}x{h0} -> {w}x{h}, {n} frames at {fps:g} fps; plate from {len(keep)} frames")
@@ -296,7 +334,8 @@ def main():
         print("  warning:", line)
 
     clip = {
-        "name": a.name, "prepared": True, "source": os.path.basename(a.video),
+        "name": a.name, "prepared": True, "source": os.path.basename(a.video), "input": input_record(a.video),
+        "version": version,
         "width": w, "height": h, "fps": fps, "frames": n,
         "camera": cam, **fields, "camera_motion_px": motion, "scale_source": scale_source, "estimates": est, "warnings": warnings,
         "sun": None,

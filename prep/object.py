@@ -1,6 +1,6 @@
 # Cuts the object out of a plain object video (the object in its own scene, no mask) for the live page:
 # object/NNNN.png (straight alpha, like a rendered clip's), object_sheet.png and clip.json.
-# Run: prep/.venv/bin/python prep/object.py <video> <name> [--method key|birefnet|sam2] [--height M]
+# Run: prep/.venv/bin/python prep/object.py <video> <name> [--method key|birefnet] [--height M]
 #      -> data/prepared/<name>/
 # It never reads a truth file. The video is taken as one loop: frame 0 follows the last frame.
 import argparse, json, os, subprocess, sys
@@ -15,7 +15,6 @@ from make_sheet import make_sheet
 
 os.environ.setdefault("HF_HOME", os.path.join(ROOT, "data", "weights", "hf"))  # model weights stay in data/
 BIREFNET = ("onnx-community/BiRefNet-ONNX", "onnx/model.onnx")  # BiRefNet general, MIT
-SAM2 = "facebook/sam2.1-hiera-large"
 THREADS = 6                  # CPU threads per model run: the machine is shared with renders and other jobs
 KEY_LO, KEY_HI = 10, 60      # colour distance (0-255) at which the key's alpha starts and reaches 1
 SHADOW_R = (0.38, 1.0)       # brightness ratios to the backdrop that may be shadow; darker is a dark object part
@@ -92,35 +91,6 @@ def birefnet_alpha(frames):
     return np.clip(np.stack(out), 0, 1)
 
 
-def sam2_alpha(frames):
-    """Alpha from SAM 2.1 (transformers, CPU) tracking the object through the video. Prompt: a box around the
-    key's mask in frame 0, widened by 8 px. The mask's soft edge is the sigmoid of its logits."""
-    import torch
-    from transformers import Sam2VideoModel, Sam2VideoProcessor
-    torch.set_num_threads(THREADS)
-    proc, model = Sam2VideoProcessor.from_pretrained(SAM2), Sam2VideoModel.from_pretrained(SAM2).eval()
-    ys, xs = np.nonzero(key_alpha(frames[:1], backdrop(frames))[0] > 0.5)
-    assert len(ys), "the key found no object in frame 0 to put the SAM 2.1 box around"
-    box = [xs.min() - 8.0, ys.min() - 8.0, xs.max() + 9.0, ys.max() + 9.0]
-    session = proc.init_video_session(video=list(frames), inference_device="cpu")
-    proc.add_inputs_to_inference_session(inference_session=session, frame_idx=0, obj_ids=1, input_boxes=[[box]])
-    a = np.zeros(frames.shape[:3], np.float32)
-    with torch.no_grad():
-        model(inference_session=session, frame_idx=0)  # the prompted frame first, then the rest
-        for out in model.propagate_in_video_iterator(session):
-            m = proc.post_process_masks([out.pred_masks], original_sizes=[frames.shape[1:3]], binarize=False)[0]
-            a[out.frame_idx] = torch.sigmoid(m[0, 0]).numpy()
-    return a
-
-
-def time_filter(a):
-    """Keeps the sure inside and outside; in the edge band each pixel is the median of itself and its two
-    neighbours in time (the loop wraps)."""
-    med = np.median(np.stack([np.roll(a, 1, 0), a, np.roll(a, -1, 0)]), 0)
-    band = np.stack([ndimage.binary_dilation((t > 0.02) & (t < 0.98), iterations=2) for t in a])
-    return np.where(band, med, a)
-
-
 def foreground(frames, a):
     """Object colour without the old backdrop colour mixed into the edge pixels (pymatting), cropped to the mask."""
     from pymatting import estimate_foreground_ml
@@ -153,20 +123,15 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("video")
     p.add_argument("name")
-    p.add_argument("--method", choices=["key", "birefnet", "sam2"], default="birefnet")
-    p.add_argument("--time-filter", action="store_true", help="a 3-frame median in the edge band (did not help, see README)")
-    p.add_argument("--no-foreground", action="store_true", help="keep the video's edge colours (for comparison)")
+    p.add_argument("--method", choices=["key", "birefnet"], default="birefnet")
     p.add_argument("--height", type=float, help="the object's real height in metres, if known (default 1.0)")
     args = p.parse_args()
 
     frames = read_video(args.video)
-    # shortcut: the page's sheet takes square tiles of the video's size; a wide video needs padding or a crop first.
-    assert frames.shape[1] == frames.shape[2], "the object video must be square"
-    a = {"key": lambda f: key_alpha(f, backdrop(f)), "birefnet": birefnet_alpha, "sam2": sam2_alpha}[args.method](frames)
-    if args.time_filter:
-        a = time_filter(a)
+    assert frames.shape[1] == frames.shape[2], "the object video must be square (prep/pair.py pads it)"
+    a = {"key": lambda f: key_alpha(f, backdrop(f)), "birefnet": birefnet_alpha}[args.method](frames)
     a8 = np.round(a * 255).astype(np.uint8)
-    color = frames if args.no_foreground else foreground(frames, a8 / 255.0)
+    color = foreground(frames, a8 / 255.0)
     tiles = [np.dstack([np.where(m[..., None] > 0, c, 0), m]) for c, m in zip(color, a8)]
 
     out = os.path.join(ROOT, "data", "prepared", args.name)
@@ -178,7 +143,6 @@ def main():
     foot, height_px = foot_and_height(a8 / 255.0)
     height = args.height or 1.0
     clip = {"name": args.name, "prepared": True, "source": os.path.basename(args.video), "method": args.method,
-            "time_filter": args.time_filter, "foreground": not args.no_foreground,
             "loop": len(tiles), "object_height": height, "height_source": "given" if args.height else "default",
             "tile": {"size": int(frames.shape[1]), "foot": foot, "px_per_m": height_px / height},
             "sun": None, "object_sheet": layout}

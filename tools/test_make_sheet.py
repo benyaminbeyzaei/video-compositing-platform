@@ -14,3 +14,9 @@ def test_frame_2_reads_back(tmp_path):
     t = tiles[2].astype(int)
     assert (back[..., 3] == t[..., 3]).all()
     assert (back[..., :3] == np.round(t[..., :3] * t[..., 3:] / 255)).all()
+
+
+def test_long_loop_stays_near_square():
+    for n, size, columns in [(64, 512, 8), (150, 512, 13), (300, 384, 18)]:
+        _, layout = make_sheet([np.zeros((size, size, 4), np.uint8)] * n)
+        assert layout['columns'] == columns and max(layout['columns'], layout['rows']) * size <= 8192, layout
