@@ -100,7 +100,11 @@ async function checkPair() {
     const tileTop = await page.evaluate(k => window.alphaTop(k), i % o.object_sheet.frames) - 0.5;
     const objTop = (T.foot[1] - tileTop) / ppm, height = fv - topRow - 0.5;
     const drawn = fv - project(cam, x, objTop, z)[1], approx = cam.f * objTop / zc, nominal = cam.f * setup.object_height / zc;
-    check(Math.abs(height - drawn) <= 1, `frame ${i}: object height ${height.toFixed(2)} px (foot v minus centre of top row ${topRow}); projected top of the drawn ${objTop.toFixed(3)} m: ${drawn.toFixed(2)} px (f * height / zc: ${approx.toFixed(2)} px)`);
+    // 1.5 px, not 1: besides the whole-row rounding (up to 1 px), the first tile row with any alpha holds only 3 to 24
+    // of 255 (an anti-aliased edge), which on screen often changes no 8-bit pixel, so the first changed row can sit
+    // lower still. Measured on park-v1, meadow-v1 and a prepared fox (plan 016): always lower, by up to 1.37 px.
+    if (!changed) { console.log(`skip frame ${i}: no pixel changed (the object is hidden), no height to measure`); continue; }
+    check(height <= drawn + 0.5 && drawn - height <= 1.5, `frame ${i}: object height ${height.toFixed(2)} px (foot v minus centre of top row ${topRow}); projected top of the drawn ${objTop.toFixed(3)} m: ${drawn.toFixed(2)} px (f * height / zc: ${approx.toFixed(2)} px)`);
     console.log(`${Math.abs(height - nominal) <= 1 ? 'ok  ' : 'note'} frame ${i}: f * object_height / zc = ${nominal.toFixed(2)} px with the nominal object_height ${setup.object_height} m`);
   }
 }

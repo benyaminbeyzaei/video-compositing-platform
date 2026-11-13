@@ -1,4 +1,5 @@
-# From two plain video files to the live page: runs background.py, object.py and (with --depth) depth.py one after
+# From two plain video files to the live page: runs background.py, object.py, normals.py (model method, so the light
+# keys shade the object by direction) and (with --depth) depth.py one after
 # another (each model needs several GB of memory), lists the pair in web/clips.local.json and prints the address.
 # Run: prep/.venv/bin/python prep/pair.py <background video> <object video> --name <pair>
 #          [--object-height M] [--camera-height M] [--depth] [--force] [--port 8000]
@@ -75,6 +76,9 @@ def main():
     step("background", f"{PREP}/{bg}/clip.json", lambda: ["prep/background.py", a.background, bg], a.force)
     with open(f"{PREP}/{bg}/clip.json") as fh:
         clip = json.load(fh)
+    if clip.get("confidence") == "low":
+        print("note: the camera estimate is unsure (confidence low): occlusion starts off; on the page press [ and ]"
+              " until the red line lies on the horizon, then save the set-up (prep/README.md)")
     new_h = a.camera_height and a.camera_height != clip["camera"]["h"]  # the depth must then be fitted again
     if new_h:
         clip["camera"]["h"] = a.camera_height
@@ -93,6 +97,8 @@ def main():
         c.update(object_height=a.object_height, height_source="given")
     if a.object_height:
         update_json(f"{PREP}/{obj}/clip.json", set_height)
+    step("normals", f"{PREP}/{obj}/object_normal_model_sheet.png",
+         lambda: ["prep/normals.py", f"{PREP}/{obj}", "--method", "model"], a.force)
 
     local = os.path.join(ROOT, "web", "clips.local.json")
     entries = json.load(open(local)) if os.path.exists(local) else []
@@ -106,7 +112,7 @@ def main():
         step("depth", f"{PREP}/{bg}/depth/0000.png", lambda: ["prep/depth.py", bg, bg], a.force or new_h)
     print(f"done in {time.time() - start:.0f} s. Start the server from {ROOT}:\n"
           f"  python3 -m http.server {a.port} --bind 127.0.0.1\n"
-          f"then open http://127.0.0.1:{a.port}/web/?obj={obj}&bg={bg}")
+          f"then open http://127.0.0.1:{a.port}/web/?obj={obj}&bg={bg}&normals=model")
 
 
 if __name__ == "__main__":

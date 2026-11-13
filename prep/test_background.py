@@ -5,7 +5,7 @@ import math, os, sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from background import camera_motion, combine, ground_rows, line_fit, plane_fit, sky_edge
+from background import camera_motion, combine, ground_rows, line_fit, plane_fit, sky_edge, target_size
 
 W, H, F, THETA, CAM_H = 1280, 720, 1244.44, math.radians(8), 1.6
 CX, CY = W / 2, H / 2
@@ -100,7 +100,15 @@ def test_combine():
     assert fields["horizon_spread_px"] == 134, fields
 
 
+def test_target_size_keeps_720_lines():
+    assert target_size(1920, 1080) == (1280, 720)
+    assert target_size(2560, 1080) == (1706, 720)   # wide: the short side stays 720, sizes even
+    assert target_size(1080, 1920) == (720, 1280)   # portrait
+    assert target_size(1280, 720) == (1280, 720) and target_size(640, 360) == (640, 360)  # never scaled up
+
+
 if __name__ == "__main__":
+    test_target_size_keeps_720_lines()
     test_line_fit_finds_horizon()
     test_plane_fit_finds_height_and_tilt()
     test_sky_edge()

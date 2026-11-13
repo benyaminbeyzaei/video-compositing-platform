@@ -4,7 +4,7 @@
 
 | File | What |
 |---|---|
-| `atlas.mp4` | the video (long side scaled down to 1280 if larger, even sizes) on the top rows, a black band of 512 rows below it, and the frame code (eight 32 × 32 squares, MSB first) at the right end of the band; same settings as `render/README.md` |
+| `atlas.mp4` | the video (short side scaled down to 720 if larger, never below, even sizes; at most its first 256 frames) on the top rows, a black band of 512 rows below it, and the frame code (eight 32 × 32 squares, MSB first) at the right end of the band; same settings as `render/README.md` |
 | `plate.png` | the clean plate: per-pixel median over 30 evenly spaced frames |
 | `clip.json` | the same shape as a rendered clip's, plus `"prepared": true`, `"camera"` (estimated once from the plate, then frozen), `"confidence"`, `"horizon_spread_px"`, `"occlusion": "off"` when the confidence is low, `"camera_motion_px"`, `"estimates"` (every single estimate), `"scale_source"`, `"warnings"` and `"sun": null` |
 | `cache/` | the depth models' outputs on the plate (`depthpro-<hash of the plate>.npz`, `dav2-….npz`), so a second run on the same video takes seconds |
@@ -17,9 +17,12 @@ From the repository root:
 uv venv prep/.venv --python 3.12
 uv pip install --python prep/.venv/bin/python --index-strategy unsafe-best-match -r prep/requirements.txt
 prep/.venv/bin/python prep/test_background.py        # prints ok
+prep/.venv/bin/python prep/test_pair.py              # prints ok
 ```
 
 Model weights (about 2.2 GB) download into `data/weights/hf/` on the first run.
+
+**Limits of the input.** A background video is cut to its first 256 frames (the 8-bit frame code counts only to 256: 8.5 s at 30 fps, 4.3 s at 60 fps), with a printed warning. A picture whose short side is above 720 is scaled down to 720 lines (2560 × 1080 becomes 1706 × 720); a smaller one is kept as it is. An object video is used for its first 90 frames only (`prep/pair.py`, below): the page holds the object's loop as one picture.
 
 ## Run
 
@@ -97,7 +100,7 @@ prep/.venv/bin/python prep/pair.py <background video> <object video> --name mypa
 python3 -m http.server 8000 --bind 127.0.0.1      # then open the printed address in Chrome
 ```
 
-It runs `background.py`, `object.py` and, with `--depth` (add it once the camera is set up, see below), `depth.py` one after another into `data/prepared/<name>-bg/` and `data/prepared/<name>-obj/`, prints each step's time, and lists the two in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). A step whose output exists is skipped (`--force` runs it again); `--object-height` and `--camera-height` (metres) are applied whenever they are given; without them the values already there are kept (first run: 1.0 and the estimate). The page shows object frame i on background frame i, so an object video that is not square, longer than 90 frames or at another frame rate than the background is first converted to the background's frame rate, padded to a square with black, scaled to 512 × 512 and cut to its first 90 frames (`data/prepared/inputs/<name>-obj.mp4`). It reads nothing but the two videos. `depth.py` and `save_setup.py` write the pair's settings into `web/clips/<name>-bg.json`, which git ignores; a changed `--camera-height` deletes the depth, so the next `--depth` run fits it again.
+It runs `background.py`, `object.py`, `normals.py --method model` (so the light keys shade the object by direction; open the printed address, which carries `&normals=model`) and, with `--depth` (add it once the camera is set up, see below), `depth.py` one after another into `data/prepared/<name>-bg/` and `data/prepared/<name>-obj/`, prints each step's time, and lists the two in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). A step whose output exists is skipped (`--force` runs it again); `--object-height` and `--camera-height` (metres) are applied whenever they are given; without them the values already there are kept (first run: 1.0 and the estimate). The page shows object frame i on background frame i, so an object video that is not square, longer than 90 frames or at another frame rate than the background is first converted to the background's frame rate, padded to a square with black, scaled to 512 × 512 and cut to its first 90 frames (`data/prepared/inputs/<name>-obj.mp4`). It prints a note when the camera estimate's confidence is low. It reads nothing but the two videos. `depth.py` and `save_setup.py` write the pair's settings into `web/clips/<name>-bg.json`, which git ignores; a changed `--camera-height` deletes the depth, so the next `--depth` run fits it again.
 
 What to correct by hand on the page (keys in `web/README.md`, Set-up of a pair), press H first:
 

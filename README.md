@@ -1,1 +1,46 @@
 # video-compositing
+
+Interactive video compositing: an object walks on a background video, live in the browser, with its shadow, hidden behind things in the scene, and lit by the scene's light or by a light you turn with keys. Everything about a clip is prepared once offline and frozen; the browser composites each frame in one WebGL 2 shader.
+
+The report, with results, limits and what was not checked: [`docs/REPORT.md`](docs/REPORT.md). The full results table: [`docs/results.md`](docs/results.md).
+
+## Set-up (once)
+
+Ubuntu or macOS with Chrome, Node 24, [uv](https://docs.astral.sh/uv/) and ffmpeg. From the repository root:
+
+```bash
+npm install
+uv venv && uv pip install -r tools/requirements.txt
+uv venv prep/.venv --python 3.12
+uv pip install --python prep/.venv/bin/python --index-strategy unsafe-best-match -r prep/requirements.txt
+```
+
+The rendered test clips live in `data/clips/` (not in git; `render/README.md` says how to render them with Blender).
+
+## The demo on a rendered clip
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Open `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1` in Chrome. W, A, S, D walk, `;` `'` `9` `0` turn the light, O and B switch object and background, H shows the numbers. All keys: `web/README.md`.
+
+## From two video files
+
+A background video (fixed camera, flat ground) and an object video (the object in front of a plain backdrop):
+
+```bash
+prep/.venv/bin/python prep/pair.py background.mp4 object.mp4 --name mine --object-height 1.75
+```
+
+It prints the address to open (the server as above). The first run downloads several GB of model weights into `data/weights/`, needs 9 to 14 GB of memory (plans 010, 017) and took 22 to 39 minutes on this laptop's CPU (plan 013: 1349 to 2311 s); a second run skips every finished step. Then set the horizon, size and field of view with the keys (`web/README.md`, Set-up of a pair).
+
+## Folders
+
+| Folder | What |
+|---|---|
+| `render/` | Blender scripts for the test clips with exact ground truth |
+| `prep/` | from plain videos to page-ready clips: background, cut-out object, depth, normals |
+| `web/` | the live page |
+| `tools/` | capture, measure, checks, benchmark, the results table and the demo videos |
+| `docs/` | the report and the results table |

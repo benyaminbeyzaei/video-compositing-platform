@@ -34,6 +34,24 @@ Frames are `0000.png`, `0001.png`, ... with the same size and count in both fold
 
 `--mask data/clips/park-v1/occluders/0000.png` adds the error inside the part of the object box that the mask (white: an occluder) covers, over the frames where they overlap.
 
+`--detail data/clips/park-v1` adds the **detail** number: the mean brightness-gradient strength inside the object in the output divided by the same in the reference (1.0: as sharp as the truth; below 1: blurrier). The object is the reference's: its alpha tile from `object/` (above half) placed and scaled at the track's foot pixel, shrunk by 2 px so the outline against the background does not count. On meadow-v1 the flat tile matches the walking fox's outline only near X = 0 (about 80 % of the mask is on the fox at frames 0 and 120).
+
+## The results table
+
+`evaluate.py` captures every page variant of every rendered clip (bare background, the plain composite, each feature off, ours, and ours from plain videos where a prepared pair exists) and writes `docs/results.md` and `docs/results.json`. Server running; captures and their numbers in `data/out/eval/` are reused unless `--force` (a full run with `--force` took 31.5 min on this laptop, plan 016):
+
+```bash
+.venv/bin/python tools/evaluate.py --port 8000
+```
+
+## Demo videos
+
+`demo.mjs` records the seven demo videos into `data/out/demo/` (1280 × 720, H.264, one caption `.txt` each); `side-by-side` uses `evaluate.py`'s park-v1 captures. Server running:
+
+```bash
+node tools/demo.mjs --port 8000
+```
+
 ## Occlusion tools
 
 - `make_depth_png.py <exr> <png> <bg>`: writes a depth picture for the page and its scale into `web/clips/<bg>.json` (`web/README.md`, Occlusion). Needs `OpenEXR` (in `requirements.txt`).

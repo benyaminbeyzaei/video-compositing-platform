@@ -45,7 +45,7 @@ Open `http://127.0.0.1:8000/web/` in Chrome. (Another port, such as 8011, works 
 | L | the light back to the clip's own |
 | H | show or hide the clip names, X, Z, frames per second, the foot pixel, the angle between the two suns, the set-up values, and whether the shadow or the camera is a default or an estimate |
 
-The two lists under the picture pick the object and the background too. On a switch the object keeps its ground position if its foot is inside the new picture; otherwise it goes to the background's first walk position (`track.json` frame 0). The object starts at X = 0, Z = 8 m and stays inside X from −6 to 6 and Z from 4 to 30. Speed follows the video's clock, not the screen's frame rate.
+The two lists under the picture pick the object and the background too. On a switch the object keeps its ground position if its foot is inside the new picture; otherwise it goes to the background's first walk position (`track.json` frame 0). The object starts at X = 0, Z = 8 m and stays inside X from −6 to 6 and Z from 4 to 30. Speed is 2 m/s of real time. Each new video frame is uploaded once, when the video presents it; the picture is drawn on every screen refresh where something changed (a new video frame, the object moved, the light turned, a set-up key), so the keys respond at the display's rate (60 Hz here) even on a 25 fps clip. The video stays the only clock for what is shown: frame i always shows background frame i and its light.
 
 ## Set-up of a pair
 
@@ -73,12 +73,16 @@ Estimation gets the horizon, the object's size, the field of view and the sun wr
 | `/web/` | the live page, object and background `lawn-v1` |
 | `/web/?obj=meadow-v1&bg=park-v1` | a chosen pair; the address follows every switch, so it can be copied and linked |
 | `/web/?noobject=1` | the background only |
+| `/web/?shadow=0` | no cast shadow |
+| `/web/?mask=hard` | the object's alpha thresholded at 0.5 (a hard cut-out edge) |
+| `/web/?obj=lawn-cloud-v1&bg=lawn-cloud-v1&light=off` | frame 0's light in every frame, as if the clip had no `light.json` (no relighting) |
+| `/web/?shadow=0&mask=hard&occlusion=0&light=off` | the plain composite, the baseline of `tools/evaluate.py`: segmentation plus alpha compositing, nothing else |
 | `/web/?obj=park-v1&bg=park-v1&occlusion=0` | occlusion off (the object is drawn over everything); a prepared background with `"occlusion": "off"` (camera confidence low, `prep/README.md`) starts like this and opens the H overlay with a hint; `&occlusion=1` turns it on |
 | `/web/?bg=park-v1&band=0.03` | a wider occlusion edge (share of the depth, default 0.015) |
 | `/web/?obj=lawn-cloud-v1&bg=lawn-cloud-v1&light=estimated` | the light from `light_estimated.json` (`tools/estimate_light.py`) instead of `light.json` |
-| `/web/?obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&normals=model` | the object's normals for shading: `exact` (the engine's `object_normal_sheet.png`, the default), `inflate` or `model` (`prep/normals.py`, from the object's pictures only); an error in the overlay if the sheet is missing |
+| `/web/?obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&normals=model` | the object's normals for shading: `exact` (the engine's `object_normal_sheet.png`, the default), `inflate` or `model` (`prep/normals.py`, from the object's pictures only); an object without that sheet is shaded without normals (one gain per channel) and the overlay says so |
 | `/web/?turn=90,0` | starts with the light turned 90° around the vertical and 0° higher (what the keys do), for captures and the benchmark |
-| `/web/?bench=1` | replays the background's walk from `track.json` for 600 frames, then shows the median, 95th percentile and maximum time between frames, the skipped and repeated video frames, the graphics renderer, and a text box with `{"fps_target", "frame_ms", "renderer"}` for `measure.py --times`. A red warning means software rendering (SwiftShader or llvmpipe): the times then say nothing about the graphics chip. `window.benchLog` holds `[video frame, time in ms, presentedFrames, callback delay, upload ms, draw ms, GPU ms]` per presented frame (CPU-side times; GPU ms from `EXT_disjoint_timer_query_webgl2` where offered, else null), to see where frames were skipped and where the time goes. Benchmark with `tools/bench.mjs` (Benchmark, below). |
+| `/web/?bench=1` | replays the background's walk from `track.json` for 600 frames, then shows the median, 95th percentile and maximum time between new video frames, the skipped and repeated video frames, the same three numbers for the screen refreshes meanwhile (`display_median`, `display_p95`, `display_max` in `window.benchResult`: the browser's refresh clock, on which the page draws whenever the picture changes), the graphics renderer, and a text box with `{"fps_target", "frame_ms", "display_ms", "renderer"}` for `measure.py --times` (which reads `frame_ms`, the video frames). A red warning means software rendering (SwiftShader or llvmpipe): the times then say nothing about the graphics chip. `window.benchLog` holds `[video frame, time in ms, presentedFrames, callback delay, upload ms, first draw ms, GPU ms of upload and first draw]` per presented video frame (CPU-side times; GPU ms from `EXT_disjoint_timer_query_webgl2` where offered, else null), to see where frames were skipped and where the time goes. Benchmark with `tools/bench.mjs` (Benchmark, below). |
 
 ## Capture and measure
 
@@ -91,9 +95,10 @@ node tools/capture.mjs lawn-v1-noobject --query noobject=1         # the backgro
 node tools/capture.mjs test --frames 0,45,100                      # some frames
 node tools/capture.mjs test --port 8005                            # server on another port
 node tools/capture.mjs pair --query "obj=meadow-v1&bg=park-v1"     # a pair
+node tools/capture.mjs prep --query "obj=park-v1-pair-obj&bg=p017-park-v1" --track walk.json  # a walk {"frames": [{"x", "z"}, ...]}
 ```
 
-Check a pair: the foot pixel in the H overlay against the formula in `render/README.md`, the object's height in pixels, and that no pixel outside the object and shadow boxes differs from `?noobject=1` (frames 0 and 100 by default). `--switch` presses O and B ten times each in four rounds, prints the memory after each, and then checks the frame code on 30 frames. Both exit with 1 when a check fails:
+Check a pair: the foot pixel in the H overlay against the formula in `render/README.md`, the object's height in pixels (within 1.5 px, always measured a little low: the faint first row of an anti-aliased edge often changes no 8-bit pixel; skipped when the object is fully hidden), and that no pixel outside the object and shadow boxes differs from `?noobject=1` (frames 0 and 100 by default). `--switch` presses O and B ten times each in four rounds, prints the memory after each, and then checks the frame code on 30 frames. Both exit with 1 when a check fails:
 
 ```bash
 node tools/check_page.mjs --obj meadow-v1 --bg park-v1 --port 8000
@@ -136,6 +141,16 @@ Results on this laptop (Intel Arc integrated graphics, Chrome 155), 2026-11-13, 
 - The worst headless frames are at the video's loop point (presented frames 150, 300, 450, 600): restarting the video costs one or two refreshes.
 - A 25 fps clip on a 60 Hz display alternates 2 and 3 refreshes (33.3 and 50 ms), so its 95th percentile is 50 ms by design and misses the 40 ms target, which is written for 30 fps clips; its mean is 40 ms, and the limit is the 60 Hz display, not the page.
 - The visible window either runs clean or drops one video frame in about five from the start, run by run. A bare `<video>` of the same atlas with no WebGL at all (`--bare`) does the same in that window (3 to 43 skipped) and not headless (0 to 2), so the drops are Chrome's video presentation in this window, not the page. Not yet checked with the screen unlocked.
+
+Since plan 016 the page draws on screen refreshes (Keys, above), and the bench reports both clocks. Headless, every feature on, 2026-11-13, load 0.13 to 0.87 (`data/out/p016-bench/headless-final.jsonl`; the last two park runs after the final page edit):
+
+| pair | runs | screen refresh median / 95th pct / worst ms | video frame median / 95th pct ms | skipped of 600 |
+|---|---|---|---|---|
+| lawn-v1 on lawn-v1 | 3 | 16.7 / 16.7 / 16.8 | 33.3 / 33.4 | 0, 0, 0 |
+| lawn-sunmove-v1 on park-v1 | 9 | 16.7 / 16.7 to 16.8 / 16.8 to 33.3 | 33.3 / 33.4 (one run 50) | 0, 1, 0, 1, 1, 0, 0, 1, 1 |
+| plain-obj on p017-garden (25 fps) | 3 | 16.7 / 16.7 to 16.8 / 16.8 to 33.3 | 33.4 / 50.1 (25 fps cadence) | 0, 1, 0 |
+
+Drawing on *every* refresh, even with nothing new, made late video frames more common (95th percentile 50 ms in 4 of 9 runs, against 0 of 6 for the old page in the same session, `headless.jsonl` and `headless-main.jsonl`), so the page draws only when the picture would change. One run of 12 on the 30 fps clips still shows a 50 ms 95th percentile; the old page had none in 6 runs that day and none in 15 in plan 015.
 
 ## Occlusion
 

@@ -13,7 +13,8 @@ sys.path.insert(0, os.path.join(ROOT, "render"))
 from encoding import CODE_BITS, CODE_SQUARE, ENCODE, TO_YUV, frame_code, read_code
 
 os.environ.setdefault("HF_HOME", os.path.join(ROOT, "data", "weights", "hf"))  # model weights stay in data/
-MAX_SIDE, BAND, PLATE_FRAMES = 1280, 512, 30
+MIN_SHORT, BAND, PLATE_FRAMES = 720, 512, 30
+MAX_FRAMES = 2 ** CODE_BITS  # the 8-bit frame code counts to 256: a longer video is cut to its first 256 frames
 GROUND = 0.4      # the lower 40% of the picture is taken as ground
 WARN_PX = 15      # horizon estimates further apart than this need the user's correction
 SKY_CLEAR = 3     # the sky edge counts when it is this many times stronger than any other row change
@@ -38,14 +39,14 @@ def probe(video):
 
 
 def target_size(w, h):
-    """Long side down to MAX_SIDE if larger; both sides even."""
-    k = min(1.0, MAX_SIDE / max(w, h))
+    """Short side down to MIN_SHORT if larger (never below it: the course needs 720 lines); both sides even."""
+    k = min(1.0, MIN_SHORT / min(w, h))
     return round(w * k / 2) * 2, round(h * k / 2) * 2
 
 
 def read_frames(video, w, h, keep):
     """The frames whose index is in keep, as RGB arrays of size w x h."""
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", video, "-vf", f"scale={w}:{h}", "-f", "rawvideo",
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", video, "-frames:v", str(max(keep) + 1), "-vf", f"scale={w}:{h}", "-f", "rawvideo",
                           "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
     frames, i = [], 0
     while chunk := p.stdout.read(w * h * 3):
@@ -60,7 +61,7 @@ def write_atlas(video, out, w, h, fps):
     """Background on rows 0..h-1, a black band of BAND rows below it, the frame code at its right end."""
     code_x = w - CODE_BITS * CODE_SQUARE
     graph = f"fps={fps},scale={w}:{h},format=rgb24,pad={w}:{h + BAND}:0:0:black,{frame_code(code_x, h)},{TO_YUV}"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf", graph, *ENCODE,
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf", graph, "-frames:v", str(MAX_FRAMES), *ENCODE,
                     f"{out}/atlas.mp4"], check=True)
     return code_x
 
@@ -265,7 +266,10 @@ def main():
     w0, h0, fps, n = probe(a.video)
     w, h = target_size(w0, h0)
     assert w >= CODE_BITS * CODE_SQUARE, "the picture must be at least 256 px wide for the frame code"
-    assert n <= 2 ** CODE_BITS, f"{n} frames: the 8-bit frame code counts only to 256 (8.5 s at 30 fps)"
+    if n > MAX_FRAMES:
+        print(f"warning: {n} frames; only the first {MAX_FRAMES} ({MAX_FRAMES / fps:.1f} s) are used, "
+              "because the 8-bit frame code counts only to 256")
+        n = MAX_FRAMES
     keep = set(np.linspace(0, n - 1, min(PLATE_FRAMES, n)).round().astype(int).tolist())
     plate = np.median(np.stack(read_frames(a.video, w, h, keep)), axis=0).round().astype(np.uint8)
     Image.fromarray(plate).save(f"{out}/plate.png")
