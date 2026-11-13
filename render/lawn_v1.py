@@ -22,6 +22,8 @@ def walk(f):
     return 2 - (f - 120) / 15, 6.0
 
 
+SKY_STRENGTH = 0.8  # the plain sky's brightness, also recorded by lawn_light_v1.py
+
 CLIP = Clip("lawn-v1", {"level": 1, "ground": "flat", "occluders": "none", "camera": "fixed"},
             cam_h=1.6, theta_deg=8.0, lens=35.0, sun=(-0.689, 0.643, -0.334),  # ground -> sun
             obj_height=1.0, ref_z=8.0, walk=walk,
@@ -39,7 +41,7 @@ def build(c, scale):
     s = bpy.context.scene
     world = bpy.data.worlds.new("sky")
     world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.45, 0.65, 1.0, 1)
-    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.8
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = SKY_STRENGTH
     s.world = world
 
     # Lawn: fine animated noise ("breeze") over coarse patches, mapped to greens.

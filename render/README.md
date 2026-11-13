@@ -5,6 +5,8 @@
 | `lawn-v1` | 1 | `render/lawn_v1.py` | procedural lawn, plain sky, block figure | 56 min 48 s |
 | `meadow-v1` | 1 | `render/meadow_v1.py` | photographed grass, HDRI sky and light, walking fox | 78 min 15 s |
 | `park-v1` | 2 | `render/park_v1.py` | as meadow-v1, plus a tree and a bench the fox passes behind and in front of | 67 min 45 s |
+| `lawn-cloud-v1` | 1, changing light | `render/lawn_light_v1.py --light cloud` | lawn-v1 while a cloud passes over the sun | 2 h 03 min 41 s (CPU shared) |
+| `lawn-sunmove-v1` | 1, changing light | `render/lawn_light_v1.py --light sunmove` | lawn-v1 while the sun turns 60° | 1 h 29 min 25 s (CPU shared) |
 
 All three scripts take the same options (below) and write the same files; the code they share is in `render/common.py`. `meadow_v1.py` and `park_v1.py` read downloaded CC0 files from `data/assets/`, listed with their sources in `render/ASSETS.md`.
 
@@ -71,6 +73,45 @@ The render times in the table were measured while another job shared the CPU (12
 - **`object_backdrop.mp4`:** the object's 30-frame loop at the reference position in front of a mid-grey floor and wall (sRGB 128), with its shadow, 512 × 512, the same encoding as the other videos. It shows what an object video looks like without an exact matte.
 - **park-v1 only:** `depth/0000.exr`, one float channel, the distance along the camera axis (`zc`, metres) of the background at each pixel centre (sky: 1e10), from Cycles' depth pass with one ray per pixel centre; and `occluders/0000.png`, white where the tree (trunk and leaves) or the bench is. A full run prints a depth check on five ground pixels against the formula. `--only depth` makes just these two files.
 - **Options** as for lawn-v1, plus `--only backdrop` (and `--only depth` for park-v1).
+
+## lawn-cloud-v1 and lawn-sunmove-v1 (changing light)
+
+```bash
+blender -b -P render/lawn_light_v1.py -- --light cloud --out data/clips/lawn-cloud-v1
+blender -b -P render/lawn_light_v1.py -- --light sunmove --out data/clips/lawn-sunmove-v1
+```
+
+Everything is as in lawn-v1 (scene, camera, figure, path, outputs, options). Only the light changes from frame to frame. Both full renders ran while another worker's jobs shared the CPU (12–40 s per frame instead of about 6.5 s on an idle machine, which would be about 75 min for both clips).
+
+| Clip | Light over frames 0–149 |
+|---|---|
+| `lawn-cloud-v1` | Sun direction fixed. Sun strength 0.625 + 0.375 · cos(2π f / 149): 1.0 at frame 0, 0.25 at frame 74.5, 1.0 at frame 149. The sky stays the same, so in the middle shadows are weaker and bluer. The lit lawn is 1.75 times darker at frame 75 than at frame 0. |
+| `lawn-sunmove-v1` | Sun strength fixed. The sun turns about the vertical at constant speed, 60° from frame 0 to 149, height unchanged: the shadow swings from pointing right-back to pointing right-front (towards the camera). A stress test for the shadow's direction; a real 5-second video does not do this. |
+
+What is different from lawn-v1:
+
+- **`light.json`**: `{"frames": [{"sun": [x, y, z], "sun_strength": k, "sky_strength": s}, …]}`, one entry per frame. `sun` is the unit vector from the ground towards the sun in project coordinates; the strengths are relative to frame 0 (1.0 and 1.0 there). `clip.json` `light_frame0` holds frame 0's absolute Blender values (sun 4.0 W/m², sky background 0.8).
+- **`clip.json` `complexity`** has `"light": "changing"`. A clip without that field has fixed light.
+- **`object/`** shows the object under frame 0's light only (what an object video gives: the object under some other, fixed light); `reference/` shows it under the changing light.
+- **`object_albedo/0000.png` … `0029.png`**: the same 512 × 512 tile and loop, the object's diffuse colour from Cycles' diffuse colour pass, sRGB-encoded, with the object's alpha (straight). This is the colour the engine actually shades with: about 4 % below the material's base colour (the red torso, base 0.8, reads 227 instead of 231), because the material's specular layer takes its share. Edge pixels (alpha below 255) are divided by their coverage and are less exact.
+- **`object_normal/0000.png` … `0029.png`**: its shading normal from Cycles' normal pass, in project coordinates (X right, Y up, Z away from the camera), stored as n · 0.5 + 0.5, with the object's alpha. The figure's parts are smooth-shaded, so the box faces bend near their edges. Both are exact engine values, the "known-correct input" for comparing estimates; they are not an input the course bonus allows.
+- **More options**: `--only light` writes `light.json`; `--only passes` renders `object_albedo/` and `object_normal/`. Both run in a full run.
+- The shared code reads the light from `Clip(light=…)`, a function from frame number to (sun, sun strength, sky strength); clips without it are unchanged.
+
+Preview (pictures in each clip's `preview/`: background 0 and 75, reference 0, 75 and 149, and `reference_1s.mp4` of frames 60–89):
+
+```bash
+k=cloud  # or sunmove
+blender -b -P render/lawn_light_v1.py -- --light $k --out data/clips/tmp/prev-$k --only background --frame-list 0,75
+blender -b -P render/lawn_light_v1.py -- --light $k --out data/clips/tmp/prev-$k --only reference --frame-list 0,$(seq -s, 60 89),149
+T=data/clips/tmp/prev-$k; P=data/clips/lawn-$k-v1/preview; mkdir -p $P
+for f in 0000 0075; do cp $T/background/$f.png $P/background_$f.png; done
+for f in 0000 0075 0149; do cp $T/reference/$f.png $P/reference_$f.png; done
+ffmpeg -v error -y -framerate 30 -start_number 60 -i $T/reference/%04d.png -frames:v 30 \
+  -vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p -c:v libx264 -crf 14 -g 15 -bf 0 \
+  -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
+  -movflags +faststart $P/reference_1s.mp4
+```
 
 ### Coordinates
 

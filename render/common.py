@@ -18,12 +18,14 @@ class Clip:
     """The values one clip needs; every one of them ends up in clip.json."""
 
     def __init__(self, name, complexity, cam_h, theta_deg, lens, sun, obj_height, ref_z, walk,
-                 markers, samples=32, sun_energy=4.0, static_background=False, extra_json=None):
+                 markers, samples=32, sun_energy=4.0, static_background=False, extra_json=None,
+                 light=None):
         self.name, self.complexity, self.walk, self.markers = name, complexity, walk, markers
         self.cam_h, self.theta_deg, self.lens, self.sun = cam_h, theta_deg, lens, sun
         self.obj_height, self.ref_z, self.samples, self.sun_energy = obj_height, ref_z, samples, sun_energy
         self.static_background = static_background  # nothing moves: render one background frame, copy it
         self.extra_json = extra_json or {}
+        self.light = light  # None: fixed light; else frame -> (sun, sun_strength, sky_strength), relative to frame 0
         self.f, self.cx, self.cy = lens * W / SENSOR, W / 2, H / 2
 
     def project(self, x, y, z):
@@ -117,6 +119,69 @@ def base_scene(c, scale):
     sun.data.angle = math.radians(1.0)
     sun.rotation_euler = bl(*c.sun).to_track_quat("Z", "Y").to_euler()  # a sun shines along its -Z
     return s, cam
+
+
+def set_light(c, f):
+    """The sun direction and the sun and sky strengths of frame f (only clips whose light changes)."""
+    if c.light is None:
+        return
+    sun, sun_k, sky_k = c.light(f)
+    lamp = bpy.data.objects["sun"]
+    lamp.data.energy = c.sun_energy * sun_k
+    lamp.rotation_euler = bl(*sun).to_track_quat("Z", "Y").to_euler()
+    sky = bpy.context.scene.world.node_tree.nodes["Background"].inputs["Strength"]
+    if not hasattr(c, "sky0"):
+        c.sky0 = sky.default_value  # the strength the scene was built with is frame 0's
+    sky.default_value = c.sky0 * sky_k
+
+
+def write_light(c, s, L, out, frames, scale):
+    """light.json: the light of every frame, relative to frame 0."""
+    os.makedirs(out, exist_ok=True)
+    rows = []
+    for f in range(N_FRAMES):
+        sun, sun_k, sky_k = c.light(f)
+        rows.append({"sun": [round(v, 6) for v in sun], "sun_strength": round(sun_k, 6), "sky_strength": round(sky_k, 6)})
+    with open(f"{out}/light.json", "w") as fh:
+        json.dump({"frames": rows}, fh)
+
+
+def object_passes(c, s, L, out, frames, scale):
+    """object_albedo/ and object_normal/: the object's diffuse colour (sRGB) and world normal in project
+    coordinates (n * 0.5 + 0.5), both with its alpha, for the tile of the object loop."""
+    import OpenImageIO as oiio
+    show(L.figure, True)
+    show(L.hidden_for_object, False)
+    s.render.film_transparent = True
+    vl = s.view_layers[0]
+    vl.use_pass_diffuse_color = vl.use_pass_normal = True
+    s.render.image_settings.media_type = "MULTI_LAYER_IMAGE"  # every pass in one EXR
+    s.render.image_settings.color_depth = "32"
+    L.place(0, c.ref_z)
+    ox, oy, t = round(c.tile_origin()[0] * scale), round(c.tile_origin()[1] * scale), round(TILE * scale)
+    for d in ("object_albedo", "object_normal"):
+        os.makedirs(f"{out}/{d}", exist_ok=True)
+    for f in [f for f in frames if f < LOOP]:
+        L.set_frame(f)
+        exr = f"{out}/object_passes_tmp.exr"
+        render(exr)
+        px = {}  # channel name -> pixels of the tile; each pass is one part of the EXR
+        for i in range(oiio.ImageBuf(exr).nsubimages):
+            buf = oiio.ImageBuf(exr, i, 0)
+            for k, name in enumerate(buf.spec().channelnames):
+                px[name] = buf.get_pixels(oiio.FLOAT)[oy:oy + t, ox:ox + t, k]
+        ch = lambda layer, comps: np.stack([px[f"{vl.name}.{layer}.{k}"] for k in comps], -1)
+        a = ch("Combined", "A")
+        cover = np.maximum(a, 1e-6)  # passes are summed over pixel coverage: divide it out
+        alb = np.clip(ch("Diffuse Color", "RGB") / cover, 0, 1)
+        alb = np.where(alb <= 0.0031308, 12.92 * alb, 1.055 * alb ** (1 / 2.4) - 0.055)
+        n = ch("Normal", "XZY")  # Blender (x, y, z) -> project (x, z, y)
+        n = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
+        for d, rgb in (("object_albedo", alb), ("object_normal", n * 0.5 + 0.5)):
+            img = np.round(np.concatenate([rgb, a], -1).clip(0, 1) * 255).astype(np.uint8)
+            img[a[..., 0] <= 0] = 0
+            oiio.ImageBuf(img).write(f"{out}/{d}/{f:04d}.png")
+        os.remove(exr)
 
 
 def add_markers(c):
@@ -421,6 +486,7 @@ def main(c, build, extras=None):
                 shutil.copyfile(f"{out}/background/{frames[0]:04d}.png", f"{out}/background/{f:04d}.png")
                 continue
             L.set_frame(f)
+            set_light(c, f)
             render(f"{out}/background/{f:04d}.png")
 
     if a.only in (None, "reference"):
@@ -428,6 +494,7 @@ def main(c, build, extras=None):
         for f in frames:
             L.set_frame(f)
             L.place(*c.walk(f))
+            set_light(c, f)
             render(f"{out}/reference/{f:04d}.png")
 
     if a.only in (None, "object"):
@@ -436,6 +503,7 @@ def main(c, build, extras=None):
         s.render.film_transparent = True
         s.render.image_settings.color_mode = "RGBA"
         L.place(0, c.ref_z)
+        set_light(c, 0)  # an object video shows the object under one fixed light
         loop = [f for f in frames if f < LOOP]
         tmp = f"{out}/object_full"
         for f in loop:
