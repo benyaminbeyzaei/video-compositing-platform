@@ -49,14 +49,14 @@ The two lists under the picture pick the object and the background too. On a swi
 
 ## Set-up of a pair
 
-Estimation gets the horizon, the object's size, the field of view and the sun wrong, so they are corrected once per background and object, then frozen. The keys work while the video plays and are listed under the picture; Shift gives steps ten times smaller. Values: estimate < `"setup"` and `"objects"` in `web/clips/<bg>.json` < the browser's `localStorage` (written by P).
+Estimation gets the horizon, the object's size, the field of view and the sun wrong, so they are corrected once per background and object, then frozen. The keys work while the video plays and are listed under the picture; Shift gives steps ten times smaller. Values: estimate < `"setup"` and `"objects"` in `web/clips/<bg>.json` < the browser's `localStorage` (written by P). A prepared background replaced with another video (`prep/pair.py --force`) has a higher `"version"` in `clip.json`, and values the browser saved for an older version are ignored.
 
 | Keys | Changes | Step |
 |---|---|---|
 | `[` / `]` | horizon up / down (camera tilt θ); a red line shows the horizon for 1.5 s | 1 px |
 | `-` / `=` | object height H, so the ratio H / h (camera height) | 0.01 m |
 | `,` / `.` | f down / up (wider / narrower view); θ follows so the horizon row stays | 10 px |
-| `7` / `8` | shadow darker / lighter: the same step on all three channel ratios, 0.3 to 1.0 | 0.02 |
+| `7` / `8` | shadow darker / lighter: the same step on all three channel ratios, 0.3 to 0.99 (at 1 no sun would be left to split an estimated light into) | 0.02 |
 | P | save: keeps the values in `localStorage` and shows them as text with a copy button; a turned light becomes the pair's sun | |
 | R | back to the estimates (P saves that) | |
 
@@ -96,7 +96,7 @@ node tools/capture.mjs lawn-v1-noobject --query noobject=1         # the backgro
 node tools/capture.mjs test --frames 0,45,100                      # some frames
 node tools/capture.mjs test --port 8005                            # server on another port
 node tools/capture.mjs pair --query "obj=meadow-v1&bg=park-v1"     # a pair
-node tools/capture.mjs prep --query "obj=park-v1-pair-obj&bg=p017-park-v1" --track walk.json  # a walk {"frames": [{"x", "z"}, ...]}
+node tools/capture.mjs prep --query "obj=eval-park-obj&bg=eval-park-bg" --track walk.json  # a walk {"frames": [{"x", "z"}, ...]}
 ```
 
 Check a pair: the foot pixel in the H overlay against the formula in `render/README.md`, the object's height in pixels (within 1.5 px, always measured a little low: the faint first row of an anti-aliased edge often changes no 8-bit pixel; skipped when the object is fully hidden), and that no pixel outside the object and shadow boxes differs from `?noobject=1` (frames 0 and 100 by default). `--switch` presses O and B ten times each in four rounds, prints the memory after each, and then checks the frame code on 30 frames. Both exit with 1 when a check fails:
@@ -122,10 +122,9 @@ To add frame times, open `?bench=1`, copy the text box into a file, for example 
 ```bash
 node tools/bench.mjs --window headless --query "obj=lawn-sunmove-v1&bg=park-v1&turn=30,10" --runs 5 --port 8000
 node tools/bench.mjs --window visible --args=--ozone-platform=wayland --runs 3 --port 8000
-node tools/bench.mjs --window visible --args=--ozone-platform=wayland --bare --runs 3 --port 8000   # a plain <video>, no WebGL
 ```
 
-`--window`: `headless` (no display; Chrome's own 60 Hz clock, drawing on the graphics chip through Vulkan), `visible` (Chrome started by Playwright, which already adds the three switches that stop background throttling), `plain` (the same without them), `manual` (`google-chrome --new-window --user-data-dir=<temp>`, read over a debugging port). Run the windowed modes from a terminal of the desktop session with the screen unlocked: on a locked GNOME screen an XWayland window (Chrome's default here) gets one refresh per second, so pass `--args=--ozone-platform=wayland`. The query above is every feature at once: occlusion (park-v1), relighting with per-pixel normals (lawn-sunmove-v1, light turned), object and shadow.
+`--window`: `headless` (no display; Chrome's own 60 Hz clock, drawing on the graphics chip through Vulkan), `visible` (Chrome started by Playwright, which already adds the three switches that stop background throttling). Plan 015's diagnostic windows `plain` and `manual` and `--bare` were removed in plan 020. Run the visible window from a terminal of the desktop session with the screen unlocked: on a locked GNOME screen an XWayland window (Chrome's default here) gets one refresh per second, so pass `--args=--ozone-platform=wayland`. The query above is every feature at once: occlusion (park-v1), relighting with per-pixel normals (lawn-sunmove-v1, light turned), object and shadow.
 
 Results on this laptop (Intel Arc integrated graphics, Chrome 155), 2026-11-13, five runs each, every feature on, 1-minute load 0.16 to 1.34 (each run's load and empty-loop numbers are in its JSON line):
 
@@ -141,7 +140,7 @@ Results on this laptop (Intel Arc integrated graphics, Chrome 155), 2026-11-13, 
 - The page costs about 0.5 ms of CPU to upload the video frame and 0.2 ms to draw, and 0.8 ms (window) to 3.5 ms (headless) of GPU time per frame; switching off the object, occlusion or relighting changes nothing measurable.
 - The worst headless frames are at the video's loop point (presented frames 150, 300, 450, 600): restarting the video costs one or two refreshes.
 - A 25 fps clip on a 60 Hz display alternates 2 and 3 refreshes (33.3 and 50 ms), so its 95th percentile is 50 ms by design and misses the 40 ms target, which is written for 30 fps clips; its mean is 40 ms, and the limit is the 60 Hz display, not the page.
-- The visible window either runs clean or drops one video frame in about five from the start, run by run. A bare `<video>` of the same atlas with no WebGL at all (`--bare`) does the same in that window (3 to 43 skipped) and not headless (0 to 2), so the drops are Chrome's video presentation in this window, not the page. Not yet checked with the screen unlocked.
+- The visible window either runs clean or drops one video frame in about five from the start, run by run. A bare `<video>` of the same atlas with no WebGL at all (plan 015's `--bare`, since removed) did the same in that window (3 to 43 skipped) and not headless (0 to 2), so the drops are Chrome's video presentation in this window, not the page. Not yet checked with the screen unlocked.
 
 Since plan 016 the page draws on screen refreshes (Keys, above), and the bench reports both clocks. Headless, every feature on, 2026-11-13, load 0.13 to 0.87 (`data/out/p016-bench/headless-final.jsonl`; the last two park runs after the final page edit):
 
@@ -229,7 +228,7 @@ A background with `gbuffer/` (`prep/gbuffer.py`, `prep/README.md`: per pixel its
 prep/.venv/bin/python prep/gbuffer.py park-v1             # estimated (data/clips/park-v1/gbuffer/)
 prep/.venv/bin/python prep/gbuffer.py park-v1 --exact     # from the rendered depth, for ?gbuffer=exact
 .venv/bin/python tools/score_relight.py --port 8000 --fox # the scores below (renders park-sunturn-v1 first, render/README.md)
-node tools/light_circle.mjs p018-circle-park --query "obj=park-v1-pair-obj&bg=p017-park-v1&normals=model" --port 8000  # writes result.json there
+node tools/light_circle.mjs p018-circle-park --query "obj=eval-park-obj&bg=eval-park-bg&normals=model" --port 8000  # writes result.json there
 ```
 
 Scores (`tools/score_relight.py`: mean absolute difference 0-255 to the rendered truth, whole picture and over the pixels that changed between the input and the truth, against "do nothing", the page's unrelit picture): see `docs/results.md`, Background relighting. On the park, with the rendered depth, it beats doing nothing on every still; with the estimated depth it wins over the changed pixels and loses 0.06 to 0.18 over the whole picture (noisy normals on the bench and leaves). On the empty lawn it is exactly a tie: the ground is flat, so a sun turning at the same height changes nothing a Lambertian model can see (the truth gets up to 5 % brighter: grass reflects more towards the sun).

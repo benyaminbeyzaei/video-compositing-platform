@@ -1,8 +1,10 @@
 """Packs an object's loop (a folder of same-size RGBA PNG files with straight alpha) into one PNG grid:
-row-major, 8 columns, colour premultiplied by alpha, alpha kept exact.
+row-major, 8 columns (more for a loop over 64 frames, so the sheet stays near square and within 8192 px, the largest
+texture of Chrome's software renderer used by the headless tools), colour premultiplied by alpha, alpha kept exact.
 If clip.json sits next to the output, its "object_sheet" entry is set to the layout.
 Usage: make_sheet.py <folder of PNG files> <out.png>"""
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -14,15 +16,15 @@ COLUMNS = 8
 
 def make_sheet(tiles):
     """tiles: list of HxWx4 uint8 arrays with straight alpha. Returns the sheet array and its layout."""
-    size = tiles[0].shape[0]
-    rows = -(-len(tiles) // COLUMNS)
-    sheet = np.zeros((rows * size, COLUMNS * size, 4), np.uint8)
+    size, columns = tiles[0].shape[0], max(COLUMNS, math.isqrt(len(tiles) - 1) + 1)
+    rows = -(-len(tiles) // columns)
+    sheet = np.zeros((rows * size, columns * size, 4), np.uint8)
     for k, t in enumerate(tiles):
         a = t[..., 3:].astype(np.uint32)
-        r, c = divmod(k, COLUMNS)
+        r, c = divmod(k, columns)
         sheet[r * size:(r + 1) * size, c * size:(c + 1) * size, :3] = (t[..., :3] * a + 127) // 255
         sheet[r * size:(r + 1) * size, c * size:(c + 1) * size, 3] = t[..., 3]
-    return sheet, {'columns': COLUMNS, 'rows': rows, 'frames': len(tiles), 'tile': size}
+    return sheet, {'columns': columns, 'rows': rows, 'frames': len(tiles), 'tile': size}
 
 
 if __name__ == '__main__':

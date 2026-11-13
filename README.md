@@ -9,10 +9,18 @@ The report, with results, limits and what was not checked: [`docs/REPORT.md`](do
 Ubuntu or macOS with Chrome, Node 24, [uv](https://docs.astral.sh/uv/) and ffmpeg. From the repository root:
 
 ```bash
-npm install
+npm ci
 uv venv && uv pip install -r tools/requirements.txt
 uv venv prep/.venv --python 3.12
 uv pip install --python prep/.venv/bin/python --index-strategy unsafe-best-match -r prep/requirements.txt
+```
+
+Every checkout (a clone, the main checkout, a worktree) needs its own set-up. The tests, from the repository root (the page check needs the server below and the clips in `data/`):
+
+```bash
+.venv/bin/python -m pytest tools -q
+for t in prep/test_*.py; do prep/.venv/bin/python "$t" || break; done      # each prints ok
+node tools/check_page.mjs --obj park-v1 --bg park-v1 --port 8000
 ```
 
 The rendered test clips live in `data/clips/` (not in git; `render/README.md` says how to render them with Blender).
@@ -33,7 +41,7 @@ A background video (fixed camera, flat ground) and an object video (the object i
 prep/.venv/bin/python prep/pair.py background.mp4 object.mp4 --name mine --object-height 1.75
 ```
 
-It prints the address to open (the server as above). The first run downloads several GB of model weights into `data/weights/`, needs 9 to 14 GB of memory (plans 010, 017) and took 22 to 39 minutes on this laptop's CPU (plan 013: 1349 to 2311 s); a second run skips every finished step. Then set the horizon, size and field of view with the keys (`web/README.md`, Set-up of a pair).
+It prints the address to open (the server as above). The first run downloads several GB of model weights into `data/weights/`, needs 9 to 14 GB of memory (plans 010, 017) and took 22 to 39 minutes on this laptop's CPU (plan 013: 1349 to 2311 s); a second run skips every finished step, except that the G-buffer and the depth are made again when the camera changed (a saved set-up). Reusing a `--name` for other videos stops with a message (`--force` replaces it). Then set the horizon, size and field of view with the keys (`web/README.md`, Set-up of a pair).
 
 ## Folders
 

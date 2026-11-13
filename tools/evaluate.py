@@ -2,7 +2,10 @@
 the clip's reference with tools/measure.py, and writes docs/results.json and docs/results.md.
 The server must already run (web/README.md). Captures and their numbers in data/out/eval/<clip>/ are reused unless --force.
 Sections of docs/results.md after the table (a "## " heading, written from other tools) are kept.
-Usage: .venv/bin/python tools/evaluate.py [--port 8000] [--force]"""
+--prepare first makes the pairs for the "from plain videos" rows with prep/pair.py (PREPARED, prepare()); without them
+the table stops with the command to run.
+Usage: .venv/bin/python tools/evaluate.py --prepare      (once; models on the CPU, about 20 min per pair)
+       .venv/bin/python tools/evaluate.py [--port 8000] [--force]"""
 import argparse
 import json
 import shutil
@@ -25,26 +28,46 @@ VARIANTS = [
     ("no-relight", "ours, no relighting", "light=off"),
     ("ours", "ours", ""),
 ]
-# Clips with a pair made by prep/ from two plain videos (only the object's height given): background, object.
-# Their entries are added to the git-ignored web/clips.local.json, as prep/pair.py does; a pair whose folders are
-# missing is skipped. EXTRA_LOCAL: further prepared clips listed for tools/demo.mjs.
-PREPARED = {"meadow-v1": ("p017-meadow-v1", "meadow-v1-pair-obj"), "park-v1": ("p017-park-v1", "park-v1-pair-obj")}
+# Clips with a pair made by prep/pair.py from two plain videos, only the object's height given (0.6 m, the true size):
+# the background is the clip's background/ frames encoded as a plain video (prep/README.md), the object its
+# object_backdrop.mp4. prep/pair.py lists the pair in the git-ignored web/clips.local.json.
+PREPARED = {"meadow-v1": "eval-meadow", "park-v1": "eval-park"}
+# Further prepared clips listed for tools/demo.mjs, if they exist (the garden video of plan 013).
 EXTRA_LOCAL = [("p017-garden", "background")]
 OUT = Path("data/out/eval")
 
 
-def prepared_exists(*names):
-    return all(Path(f"data/prepared/{n}/clip.json").exists() for n in names)
-
-
-def list_prepared():
+def listed():
     local = Path("web/clips.local.json")
-    entries = json.loads(local.read_text()) if local.exists() else []
+    return json.loads(local.read_text()) if local.exists() else []
+
+
+def list_extra():
+    entries = listed()
     names = {e["name"] for e in entries}
-    wanted = [(bg, "background") for bg, _ in PREPARED.values()] + [(o, "object") for _, o in PREPARED.values()] + EXTRA_LOCAL
-    entries += [{"name": n, "path": f"data/prepared/{n}", "kind": k} for n, k in wanted
-                if n not in names and prepared_exists(n)]
-    local.write_text(json.dumps(entries, indent=1))
+    entries += [{"name": n, "path": f"data/prepared/{n}", "kind": k} for n, k in EXTRA_LOCAL
+                if n not in names and Path(f"data/prepared/{n}/clip.json").exists()]
+    Path("web/clips.local.json").write_text(json.dumps(entries, indent=1))
+
+
+def prepare():
+    for clip, name in PREPARED.items():
+        video = Path(f"data/prepared/inputs/{clip}.mp4")
+        if not video.exists():
+            video.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-framerate", "30", "-start_number", "0", "-i",
+                            f"data/clips/{clip}/background/%04d.png", "-c:v", "libx264", "-crf", "16",
+                            "-pix_fmt", "yuv420p", str(video)], check=True)
+        subprocess.run(["prep/.venv/bin/python", "prep/pair.py", str(video), f"data/clips/{clip}/object_backdrop.mp4",
+                        "--name", name, "--object-height", "0.6"], check=True)
+
+
+def check_prepared():
+    names = {e["name"] for e in listed()}
+    missing = [n for name in PREPARED.values() for n in (f"{name}-bg", f"{name}-obj")
+               if n not in names or not Path(f"data/prepared/{n}/clip.json").exists()]
+    if missing:
+        sys.exit(f"missing prepared pairs {', '.join(missing)}: run .venv/bin/python tools/evaluate.py --prepare")
 
 
 def walk_for_prepared(clip, bg, folder):
@@ -92,17 +115,21 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--port", default=8000, type=int)
     p.add_argument("--force", action="store_true", help="capture and measure again even where results exist")
+    p.add_argument("--prepare", action="store_true", help="make the pairs for the rows from plain videos, then stop")
     a = p.parse_args()
+    if a.prepare:
+        return prepare()
+    check_prepared()
     start, rows = time.time(), []
-    list_prepared()
+    list_extra()
     for clip in CLIPS:
         for key, label, switches in VARIANTS:
             query = f"obj={clip}&bg={clip}" + (f"&{switches}" if switches else "")
             rows.append({"clip": clip, "variant": key, "label": label, "query": query,
                          "numbers": run(clip, key, query, a.port, a.force)})
             print(f"{clip:16} {label:30} box {rows[-1]['numbers']['error_box']['mean']:.3f}", flush=True)
-        if clip in PREPARED and prepared_exists(*PREPARED[clip]):
-            bg, obj = PREPARED[clip]
+        if clip in PREPARED:
+            bg, obj = f"{PREPARED[clip]}-bg", f"{PREPARED[clip]}-obj"
             OUT.joinpath(clip).mkdir(parents=True, exist_ok=True)
             track = walk_for_prepared(clip, bg, OUT / clip / "from-videos")
             query = f"obj={obj}&bg={bg}"

@@ -109,9 +109,9 @@ What is different from lawn-v1:
 - **`light.json`**: `{"frames": [{"sun": [x, y, z], "sun_strength": k, "sky_strength": s}, …]}`, one entry per frame. `sun` is the unit vector from the ground towards the sun in project coordinates; the strengths are relative to frame 0 (1.0 and 1.0 there). `clip.json` `light_frame0` holds frame 0's absolute Blender values (sun 4.0 W/m², sky background 0.8).
 - **`clip.json` `complexity`** has `"light": "changing"`. A clip without that field has fixed light.
 - **`object/`** shows the object under frame 0's light only (what an object video gives: the object under some other, fixed light); `reference/` shows it under the changing light.
-- **`object_albedo/0000.png` … `0029.png`**: the same 512 × 512 tile and loop, the object's diffuse colour from Cycles' diffuse colour pass, sRGB-encoded, with the object's alpha (straight). This is the colour the engine actually shades with: about 4 % below the material's base colour (the red torso, base 0.8, reads 227 instead of 231), because the material's specular layer takes its share. Edge pixels (alpha below 255) are divided by their coverage and are less exact.
+- **`object_albedo/`** (only in clips rendered before plan 020): the diffuse colour pass; nothing reads it, so it is no longer written.
 - **`object_normal/0000.png` … `0029.png`**: its shading normal from Cycles' normal pass, in project coordinates (X right, Y up, Z away from the camera), stored as n · 0.5 + 0.5, with the object's alpha. The figure's parts are smooth-shaded, so the box faces bend near their edges. Both are exact engine values, the "known-correct input" for comparing estimates; they are not an input the course bonus allows.
-- **More options**: `--only light` writes `light.json`; `--only passes` renders `object_albedo/` and `object_normal/`. Both run in a full run.
+- **More options**: `--only light` writes `light.json`; `--only passes` renders `object_normal/`. Both run in a full run.
 - The shared code reads the light from `Clip(light=…)`, a function from frame number to (sun, sun strength, sky strength); clips without it are unchanged.
 
 Preview (pictures in each clip's `preview/`: background 0 and 75, reference 0, 75 and 149, and `reference_1s.mp4` of frames 60–89):

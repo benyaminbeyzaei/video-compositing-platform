@@ -19,7 +19,7 @@ python3 -m http.server 8000 --bind 127.0.0.1    # then http://127.0.0.1:8000/web
 prep/.venv/bin/python prep/pair.py background.mp4 object.mp4 --name mine --object-height 1.75
 ```
 
-`pair.py` prints the page address. Set-up and keys: `README.md`, `web/README.md`. `tools/evaluate.py` regenerates the results (a full run with `--force`: 31.5 min, plan 016); `tools/demo.mjs` records the seven demo videos into `data/out/demo/`.
+`pair.py` prints the page address. Set-up and keys: `README.md`, `web/README.md`. `tools/evaluate.py --prepare` makes the two pairs from plain videos (`eval-meadow`, `eval-park`: the rendered backgrounds encoded as videos and the objects' backdrop videos; 41 min), then `tools/evaluate.py` regenerates the results (a full run with `--force`: 36.0 min; every rendered-clip row came out identical to the previous run, plan 020); `tools/demo.mjs` records the seven demo videos into `data/out/demo/`.
 
 ## 3. Results
 
@@ -31,7 +31,7 @@ Object-box error: mean absolute colour difference (0 to 255) around the object a
 |---|---|---|---|---|---|
 | lawn-v1 | 7.615 | 3.735 | **3.419** | | 0.310 / 1.401 → 0.412 / 1.384 |
 | meadow-v1 | 8.572 | 7.857 | **7.648** | 9.588 | −0.032 / 1.627 → 0.224 / 1.591 |
-| park-v1 | 5.256 | 4.862 | **4.416** | 6.328 | −0.237 / 3.744 → −0.315 / 0.927 |
+| park-v1 | 5.256 | 4.862 | **4.416** | 6.329 | −0.237 / 3.744 → −0.315 / 0.927 |
 | lawn-cloud-v1 | 6.825 | 4.143 | **3.115** | | 0.755 / 2.455 → 0.407 / 1.322 |
 | lawn-sunmove-v1 | 7.110 | 4.503 | **3.715** | | 0.615 / 2.214 → 0.476 / 1.512 |
 
@@ -79,7 +79,7 @@ The **focal length**. Correcting it lowered the object-box error on a prepared l
 - **Camera.** Focal length from one model, 81 % off on meadow-v1 with confidence "high"; scale unknown. Without sky the horizon is a guess (247 px spread on the garden video), and the object floats until the user sets it (plans 013, 017).
 - **No moving camera** (the garden drifts 6.1 px, plan 017). **No moving occluders** (one frozen depth).
 - **Objects tested only on plain backdrops**; the cut-out's foot point is 15 to 26 px off (plans 010, 013).
-- **Length.** A background is cut to its first 256 frames (8.5 s at 30 fps); an object loop to its first 90 frames (plan 016).
+- **Length.** A background is cut to its first 4096 frames (2 min 16 s at 30 fps: a 12-bit frame code), and the page holds its whole atlas in memory; an object loop to its first 300 frames (10 s at 30 fps; 384 px tiles above 150 frames), because the loop is one texture and the cut-out takes about 17 s per frame on the CPU (2574 s for 150 frames) (plan 020: a 400-frame background and a 150-frame object played in full).
 - **Estimated depth**: trunk 10.3 % too far, 6 % edge band (plan 012); on a wrong camera it can hide the object, so low confidence starts with occlusion off (plans 013, 017).
 - sRGB blending, not linear; the same walk limits (X ±6 m, Z 4 to 30 m) for every background; the fox's drawn top is about 0.63 m against its nominal 0.6 m (plan 006).
 - **Unexplained:** extra flicker rose from 0.348 to 0.412 when the object moved from the video tile to an exact sheet (plan 006); the prepared object's lower extra flicker (plan 010).
@@ -90,5 +90,18 @@ The **focal length**. Correcting it lowered the object-box error on a prepared l
 - No visible window on an unlocked screen, no course GPU, Chrome on one laptop only (plan 015).
 - Keys were driven by scripts, never pressed by hand; demo 1's walk is scripted positions.
 - The "from plain videos" rows have no hand set-up; set-up pairs were measured only in plans 011 and 013.
-- The 256-frame cut was checked on a synthetic video up to the atlas, not a whole run.
-- The garden pair's person is in no demo (his licence page was never checked); the garden video is CC BY-SA 4.0, attributed in `render/ASSETS.md`. Depth Anything V2 Metric Base is non-commercial (milestone review).
+- The 4096-frame cut itself was not run (a 400-frame video was); the 384 px tiles of a loop over 150 frames were checked on a 180-frame loop cut with the `key` method, not with BiRefNet (plan 020).
+- The garden pair's person is in no demo (his licence page was never checked); the garden video is CC BY-SA 4.0, attributed in `render/ASSETS.md`. Depth Anything V2 Metric Base is non-commercial and DepthPro is under Apple's own terms (Models and licences, below).
+
+## 7. Models and licences
+
+Read on 2026-11-13 from each model's Hugging Face card and, where the card says nothing, the upstream repository (`data/weights/` holds only the weights, no licence files; plan 020).
+
+| model | weights from | licence, as stated | what we use it for |
+|---|---|---|---|
+| BiRefNet (general, ONNX export) | `onnx-community/BiRefNet-ONNX` (an export of `ZhengPeng7/BiRefNet`) | MIT (model card) | cutting the object out of its video (`prep/object.py`) |
+| Apple DepthPro | `apple/DepthPro-hf` | Apple's own terms, not an open-source licence: the card's text says "Apple-ASCL", its metadata tag `apple-amlr`; the upstream `apple/ml-depth-pro` README puts the weights under its `LICENSE` file (Apple sample-code terms). Read that file before any use beyond the course | focal length, tilt, camera height and a horizon row from the clean plate (`prep/background.py`) |
+| Depth Anything V2 Metric Outdoor Base | `depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf` | CC-BY-NC-4.0, **non-commercial**: the card states no licence; the upstream `DepthAnything/Depth-Anything-V2` README says the Base, Large and Giant models are CC-BY-NC-4.0 | a horizon row, the depth for occlusion and the background's G-buffer (`prep/background.py`, `prep/depth.py`, `prep/gbuffer.py`) |
+| Depth Anything V2 Small | `depth-anything/Depth-Anything-V2-Small-hf` | Apache-2.0 (model card; the upstream README agrees) | the object's normals (`prep/normals.py --method model`) |
+
+The SAM 2.1 weights in `data/weights/` (`facebook/sam2.1-hiera-large`, Apache 2.0) are no longer used since plan 020.

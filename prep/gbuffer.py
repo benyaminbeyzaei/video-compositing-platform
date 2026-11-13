@@ -1,7 +1,8 @@
 # The background's surface data (G-buffer) for relighting it on the page (web/README.md, The user's light): per pixel how
 # far away it is and which way it faces, estimated once from the colour picture and frozen.
 # Run: prep/.venv/bin/python prep/gbuffer.py <clip or prepared name> [--exact]
-#   -> <folder>/gbuffer/depth.png, normal.png (alpha: how dark the picture is, write_normals) and gbuffer.json (with --exact: depth_exact.png, normal_exact.png from the
+#   -> <folder>/gbuffer/depth.png, normal.png (alpha: how dark the picture is, write_normals) and gbuffer.json (with the
+#      camera it was made with; with --exact: depth_exact.png, normal_exact.png from the
 #      rendered clip's depth/0000.exr instead, for comparison)
 # <folder> is data/clips/<name>/ if it exists, else data/prepared/<name>/. Depth: Depth Anything V2 on plate.png (a
 # prepared background) or background/0000.png (a rendered clip), fitted to the ground as prep/depth.py does, written in
@@ -17,8 +18,8 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import median_filter
 
-from background import ROOT, dav2
-from depth import fit, ground_zc
+from background import ROOT, dav2_cached
+from depth import camera, fit, ground_zc, made_with
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from make_depth_png import depth_png, read_exr
@@ -91,16 +92,13 @@ def main():
     folder = os.path.join(ROOT, "data", "clips", a.name)
     if not os.path.isdir(folder):
         folder = os.path.join(ROOT, "data", "prepared", a.name)
-    cam = json.load(open(f"{folder}/clip.json"))["camera"]
-    settings = os.path.join(ROOT, "web", "clips", f"{a.name}.json")  # the camera as corrected on the page wins
-    if os.path.exists(settings):
-        cam.update({k: v for k, v in json.load(open(settings)).get("setup", {}).items() if k in ("f", "theta_deg")})
+    cam = camera(folder, a.name)
     picture = f"{folder}/plate.png" if os.path.exists(f"{folder}/plate.png") else f"{folder}/background/0000.png"
     rgb = np.asarray(Image.open(picture).convert("RGB"))
     if a.exact:
         zc, kind = read_exr(f"{folder}/depth/0000.exr"), "exact"
     else:
-        inv_model = 1 / np.maximum(dav2(rgb), 1e-6)
+        inv_model = 1 / np.maximum(dav2_cached(rgb, f"{folder}/cache"), 1e-6)
         ka, kb, err, share = fit(inv_model, 1 / ground_zc(cam, *rgb.shape[:2]))
         print(f"fit on {100 * share:.1f} % of the picture; ground zc median error after the fit {100 * err:.2f} %")
         zc, kind = 1 / np.maximum(ka * inv_model + kb, 1e-10), "estimated"
@@ -115,7 +113,8 @@ def main():
     write_normals(n, brightness(rgb, ground), f"{out}/normal{suffix}.png")
     info_path = f"{out}/gbuffer.json"
     info = json.load(open(info_path)) if os.path.exists(info_path) else {}
-    info[kind] = {"inv_zc_max": inv_max, "depth": f"depth{suffix}.png", "normal": f"normal{suffix}.png"}
+    info[kind] = {"inv_zc_max": inv_max, "depth": f"depth{suffix}.png", "normal": f"normal{suffix}.png",
+                  "camera": made_with(cam)}  # prep/pair.py makes it again when the camera changes
     json.dump(info, open(info_path, "w"), indent=1)
     ground = np.all(n == [0, 1, 0], -1).mean()
     print(f"{out}: {kind}; ground {100 * ground:.1f} %, no normal {100 * (~np.any(n != 0, -1)).mean():.1f} %, "

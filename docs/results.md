@@ -30,7 +30,7 @@ clip's `reference/` with `tools/measure.py`; all numbers are also in `docs/resul
 | meadow-v1 | ours, no occlusion | 7.648 / 11.955 | 0.224 / 1.591 | - | 0.958 |
 | meadow-v1 | ours, no relighting | 7.648 / 11.955 | 0.224 / 1.591 | - | 0.958 |
 | meadow-v1 | ours | 7.648 / 11.955 | 0.224 / 1.591 | - | 0.958 |
-| meadow-v1 | ours from plain videos | 9.588 / 14.584 | -5.866 / -3.602 | - | 0.403 |
+| meadow-v1 | ours from plain videos | 9.588 / 14.585 | -5.866 / -3.602 | - | 0.403 |
 | park-v1 | bare background (no object) | 5.256 / 6.994 | -3.781 / -0.084 | 3.849 / 14.172 | 0.535 |
 | park-v1 | plain composite (baseline) | 4.862 / 6.619 | -0.237 / 3.744 | 4.424 / 11.638 | 1.254 |
 | park-v1 | ours, no shadow | 4.596 / 6.540 | -0.556 / 0.882 | 3.061 / 11.638 | 1.250 |
@@ -38,7 +38,7 @@ clip's `reference/` with `tools/measure.py`; all numbers are also in `docs/resul
 | park-v1 | ours, no occlusion | 4.668 / 6.308 | -0.050 / 3.827 | 4.813 / 11.570 | 1.255 |
 | park-v1 | ours, no relighting | 4.416 / 6.308 | -0.315 / 0.927 | 3.068 / 11.570 | 1.250 |
 | park-v1 | ours | 4.416 / 6.308 | -0.315 / 0.927 | 3.068 / 11.570 | 1.250 |
-| park-v1 | ours from plain videos | 6.328 / 7.603 | -0.446 / 3.732 | 5.866 / 14.816 | 1.103 |
+| park-v1 | ours from plain videos | 6.329 / 7.604 | -0.446 / 3.732 | 5.866 / 14.814 | 1.104 |
 | lawn-cloud-v1 | bare background (no object) | 6.825 / 8.165 | -2.259 / 0.392 | - | 0.460 |
 | lawn-cloud-v1 | plain composite (baseline) | 4.143 / 4.989 | 0.755 / 2.455 | - | 1.133 |
 | lawn-cloud-v1 | ours, no shadow | 3.278 / 4.257 | 0.273 / 1.161 | - | 0.841 |

@@ -126,7 +126,8 @@ def main():
             print(f", {flicker(normals, alphas):.2f} deg smoothed", end="")
         print()
     # shortcut: a prepared object has no camera, so its normals are taken as seen level (theta 0); a tilted object
-    # video would need its tilt estimated like prep/background.py does for the background.
+    # video would need its tilt estimated like prep/background.py does for the background; upgrade when an object video
+    # filmed from above (more than about 10 degrees down) is used.
     theta = clip.get("camera", {}).get("theta_deg", 0.0)
     normals = [to_world(n, theta) for n in normals]
 
