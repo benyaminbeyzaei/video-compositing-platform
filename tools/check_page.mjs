@@ -57,8 +57,8 @@ async function checkPair() {
   const { o, b, setup } = await page.evaluate(() => ({ o: window.obj.clip, b: window.bg.clip, setup: window.setup }));
   const cam = { ...b.camera, theta_deg: setup.theta_deg, f: setup.f };
   await page.keyboard.press('KeyH');
-  await page.evaluate(async name => {  // window.alphaTop(k): first row of loop frame k with any alpha
-    const bm = await createImageBitmap(await (await fetch(`../data/clips/${name}/object_sheet.png`)).blob(), { premultiplyAlpha: 'none' });
+  await page.evaluate(async () => {  // window.alphaTop(k): first row of loop frame k with any alpha
+    const bm = await createImageBitmap(await (await fetch(window.obj.dir + 'object_sheet.png')).blob(), { premultiplyAlpha: 'none' });
     const g = new OffscreenCanvas(bm.width, bm.height).getContext('2d');
     g.drawImage(bm, 0, 0);
     const s = window.obj.sheet;
@@ -66,7 +66,7 @@ async function checkPair() {
       const d = g.getImageData((k % s.columns) * s.tile, Math.floor(k / s.columns) * s.tile, s.tile, s.tile).data;
       for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return Math.floor(i / 4 / s.tile);
     };
-  }, opt.obj);
+  });
   console.log(`object ${opt.obj} on background ${opt.bg}, set-up ${JSON.stringify(setup)}`);
   for (const i of opt.frames.split(',').map(Number)) {
     const [a, n] = [await grab(page, i), await grab(plain, i)];

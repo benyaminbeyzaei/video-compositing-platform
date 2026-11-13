@@ -2,3 +2,5 @@ data
 __pycache__/
 node_modules/
 .venv/
+web/clips.local.json
+web/clips/*-bg.json

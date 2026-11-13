@@ -16,9 +16,10 @@ def merge(old, new):
 
 
 if __name__ == "__main__":
-    names = [e if isinstance(e, str) else e["name"] for e in json.loads(Path("web/clips.json").read_text())]
+    lists = [Path("web/clips.json"), Path("web/clips.local.json")]
+    names = [e if isinstance(e, str) else e["name"] for f in lists if f.exists() for e in json.loads(f.read_text())]
     if sys.argv[1] not in names:
-        sys.exit(f"{sys.argv[1]} is not in web/clips.json")
+        sys.exit(f"{sys.argv[1]} is not in web/clips.json or web/clips.local.json")
     path = Path("web/clips") / f"{sys.argv[1]}.json"
     old = json.loads(path.read_text()) if path.exists() else {}
     path.write_text(json.dumps(merge(old, json.load(sys.stdin))) + "\n")
