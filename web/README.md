@@ -78,7 +78,7 @@ Estimation gets the horizon, the object's size, the field of view and the sun wr
 | `/web/?obj=lawn-cloud-v1&bg=lawn-cloud-v1&light=estimated` | the light from `light_estimated.json` (`tools/estimate_light.py`) instead of `light.json` |
 | `/web/?obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&normals=model` | the object's normals for shading: `exact` (the engine's `object_normal_sheet.png`, the default), `inflate` or `model` (`prep/normals.py`, from the object's pictures only); an error in the overlay if the sheet is missing |
 | `/web/?turn=90,0` | starts with the light turned 90° around the vertical and 0° higher (what the keys do), for captures and the benchmark |
-| `/web/?bench=1` | replays the background's walk from `track.json` for 600 frames, then shows the median, 95th percentile and maximum time between frames, the skipped and repeated video frames, the graphics renderer, and a text box with `{"fps_target", "frame_ms", "renderer"}` for `measure.py --times`. A red warning means software rendering (SwiftShader or llvmpipe): the times then say nothing about the graphics chip. `window.benchLog` holds `[video frame, time in ms, presentedFrames]` per presented frame, to see where frames were skipped. |
+| `/web/?bench=1` | replays the background's walk from `track.json` for 600 frames, then shows the median, 95th percentile and maximum time between frames, the skipped and repeated video frames, the graphics renderer, and a text box with `{"fps_target", "frame_ms", "renderer"}` for `measure.py --times`. A red warning means software rendering (SwiftShader or llvmpipe): the times then say nothing about the graphics chip. `window.benchLog` holds `[video frame, time in ms, presentedFrames, callback delay, upload ms, draw ms, GPU ms]` per presented frame (CPU-side times; GPU ms from `EXT_disjoint_timer_query_webgl2` where offered, else null), to see where frames were skipped and where the time goes. Benchmark with `tools/bench.mjs` (Benchmark, below). |
 
 ## Capture and measure
 
@@ -108,6 +108,34 @@ Measure against the reference (set up `.venv` as `tools/README.md` says):
 ```
 
 To add frame times, open `?bench=1`, copy the text box into a file, for example `data/out/lawn-v1-bench.json`, and add `--times data/out/lawn-v1-bench.json`.
+
+## Benchmark
+
+`tools/bench.mjs` opens the page in a fresh Chrome, waits (up to 30 min) until no Blender or `prep/` job runs and the 1-minute load average is under 1.5, measures an empty `requestAnimationFrame` loop for 10 s in the same window (what the window itself can do), then runs `?bench=1` and prints one JSON line per run: the window, the load, the empty loop's median interval and share of missed refreshes, the bench numbers, the median and 95th percentile of the callback delay, upload, draw and GPU time, and `slow_at`, the presented frames that took over 1.5 video frames. Server running, from the repository root:
+
+```bash
+node tools/bench.mjs --window headless --query "obj=lawn-sunmove-v1&bg=park-v1&turn=30,10" --runs 5 --port 8000
+node tools/bench.mjs --window visible --args=--ozone-platform=wayland --runs 3 --port 8000
+node tools/bench.mjs --window visible --args=--ozone-platform=wayland --bare --runs 3 --port 8000   # a plain <video>, no WebGL
+```
+
+`--window`: `headless` (no display; Chrome's own 60 Hz clock, drawing on the graphics chip through Vulkan), `visible` (Chrome started by Playwright, which already adds the three switches that stop background throttling), `plain` (the same without them), `manual` (`google-chrome --new-window --user-data-dir=<temp>`, read over a debugging port). Run the windowed modes from a terminal of the desktop session with the screen unlocked: on a locked GNOME screen an XWayland window (Chrome's default here) gets one refresh per second, so pass `--args=--ozone-platform=wayland`. The query above is every feature at once: occlusion (park-v1), relighting with per-pixel normals (lawn-sunmove-v1, light turned), object and shadow.
+
+Results on this laptop (Intel Arc integrated graphics, Chrome 155), 2026-11-13, five runs each, every feature on, 1-minute load 0.16 to 1.34 (each run's load and empty-loop numbers are in its JSON line):
+
+| pair | window | median ms | 95th pct ms | worst ms | skipped of 600 |
+|---|---|---|---|---|---|
+| lawn-v1 on lawn-v1 | headless | 33.3 (all runs) | 33.4 (all) | 67 to 84 | 0, 1, 0, 0, 0 |
+| lawn-sunmove-v1 on park-v1 | headless | 33.3 (all) | 33.4 (all) | 83 to 117 | 2, 1, 1, 1, 0 |
+| plain-obj on plain-bg (25 fps) | headless | 33.4 (all) | 50.1 (all) | 83 to 100 | 0, 0, 0, 0, 1 |
+| lawn-v1 on lawn-v1 | visible, Wayland, screen locked | 33.3 to 37.1 | 33.4 to 54 | 50 to 61 | 120, 3, 107, 2, 84 |
+| lawn-sunmove-v1 on park-v1 | visible, Wayland, screen locked | 33.3 to 37 | 50 to 54 | 50 to 57 | 41, 105, 3, 92, 1 |
+| plain-obj on plain-bg (25 fps) | visible, Wayland, screen locked | 33.4 to 37.2 | 54 to 67 | 67 to 117 | 1, 0, 0, 2, 1 |
+
+- The page costs about 0.5 ms of CPU to upload the video frame and 0.2 ms to draw, and 0.8 ms (window) to 3.5 ms (headless) of GPU time per frame; switching off the object, occlusion or relighting changes nothing measurable.
+- The worst headless frames are at the video's loop point (presented frames 150, 300, 450, 600): restarting the video costs one or two refreshes.
+- A 25 fps clip on a 60 Hz display alternates 2 and 3 refreshes (33.3 and 50 ms), so its 95th percentile is 50 ms by design and misses the 40 ms target, which is written for 30 fps clips; its mean is 40 ms, and the limit is the 60 Hz display, not the page.
+- The visible window either runs clean or drops one video frame in about five from the start, run by run. A bare `<video>` of the same atlas with no WebGL at all (`--bare`) does the same in that window (3 to 43 skipped) and not headless (0 to 2), so the drops are Chrome's video presentation in this window, not the page. Not yet checked with the screen unlocked.
 
 ## Occlusion
 
