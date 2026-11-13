@@ -17,6 +17,12 @@ Make the object sheet once per clip (it also writes the `"object_sheet"` entry i
 .venv/bin/python tools/make_sheet.py data/clips/meadow-v1/object data/clips/meadow-v1/object_sheet.png
 ```
 
+A rendered clip with `object_normal/` (the changing-light clips) also gets a normal sheet, so its object is shaded per pixel when the light changes (Changing light, below):
+
+```bash
+.venv/bin/python tools/make_sheet.py data/clips/lawn-cloud-v1/object_normal data/clips/lawn-cloud-v1/object_normal_sheet.png
+```
+
 ## Start
 
 From the repository root (the page loads `data/clips/`, see `render/README.md`):
@@ -68,6 +74,7 @@ Estimation gets the horizon, the object's size, the field of view and the sun wr
 | `/web/?noobject=1` | the background only |
 | `/web/?obj=park-v1&bg=park-v1&occlusion=0` | occlusion off (the object is drawn over everything) |
 | `/web/?bg=park-v1&band=0.03` | a wider occlusion edge (share of the depth, default 0.015) |
+| `/web/?obj=lawn-cloud-v1&bg=lawn-cloud-v1&light=estimated` | the light from `light_estimated.json` (`tools/estimate_light.py`) instead of `light.json` |
 | `/web/?bench=1` | replays the background's walk from `track.json` for 600 frames, then shows the median, 95th percentile and maximum time between frames, the skipped and repeated video frames, the graphics renderer, and a text box with `{"fps_target", "frame_ms", "renderer"}` for `measure.py --times`. A red warning means software rendering (SwiftShader or llvmpipe): the times then say nothing about the graphics chip. `window.benchLog` holds `[video frame, time in ms, presentedFrames]` per presented frame, to see where frames were skipped. |
 
 ## Capture and measure
@@ -123,4 +130,18 @@ Walk the fox behind the trunk: `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v
 .venv/bin/python tools/shadow_ratio.py data/clips/lawn-v1 0 45 100 149 > web/clips/lawn-v1.json
 .venv/bin/python tools/shadow_ratio.py data/clips/meadow-v1 45 60 75 100 > web/clips/meadow-v1.json
 .venv/bin/python tools/shadow_ratio.py data/clips/park-v1 30 45 120 135 > web/clips/park-v1.json
+```
+
+## Changing light
+
+A background with `light.json` (`render/README.md`: per frame the sun's direction and the sun's and sky's strength, relative to frame 0) lights its frame i with entry i. The light depends only on the frame number, so the same frame always looks the same; nothing is estimated live. A background without `light.json` looks exactly as before. All sums below are in linear values: the sRGB ratios go through a 2.2 power first.
+
+- **Shadow.** The frame-0 shadow ratio r from `web/clips/<bg>.json` is sky / (sky + sun x cos) per channel on flat ground, so the sun-to-sky part is q = 1/r − 1. Frame i: the shadow card faces that frame's sun, and the ratio is sky_i / (sky_i + sun_i x q x cos_i / cos_0). With `light.json` the sun keys `;` `'` `9` `0` have no effect (the file gives the direction); `7` `8` still change the frame-0 darkness.
+- **Object.** Its picture keeps its detail and is multiplied per pixel by (shading now / shading at frame 0), shading = ambient + sun x max(0, normal · sun direction), with the sun-to-sky part from the shadow ratio and the normal from `object_normal_sheet.png`. The ambient part follows the ground's brightness, because the object's unlit side also gets light bounced off the ground. An object without a normal sheet gets the ambient part only: one gain per colour channel.
+- The object is assumed to be lit like the background's frame 0 (true for an object and a background from the same clip).
+- `?light=estimated` reads `light_estimated.json` instead, written by `tools/estimate_light.py` from the background video alone (`tools/README.md`).
+
+```bash
+.venv/bin/python tools/shadow_ratio.py data/clips/lawn-cloud-v1 0 1 148 149 > web/clips/lawn-cloud-v1.json
+.venv/bin/python tools/shadow_ratio.py data/clips/lawn-sunmove-v1 0 45 100 149 > web/clips/lawn-sunmove-v1.json
 ```

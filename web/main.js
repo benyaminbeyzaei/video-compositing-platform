@@ -48,13 +48,15 @@ window.project = (X, Y, Z) => {
 
 const FRAG = `#version 300 es
 precision highp float;
-uniform sampler2D atlas, sheet, depth;
+uniform sampler2D atlas, sheet, depth, normals;      // normals: the object's surface directions, a sheet laid out like sheet
 uniform vec2 atlasSize, sheetSize;
 uniform vec4 bgRect, codeRect, objRect;               // [x, y, width, height] in atlas or sheet pixels, y down
 uniform float f, h, cosT, sinT, ppm;
 uniform vec2 c, foot, pos;                            // foot: tile foot pixel; pos: object (X, Z)
 uniform float horizonRow;                             // a thin line is drawn at this row; far outside the picture when hidden
 uniform vec3 shadowRatio;
+uniform bool relit;                                   // the background has light.json: shade the object by it
+uniform vec3 sunDir, sunDir0, ambient, sun, sun0;     // light now and at frame 0 (where ambient is 1), linear, see lightAt
 uniform mat2 sunCard;                                 // columns p and (sx, sz): ground offset from the foot = a*p + y*(sx, sz)
 uniform bool showObject, showCode, useDepth;
 uniform float invZcMax, band;                         // depth PNG scale (tools/make_depth_png.py); band: share of zc
@@ -66,13 +68,15 @@ vec4 atlasAt(vec4 rect, vec2 p) {
   return texture(atlas, (rect.xy + p) / atlasSize);
 }
 
-// Object (premultiplied colour, alpha) at card point (a, y) in metres; zero outside the tile.
-vec4 objectAt(vec2 ay) {
+vec4 sheetAt(sampler2D tex, vec2 ay) {
   vec2 t = vec2(foot.x + ay.x * ppm, foot.y - ay.y * ppm);
   if (ay.y < 0.0 || any(lessThan(t, vec2(0.0))) || any(greaterThan(t, objRect.zw))) return vec4(0.0);
   t = clamp(t, vec2(0.5), objRect.zw - 0.5);
-  return texture(sheet, (objRect.xy + t) / sheetSize);
+  return texture(tex, (objRect.xy + t) / sheetSize);
 }
+
+// Object (premultiplied colour, alpha) at card point (a, y) in metres; zero outside the tile.
+vec4 objectAt(vec2 ay) { return sheetAt(sheet, ay); }
 
 void main() {
   vec2 px = vec2(gl_FragCoord.x, bgRect.w - gl_FragCoord.y);  // picture pixel, v down
@@ -107,7 +111,14 @@ void main() {
   }
 
   float t = pos.y / fwd;  // hit the card plane Z = pos.y
-  vec4 o = objectAt(vec2(t * p - pos.x, h - t * down)) * max(inFront, ground);
+  vec2 ay = vec2(t * p - pos.x, h - t * down);
+  vec4 o = objectAt(ay) * max(inFront, ground);
+  if (relit && o.a > 0.0) {  // keep the picture's detail, times (shading now / shading at frame 0), in linear values
+    vec4 e = sheetAt(normals, ay);
+    vec3 n = normalize(e.rgb / max(e.a, 1e-3) * 2.0 - 1.0);  // the sheet is premultiplied: undo it, then n * 0.5 + 0.5
+    vec3 now = ambient + sun * max(0.0, dot(n, sunDir)), then = 1.0 + sun0 * max(0.0, dot(n, sunDir0));
+    o.rgb = pow(pow(o.rgb / o.a, vec3(2.2)) * now / then, vec3(1.0 / 2.2)) * o.a;
+  }
   // shortcut: blends sRGB values, not linear light; upgrade when edges or shadows look too dark.
   outColor = vec4(o.rgb + (1.0 - o.a) * bg, 1.0);  // colour is premultiplied already
 }`;
@@ -133,6 +144,7 @@ const u = name => gl.getUniformLocation(prog, name);
 gl.uniform1i(u('atlas'), 0);
 gl.uniform1i(u('sheet'), 1);
 gl.uniform1i(u('depth'), 2);
+gl.uniform1i(u('normals'), 3);
 gl.uniform1f(u('band'), +(params.get('band') ?? 0.015));  // occlusion edge width as a share of zc
 gl.uniform1i(u('showObject'), params.has('noobject') ? 0 : 1);
 
@@ -148,6 +160,17 @@ function newTexture(unit) {
 }
 newTexture(0);  // the atlas video frame, uploaded on every frame
 
+async function optionalTexture(url, unit) {  // null when the file does not exist
+  const r = await fetch(url);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`${url}: ${r.status} ${r.statusText}`);
+  const bitmap = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const tex = newTexture(unit);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+  bitmap.close();
+  return tex;
+}
+
 // The object: its sheet in a texture, and its size and foot point. Everything about the object comes from its own clip.
 async function loadObject(name) {
   const dir = DIRS[name];
@@ -156,12 +179,13 @@ async function loadObject(name) {
   // 'none': the PNG's values arrive untouched, so the premultiplied colour and the alpha stay exact.
   const bitmap = await createImageBitmap(await getBlob(dir + 'object_sheet.png'),
                                          { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const normals = await optionalTexture(dir + 'object_normal_sheet.png', 3);  // only a rendered clip has one
   // shortcut: the whole loop is one texture, fine for tens of 512 px frames; a long object video needs a video or a texture array.
   const tex = newTexture(1);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
   bitmap.close();
-  if (obj) gl.deleteTexture(obj.tex);
-  obj = { name, clip, tex, sheet: clip.object_sheet };
+  if (obj) for (const t of [obj.tex, obj.normals]) if (t) gl.deleteTexture(t);
+  obj = { name, clip, tex, sheet: clip.object_sheet, normals };
   gl.uniform2f(u('sheetSize'), obj.sheet.columns * obj.sheet.tile, obj.sheet.rows * obj.sheet.tile);
   gl.uniform2fv(u('foot'), clip.tile.foot);
 }
@@ -174,6 +198,8 @@ async function loadBackground(name) {
   const track = (await getOptionalJson(dir + 'track.json'))?.frames ?? null;  // only the benchmark and the capture replay it
   // shadow: shadow-to-lit brightness ratio per channel, from tools/shadow_ratio.py; setup and objects: saved set-up values
   const settings = await getOptionalJson(`clips/${name}.json`);
+  const light = (await getOptionalJson(dir + (params.get('light') === 'estimated' ? 'light_estimated.json' : 'light.json')))?.frames ?? null;
+  if (params.get('light') === 'estimated' && !light) throw new Error(`${name} has no light_estimated.json: run tools/estimate_light.py`);
   // shortcut: the whole atlas is fetched into memory (python's http.server has no Range requests, Chrome cannot seek without them); upgrade for clips of more than a few hundred MB.
   const src = URL.createObjectURL(await getBlob(dir + 'atlas.mp4'));
   // Depth of the background (one frozen picture) for occlusion, when web/clips/<bg>.json has its scale; ?occlusion=0 turns it off.
@@ -192,7 +218,7 @@ async function loadBackground(name) {
   video.muted = true;
   video.loop = true;
   video.playsInline = true;
-  bg = { name, clip, track, settings };
+  bg = { name, clip, track, settings, light };
   if (depthTex) gl.deleteTexture(depthTex);
   depthTex = null;
   if (depthBitmap) {
@@ -235,17 +261,38 @@ function loadSetup(keepScene) {  // keepScene: an object-only switch keeps the u
 function setSetup(values) {  // also used by scripts: window.setSetup({...window.setup, f: 1244.44})
   setup = window.setup = values;
   document.getElementById('save').hidden = true;  // its text would be stale
-  const theta = setup.theta_deg * Math.PI / 180, [dx, dy, dz] = setup.sun, sunLen = Math.hypot(dx, dz);
+  const theta = setup.theta_deg * Math.PI / 180;
   gl.uniform1f(u('f'), setup.f);
   gl.uniform1f(u('cosT'), Math.cos(theta));
   gl.uniform1f(u('sinT'), Math.sin(theta));
   // A taller object H at the same camera height h: fewer tile pixels per metre.
   gl.uniform1f(u('ppm'), obj.clip.tile.px_per_m * (obj.clip.object_height / setup.object_height));
-  // p: horizontal unit vector at a right angle to the sun, with positive X so the picture is not mirrored.
-  gl.uniformMatrix2fv(u('sunCard'), false, [-dz / sunLen, dx / sunLen, -dx / dy, -dz / dy]);
-  gl.uniform3fv(u('shadowRatio'), setup.shadow);
+  setShadow(setup.sun, setup.shadow);
 }
 window.setSetup = setSetup;
+function setShadow([dx, dy, dz], shadow) {
+  const sunLen = Math.hypot(dx, dz);
+  // p: horizontal unit vector at a right angle to the sun, with positive X so the picture is not mirrored.
+  gl.uniformMatrix2fv(u('sunCard'), false, [-dz / sunLen, dx / sunLen, -dx / dy, -dz / dy]);
+  gl.uniform3fv(u('shadowRatio'), shadow);
+}
+
+// Changing light (web/README.md): background frame i is lit by light.json frame i, strengths relative to frame 0.
+// The frame-0 shadow ratio r = sky / (sky + sun x cos) per channel on flat ground gives the sun-to-sky part sunPart.
+// The ratios are sRGB values; light adds up in linear values, so they go through a 2.2 power first.
+const lin = x => x ** 2.2, srgb = x => x ** (1 / 2.2);
+function setLightAt(i) {
+  const L = bg.light[i], L0 = bg.light[0], s = L.sky_strength, k = L.sun_strength, cos = Math.max(0, L.sun[1]);
+  const sunPart = setup.shadow.map(r => (1 / lin(r) - 1) / L0.sun[1]);  // sun / sky on a surface facing the sun, frame 0
+  setShadow(L.sun, sunPart.map(x => srgb(s / (s + k * x * cos))));
+  // The object's unlit side gets light bounced off the ground too, so its ambient part follows the ground's brightness.
+  gl.uniform3fv(u('ambient'), sunPart.map(x => (s + k * x * cos) / (1 + x * L0.sun[1])));
+  // Without normals only that part stays: one gain per channel for the whole object.
+  gl.uniform3fv(u('sun'), sunPart.map(x => obj.normals ? x * k : 0));
+  gl.uniform3fv(u('sun0'), sunPart.map(x => obj.normals ? x : 0));
+  gl.uniform3fv(u('sunDir'), L.sun);
+  gl.uniform3fv(u('sunDir0'), L0.sun);
+}
 gl.uniform1f(u('horizonRow'), -1e6);
 
 const horizon = () => bg.clip.camera.cy - setup.f * Math.tan(setup.theta_deg * Math.PI / 180);
@@ -356,6 +403,8 @@ function draw(index) {
   gl.uniform2f(u('pos'), state.x, state.z);
   gl.uniform1f(u('horizonRow'), performance.now() < horizonUntil ? horizon() : -1e6);
   gl.uniform1i(u('showCode'), 0);
+  gl.uniform1i(u('relit'), bg.light ? 1 : 0);
+  if (bg.light) setLightAt(index);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
@@ -419,7 +468,7 @@ foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
 ${angle}${prepared}
 horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
 object height ${setup.object_height.toFixed(3)} m  (H / h ${(setup.object_height / bg.clip.camera.h).toFixed(4)})
-sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg  shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
+${bg.light ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
 }
 
 // Benchmark: replay track.json for 600 presented frames and time them.
