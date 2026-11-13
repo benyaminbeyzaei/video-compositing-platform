@@ -7,6 +7,7 @@
 | `park-v1` | 2 | `render/park_v1.py` | as meadow-v1, plus a tree and a bench the fox passes behind and in front of | 67 min 45 s |
 | `lawn-cloud-v1` | 1, changing light | `render/lawn_light_v1.py --light cloud` | lawn-v1 while a cloud passes over the sun | 2 h 03 min 41 s (CPU shared) |
 | `lawn-sunmove-v1` | 1, changing light | `render/lawn_light_v1.py --light sunmove` | lawn-v1 while the sun turns 60° | 1 h 29 min 25 s (CPU shared) |
+| `park-sunturn-v1` | 2, five stills | `render/park_v1.py --sunturn` | park-v1 with the sun turned 0° to 60° in 15° steps, empty and with the fox | about 3.5 min |
 
 All three scripts take the same options (below) and write the same files; the code they share is in `render/common.py`. `meadow_v1.py` and `park_v1.py` read downloaded CC0 files from `data/assets/`, listed with their sources in `render/ASSETS.md`.
 
@@ -73,6 +74,21 @@ The render times in the table were measured while another job shared the CPU (12
 - **`object_backdrop.mp4`:** the object's 30-frame loop at the reference position in front of a mid-grey floor and wall (sRGB 128), with its shadow, 512 × 512, the same encoding as the other videos. It shows what an object video looks like without an exact matte.
 - **park-v1 only:** `depth/0000.exr`, one float channel, the distance along the camera axis (`zc`, metres) of the background at each pixel centre (sky: 1e10), from Cycles' depth pass with one ray per pixel centre; and `occluders/0000.png`, white where the tree (trunk and leaves) or the bench is. A full run prints a depth check on five ground pixels against the formula. `--only depth` makes just these two files.
 - **Options** as for lawn-v1, plus `--only backdrop` (and `--only depth` for park-v1).
+
+## park-sunturn-v1 (five stills, the sun turned)
+
+Truth for relighting the background (`web/README.md`, The background follows the light): park-v1's scene with its sun turned 0°, 15°, 30°, 45° and 60° about the vertical, same height and strengths. Three runs, about 21 s per still on an idle machine:
+
+```bash
+blender -b -P render/park_v1.py -- --sunturn --out data/clips/park-sunturn-v1 --frames 5 --only background
+blender -b -P render/park_v1.py -- --sunturn --out data/clips/park-sunturn-v1 --frames 5 --only reference
+blender -b -P render/park_v1.py -- --sunturn --out data/clips/park-sunturn-v1 --frames 5 --only sunturn_files
+```
+
+- `background/0000.png` … `0004.png`: the scene without the fox; the tree's shadow swings from left-behind the trunk to right of it. Still 0 is park-v1's background (largest difference 2, mean 0.0003, Cycles' own noise).
+- `reference/0000.png` … `0004.png`: the same with the fox standing at park-v1's frame-51 place (behind the trunk), in walk pose k (as the page shows object frame k on frame k).
+- `clip.json` and `track.json` like park-v1's, cut to 5 frames (the fox's place in every frame), plus `"sunturn_deg"`; `light.json` with each still's sun. No `atlas.mp4`: the tests use park-v1's background on the page with `?turn=`.
+- Without `--sunturn` `park_v1.py` renders as before: a 2-frame half-size background differs from the old script's by at most 1 on 280 pixels, less than two runs of the old script differ from each other (1 on 357 pixels).
 
 ## lawn-cloud-v1 and lawn-sunmove-v1 (changing light)
 

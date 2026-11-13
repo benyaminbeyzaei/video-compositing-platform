@@ -64,6 +64,12 @@ uniform vec3 sunDir, sunDir0, ambient, sun, sun0;     // light now and at frame 
 uniform mat2 sunCard;                                 // columns p and (sx, sz): ground offset from the foot = a*p + y*(sx, sz)
 uniform bool showObject, showCode, useDepth, hardMask;  // hardMask: the baseline's alpha thresholded at 0.5 (?mask=hard)
 uniform float invZcMax, band;                         // depth PNG scale (tools/make_depth_png.py); band: share of zc
+// Background relighting (web/README.md, The user's light): gdepth, gnormal: the background's frozen G-buffer
+// (prep/gbuffer.py); litTex: the light pass's result, made only when the light changes (litPass) and read by every frame.
+uniform sampler2D gdepth, gnormal, litTex;
+uniform bool litPass, bgRelit;
+uniform float gInvZcMax;
+uniform vec3 bgSunDir, bgSky, bgSunK;                 // the clip's own sun at this frame; sky and sun parts, linear
 out vec4 outColor;
 
 // Bilinear lookup inside one atlas rectangle, clamped so the filter never reads across its border.
@@ -82,11 +88,72 @@ vec4 sheetAt(sampler2D tex, vec2 ay) {
 // Object (premultiplied colour, alpha) at card point (a, y) in metres; zero outside the tile.
 vec4 objectAt(vec2 ay) { return sheetAt(sheet, ay); }
 
+float gzc(ivec2 px) {  // the G-buffer's zc at a pixel (v down)
+  vec4 d = texelFetch(gdepth, px, 0);
+  return 1.0 / max((d.r * 65280.0 + d.g * 255.0) / 65535.0 * gInvZcMax, 1e-10);
+}
+
+// How much of the sun reaches world point P (normal n) from direction L, 0 to 1: march towards the light across the
+// depth picture; a step that lands behind the pictured surface (nearer by more than a tolerance, but less than a
+// thickness, so things are not infinitely deep) is in shadow. Outside the picture nothing is known: lit.
+const int STEPS = 96;
+const float MARCH = 10.0, THICK = 0.3;  // metres; tuned on park-sunturn-v1 with exact depth
+float litFrom(vec3 P, vec3 n, vec3 L) {
+  if (L.y <= 0.0) return 0.0;
+  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));  // breaks up banding
+  float shade = 0.0;
+  P += 0.05 * n;
+  for (int i = 0; i < STEPS; i++) {
+    vec3 S = P + L * (MARCH * (float(i) + jitter + 0.5) / float(STEPS));
+    float yc = (h - S.y) * cosT - S.z * sinT, zs = (h - S.y) * sinT + S.z * cosT;
+    vec2 q = c + f * vec2(S.x, yc) / zs;
+    if (zs <= 0.0 || any(lessThan(q, vec2(0.0))) || any(greaterThanEqual(q, bgRect.zw))) break;
+    float dz = zs - gzc(ivec2(q));
+    shade = max(shade, smoothstep(0.02, 0.04, dz / zs) * (1.0 - smoothstep(THICK, 2.0 * THICK, dz)));
+    if (shade == 1.0) break;
+  }
+  return 1.0 - shade;
+}
+
+// The light pass, at half size (one texel per 2 x 2 pixels): r, g = sun reaching the surface (max(0, n.L) x lit) for the user's light and the clip's own; b, a = lit
+// for each. No normal (sky, far): r = g = 0, so the ratio is 1.
+vec4 lightPass(vec2 px) {
+  vec4 e = texelFetch(gnormal, ivec2(px), 0);
+  if (e.a == 0.0) return vec4(0.0, 0.0, 1.0, 1.0);
+  vec3 n = normalize(e.rgb * 2.0 - 1.0);
+  float zc = gzc(ivec2(px)), x = (px.x - c.x) * zc / f, y = (c.y - px.y) * zc / f;
+  vec3 P = vec3(x, h + y * cosT - zc * sinT, y * sinT + zc * cosT);
+  float litNew = litFrom(P, n, sunDir), litOld = litFrom(P, n, bgSunDir);
+  return vec4(max(0.0, dot(n, sunDir)) * litNew, max(0.0, dot(n, bgSunDir)) * litOld, litNew, litOld);
+}
+
+// The clip's own sun reaching picture pixel px (v down), per channel, and how lit it is: the light pass's march (lp), but
+// on the ground a shadow the march finds counts only where the picture really is dark (gnormal's alpha: brightness over
+// the lit ground's, prep/gbuffer.py). Monocular depth finds shadows that are not there; those would be brightened.
+vec3 oldSun(vec2 px, vec4 lp, out vec3 lit) {
+  vec4 e = texelFetch(gnormal, ivec2(px), 0);
+  lit = vec3(lp.a);
+  if (e.g < 0.999 || abs(e.r - 128.0 / 255.0) > 0.002) return vec3(lp.g);  // not ground
+  float cosOld = max(bgSunDir.y, 0.0);
+  vec3 dark = bgSky / (bgSky + bgSunK * cosOld);  // a full shadow's brightness over the lit ground's, linear
+  vec3 seen = max(lit, smoothstep(dark, 0.5 * (1.0 + dark), vec3((e.a * 255.0 - 1.0) / 254.0)));
+  vec3 sunOld = lp.g + cosOld * (seen - lit);  // only the veto's change, so where it changes nothing this is lp.g exactly
+  lit = seen;
+  return sunOld;
+}
+
 void main() {
   vec2 px = vec2(gl_FragCoord.x, bgRect.w - gl_FragCoord.y);  // picture pixel, v down
+  if (litPass) { outColor = lightPass(vec2(gl_FragCoord.x * 2.0, bgRect.w - gl_FragCoord.y * 2.0)); return; }  // half size
   if (showCode) { outColor = atlasAt(codeRect, px); return; }
   if (floor(px.y) == floor(horizonRow)) { outColor = vec4(1.0, 0.2, 0.2, 1.0); return; }
   vec3 bg = atlasAt(bgRect, px).rgb;
+  vec4 lp = vec4(0.0, 0.0, 1.0, 1.0);  // this pixel's light pass
+  if (bgRelit) {  // picture x shading(user's light) / shading(clip's light), in linear values; exactly 1 when they agree
+    lp = texture(litTex, gl_FragCoord.xy / bgRect.zw);
+    vec3 litOld, ratio = clamp((bgSky + bgSunK * lp.r) / (bgSky + bgSunK * oldSun(px, lp, litOld)), 0.4, 2.5);
+    bg = pow(pow(bg, vec3(2.2)) * ratio, vec3(1.0 / 2.2));
+  }
   if (!showObject) { outColor = vec4(bg, 1.0); return; }
 
   // Ray through the pixel: X = t*p, h - Y = t*down, Z = t*fwd.
@@ -111,7 +178,7 @@ void main() {
     float d = 2.0 / ppm + 0.01 * max(y, 0.0), s = 0.0;  // soft edge: 3 x 3 samples, spread grows with height (0.01 tuned)
     for (int i = -1; i <= 1; i++)
       for (int j = -1; j <= 1; j++) s += objectAt(vec2(a, y) + d * vec2(i, j)).a;
-    bg *= mix(vec3(1.0), shadowRatio, ground * s / 9.0);
+    bg *= mix(vec3(1.0), shadowRatio, ground * s / 9.0 * lp.b);  // no second shadow inside the background's own
   }
 
   float t = pos.y / fwd;  // hit the card plane Z = pos.y
@@ -119,6 +186,16 @@ void main() {
   vec4 o = objectAt(ay);
   if (hardMask) o = o.a >= 0.5 ? vec4(o.rgb / o.a, 1.0) : vec4(0.0);  // colour is premultiplied: undo it
   o *= max(inFront, ground);
+  float zf = h * sinT + pos.y * cosT;
+  vec2 fp = clamp(c + f * vec2(pos.x, h * cosT - pos.y * sinT) / zf, vec2(0.5), bgRect.zw - 0.5);
+  // The object dims where the user's light puts its foot into a shadow of the background (never brightens); not when the
+  // foot is hidden behind something, whose light is not the ground's.
+  if (bgRelit && texelFetch(gnormal, ivec2(fp), 0).g > 0.999) {
+    vec4 l = texture(litTex, vec2(fp.x, bgRect.w - fp.y) / bgRect.zw);
+    vec3 litOld;
+    oldSun(fp, l, litOld);
+    o.rgb *= min(vec3(1.0), mix(shadowRatio, vec3(1.0), l.b) / mix(shadowRatio, vec3(1.0), litOld));
+  }
   if (relit && o.a > 0.0) {  // keep the picture's detail, times (shading now / shading at frame 0), in linear values
     vec4 e = sheetAt(normals, ay);
     vec3 n = normalize(e.rgb / max(e.a, 1e-3) * 2.0 - 1.0);  // the sheet is premultiplied: undo it, then n * 0.5 + 0.5
@@ -151,6 +228,9 @@ gl.uniform1i(u('atlas'), 0);
 gl.uniform1i(u('sheet'), 1);
 gl.uniform1i(u('depth'), 2);
 gl.uniform1i(u('normals'), 3);
+gl.uniform1i(u('gdepth'), 4);
+gl.uniform1i(u('gnormal'), 5);
+gl.uniform1i(u('litTex'), 6);
 gl.uniform1f(u('band'), +(params.get('band') ?? 0.015));  // occlusion edge width as a share of zc
 gl.uniform1i(u('showObject'), params.has('noobject') ? 0 : 1);
 gl.uniform1i(u('hardMask'), params.get('mask') === 'hard' ? 1 : 0);
@@ -206,7 +286,8 @@ async function loadObject(name) {
 }
 
 // The background: its atlas video, camera, sun, walk and shadow darkness. Everything about the scene comes from here.
-let video = null, frameHandle = null, depthTex = null;
+let video = null, frameHandle = null, depthTex = null, gbTex = [], litTex = null, litKey = null;
+const litFbo = gl.createFramebuffer();
 async function loadBackground(name) {
   const dir = DIRS[name];
   const clip = await getJson(dir + 'clip.json');
@@ -224,6 +305,11 @@ async function loadBackground(name) {
   const occlusion = params.get('occlusion') ?? (clip.occlusion === 'off' ? '0' : '1');
   const depthBitmap = settings?.depth && occlusion !== '0' ? await createImageBitmap(
     await getBlob(dir + 'depth/0000.png'), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) : null;
+  // The G-buffer for relighting the background (prep/gbuffer.py): ?gbuffer=estimated (default) or exact; ?bgrelight=0 off.
+  const gbKind = params.get('gbuffer') ?? 'estimated';
+  const gb = params.get('bgrelight') === '0' ? null : (await getOptionalJson(dir + 'gbuffer/gbuffer.json'))?.[gbKind] ?? null;
+  const gbBitmaps = gb && await Promise.all([gb.depth, gb.normal].map(async file => createImageBitmap(
+    await getBlob(dir + 'gbuffer/' + file), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })));
 
   if (video) {
     video.cancelVideoFrameCallback(frameHandle);
@@ -248,6 +334,22 @@ async function loadBackground(name) {
     gl.uniform1f(u('invZcMax'), settings.depth.inv_zc_max);
   }
   gl.uniform1i(u('useDepth'), depthTex ? 1 : 0);
+  for (const t of gbTex) gl.deleteTexture(t);
+  gbTex = gbBitmaps ? gbBitmaps.map((bitmap, k) => {
+    const tex = newTexture(4 + k);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+    bitmap.close();
+    return tex;
+  }) : [];
+  if (gb) gl.uniform1f(u('gInvZcMax'), gb.inv_zc_max);
+  bg.gbuffer = gb ? gbKind : null;
+  gl.deleteTexture(litTex);
+  litTex = newTexture(6);  // the light pass's result, one texel per 2 x 2 picture pixels (it is soft anyway)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, Math.ceil(clip.width / 2), Math.ceil(clip.height / 2), 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, litFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, litTex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  litKey = null;
   lastNow = lastIndex = index = null;
 
   const cam = clip.camera, A = clip.atlas;
@@ -329,6 +431,26 @@ function setLightAt(i) {
   gl.uniform3fv(u('sun0'), sunPart.map(x => obj.normals ? x : 0));
   gl.uniform3fv(u('sunDir'), sunDir);
   gl.uniform3fv(u('sunDir0'), sun0);
+  // The background: the same sky and sun parts, the clip's own sun of this frame against the user's.
+  const bgRelit = !!bg.gbuffer && (turn[0] || turn[1]);
+  gl.uniform1i(u('bgRelit'), bgRelit ? 1 : 0);
+  if (!bgRelit) return;
+  gl.uniform3fv(u('bgSky'), s);
+  gl.uniform3fv(u('bgSunK'), sunPart.map((x, c) => x * k[c]));
+  const bgSun = L.sun ?? setup.sun, key = [...sunDir, ...bgSun, setup.f, setup.theta_deg].join();
+  if (key === litKey) return;  // the light pass depends only on the two suns and the camera: redo it when they change
+  litKey = key;
+  gl.uniform3fv(u('bgSunDir'), bgSun);
+  gl.activeTexture(gl.TEXTURE6);
+  gl.bindTexture(gl.TEXTURE_2D, null);  // a texture cannot be read while it is drawn into
+  gl.bindFramebuffer(gl.FRAMEBUFFER, litFbo);
+  gl.viewport(0, 0, Math.ceil(bg.clip.width / 2), Math.ceil(bg.clip.height / 2));
+  gl.uniform1i(u('litPass'), 1);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.uniform1i(u('litPass'), 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, bg.clip.width, bg.clip.height);
+  gl.bindTexture(gl.TEXTURE_2D, litTex);
 }
 gl.uniform1f(u('horizonRow'), -1e6);
 
@@ -463,7 +585,10 @@ function draw(index) {
   const relit = bg.light || turn[0] || turn[1];
   gl.uniform1i(u('relit'), relit ? 1 : 0);
   if (relit) setLightAt(index);
-  else setShadow(setup.sun, setup.shadow);  // after L, back to exactly the uniforms the set-up gives
+  else {
+    setShadow(setup.sun, setup.shadow);  // after L, back to exactly the uniforms the set-up gives
+    gl.uniform1i(u('bgRelit'), 0);
+  }
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
@@ -531,11 +656,13 @@ function showInfo() {
   const lf = bg.lightFile, gain = bg.light?.[index]?.gain;
   const lightLine = lf?.source === 'estimated' ? `\nlight: estimated from the video, ${
     gain ? 'gain ' + gain.map(g => g.toFixed(3)).join(' ') : 'constant'}` : '';
+  const bgLine = turn[0] || turn[1] ? `\nbackground: ${bg.gbuffer ? `relit from the ${bg.gbuffer} G-buffer`
+    : `not relit (no ${params.get('gbuffer') ?? 'estimated'} G-buffer: prep/gbuffer.py; or ?bgrelight=0)`}` : '';
   const prepared = bg.clip.prepared ? `${uncertain}\ncamera: estimated (${bg.clip.scale_source ?? ''})${(bg.clip.warnings ?? []).map(w => '\nwarning: ' + w).join('')}` : '';
   overlay.textContent = `${errorText}object ${obj.name}  background ${bg.name}
 X ${state.x.toFixed(2)}  Z ${state.z.toFixed(2)}  ${(1000 / ms).toFixed(1)} fps
 foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
-${angle}${prepared}${lightLine}${obj.normalsNote ? '\nnote: ' + obj.normalsNote : ''}
+${angle}${prepared}${lightLine}${bgLine}${obj.normalsNote ? '\nnote: ' + obj.normalsNote : ''}
 horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
 object height ${setup.object_height.toFixed(3)} m  (H / h ${(setup.object_height / bg.clip.camera.h).toFixed(4)})
 ${turn[0] || turn[1] ? `light turned ${turn[0].toFixed(1)} deg, height ${turn[1].toFixed(1)} deg (L resets)  ` : ''}${bg.light?.[0]?.sun ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;

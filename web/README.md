@@ -40,7 +40,7 @@ Open `http://127.0.0.1:8000/web/` in Chrome. (Another port, such as 8011, works 
 | W / S | move away from / towards the camera, 2 m/s |
 | A / D | move left / right, 2 m/s (also 2 m/s with two keys held) |
 | O / B | next object / next background in `web/clips.json` |
-| `;` / `'` | the light turns left / right around the vertical, 5° (Shift: 0.5°): shadow and object shading follow (The user's light, below) |
+| `;` / `'` | the light turns left / right around the vertical, 5° (Shift: 0.5°): shadow, object shading and the background's shading and cast shadows follow (The user's light, below) |
 | `9` / `0` | the light lower / higher, 2°, kept between 2° and 89° |
 | L | the light back to the clip's own |
 | H | show or hide the clip names, X, Z, frames per second, the foot pixel, the angle between the two suns, the set-up values, and whether the shadow or the camera is a default or an estimate |
@@ -80,6 +80,8 @@ Estimation gets the horizon, the object's size, the field of view and the sun wr
 | `/web/?obj=park-v1&bg=park-v1&occlusion=0` | occlusion off (the object is drawn over everything); a prepared background with `"occlusion": "off"` (camera confidence low, `prep/README.md`) starts like this and opens the H overlay with a hint; `&occlusion=1` turns it on |
 | `/web/?bg=park-v1&band=0.03` | a wider occlusion edge (share of the depth, default 0.015) |
 | `/web/?obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&normals=model` | the object's normals for shading: `exact` (the engine's `object_normal_sheet.png`, the default), `inflate` or `model` (`prep/normals.py`, from the object's pictures only); an object without that sheet is shaded without normals (one gain per channel) and the overlay says so |
+| `/web/?obj=park-v1&bg=park-v1&turn=60,0&bgrelight=0` | the light keys leave the background as filmed (the page before plan 018) |
+| `/web/?obj=park-v1&bg=park-v1&turn=60,0&gbuffer=exact` | relight the background from the rendered clip's exact depth (`gbuffer/depth_exact.png`) instead of the estimated one, for comparison |
 | `/web/?turn=90,0` | starts with the light turned 90° around the vertical and 0° higher (what the keys do), for captures and the benchmark |
 | `/web/?bench=1` | replays the background's walk from `track.json` for 600 frames, then shows the median, 95th percentile and maximum time between new video frames, the skipped and repeated video frames, the same three numbers for the screen refreshes meanwhile (`display_median`, `display_p95`, `display_max` in `window.benchResult`: the browser's refresh clock, on which the page draws whenever the picture changes), the graphics renderer, and a text box with `{"fps_target", "frame_ms", "display_ms", "renderer"}` for `measure.py --times` (which reads `frame_ms`, the video frames). A red warning means software rendering (SwiftShader or llvmpipe): the times then say nothing about the graphics chip. `window.benchLog` holds `[video frame, time in ms, presentedFrames, callback delay, upload ms, first draw ms, GPU ms of upload and first draw]` per presented video frame (CPU-side times; GPU ms from `EXT_disjoint_timer_query_webgl2` where offered, else null), to see where frames were skipped and where the time goes. Benchmark with `tools/bench.mjs` (Benchmark, below). |
 
@@ -151,6 +153,18 @@ Since plan 016 the page draws on screen refreshes (Keys, above), and the bench r
 
 Drawing on *every* refresh, even with nothing new, made late video frames more common (95th percentile 50 ms in 4 of 9 runs, against 0 of 6 for the old page in the same session, `headless.jsonl` and `headless-main.jsonl`), so the page draws only when the picture would change. One run of 12 on the 30 fps clips still shows a 50 ms 95th percentile; the old page had none in 6 runs that day and none in 15 in plan 015.
 
+Plan 018 (the background relit, light turned so it is on), headless, 3 runs each, 2026-11-13, `obj=lawn-sunmove-v1&bg=park-v1&turn=30,10` (`data/out/p018-bench/`):
+
+| page | load | video frame median / 95th pct ms | screen refresh median / 95th pct ms | GPU ms median (upload + draw) | skipped of 600 |
+|---|---|---|---|---|---|
+| before plan 018 (main checkout) | 0.87 to 1.46 | 33.3 / 33.4 | 16.7 / 16.7 to 16.8 | 3.17 to 3.33 | 2, 0, 0 |
+| plan 018, `&bgrelight=0` | 1.28 to 1.38 | 33.3 / 33.4 | 16.7 / 16.7 to 16.8 | 3.28 to 3.36 | 1, 0, 1 |
+| plan 018 | 0.28 to 0.72 | 33.3 / 33.4 | 16.7 / 16.7 to 16.8 | 3.63 to 3.66 | 5, 1, 0 |
+| `bg=lawn-sunmove-v1`, `&bgrelight=0` | 0.33 to 0.54 | 33.3 / 33.4 | 16.7 / 16.7 | 3.16 to 3.22 | 0, 0, 0 |
+| `bg=lawn-sunmove-v1` (the clip's sun moves: the light pass runs every frame) | 1.01 to 1.30 | 33.3 / 33.4 | 16.7 / 16.7 | 5.68 to 5.76 | 2, 0, 0 |
+
+Relighting adds about 0.4 ms of GPU time per frame (two lookups in the cached light pass); the light pass itself runs once per light change, about 40 to 65 ms on the park (`tools/light_circle.mjs`'s `ms_light_turned` minus `ms_same_light`). The first run's 5 skipped frames and one 66.7 ms refresh include the start, where the first light pass runs. On a clip whose `light.json` moves the sun the pass runs every frame: 2.5 ms more on the empty lawn, where every ray finds nothing; a moving-sun clip with things near the camera (none exists) would pay the park's 40 to 65 ms every frame and drop below 30 fps. Holding a light key runs the pass on every key repeat (about 30 per second), so on the park the picture follows a held key at roughly 15 to 25 updates per second; the video keeps its 30 fps clock.
+
 ## Occlusion
 
 A background whose `web/clips/<bg>.json` has a `"depth"` entry hides the object behind things that stand on the ground (park-v1: the tree trunk and the bench). Its depth is one frozen picture, `<folder>/depth/0000.png`, so it cannot flicker: for each pixel `1/zc` (render/README.md) as 16 bits, high byte in red, low in green, scaled by `"inv_zc_max"`. Rules, in the shader:
@@ -199,7 +213,28 @@ How good each normal source is, on `lawn-sunmove-v1` with the sun turning 60° f
 | `inflate` | 3.777 | 4.219 | 0.567 / 1.627 |
 | `model` | **3.538** | **3.923** | 0.445 / 1.455 |
 
-Limits: the background is not relit (its shadows and shading stay as filmed); nothing in the scene casts a shadow on the object, and the object casts none on itself; no reflections or highlights move (a highlight in the object's picture stays where it was filmed); the object's shadow is still its picture on a card facing the light, so a light far round the side gives a thin shadow.
+Limits for the object: nothing in the scene casts a shadow on the object except the dimming at its foot (below), and the object casts none on itself; no reflections or highlights move (a highlight in the object's picture stays where it was filmed); the object's shadow is still its picture on a card facing the light, so a light far round the side gives a thin shadow.
+
+### The background follows the light (plan 018)
+
+A background with `gbuffer/` (`prep/gbuffer.py`, `prep/README.md`: per pixel its depth and its world normal, **estimated from the colour picture** with Depth Anything V2 and frozen; ground pixels are exactly flat) is relit by the same keys. Untouched, nothing of this runs, so the picture is identical: captures of `lawn-v1`, `park-v1` and `lawn-sunmove-v1` frames 0, 60, 149 differ by 0 from the page before plan 018. Everything is a ratio against the clip's own light, in linear values:
+
+- **Shading and cast shadows together:** the picture is multiplied by (sky + sun x sun reaching the surface under the turned light) / (the same under the clip's light), per colour channel, clamped to 0.4 to 2.5. Sky and sun parts are the ones the object uses (the shadow darkness, and per frame `light.json`'s strengths or estimated gain). "Sun reaching the surface" = max(0, n · L) x lit(L).
+- **lit(L), cast shadows from the depth:** from the pixel's world point, 96 steps over 10 m towards the light; a step that projects onto a pictured surface nearer than itself by 2 to 4 % of its depth, but by less than 0.3 to 0.6 m (things are taken as 0.3 m thick), is in shadow. Off the picture: lit. Old shadows brighten away, new ones darken, from the same depth.
+- **The picture vetoes false old shadows:** on the ground, a shadow the march finds under the clip's light counts only where the picture really is dark there (the brightness over the lit ground's at that row, stored in `normal.png`'s alpha). Monocular depth finds shadows that are not there, and brightening those gave green blotches.
+- **Cached:** the march runs only when the light (or the camera set-up) changes, at half size (one texel per 2 x 2 pixels) into a texture every frame reads; a clip whose `light.json` moves the sun redoes it every frame. One light change costs about 40 to 65 ms here (`tools/light_circle.mjs`); a frame costs about 0.4 ms more GPU time (Benchmark, below).
+- **The object and its shadow agree:** the object's shadow is not drawn a second time inside the background's new shadow, and the object dims where the turned light puts its foot into a background shadow (never brightens; not while its foot is hidden behind something, whose light is not the ground's).
+
+```bash
+prep/.venv/bin/python prep/gbuffer.py park-v1             # estimated (data/clips/park-v1/gbuffer/)
+prep/.venv/bin/python prep/gbuffer.py park-v1 --exact     # from the rendered depth, for ?gbuffer=exact
+.venv/bin/python tools/score_relight.py --port 8000 --fox # the scores below (renders park-sunturn-v1 first, render/README.md)
+node tools/light_circle.mjs p018-circle-park --query "obj=park-v1-pair-obj&bg=p017-park-v1&normals=model" --port 8000  # writes result.json there
+```
+
+Scores (`tools/score_relight.py`: mean absolute difference 0-255 to the rendered truth, whole picture and over the pixels that changed between the input and the truth, against "do nothing", the page's unrelit picture): see `docs/results.md`, Background relighting. On the park, with the rendered depth, it beats doing nothing on every still; with the estimated depth it wins over the changed pixels and loses 0.06 to 0.18 over the whole picture (noisy normals on the bench and leaves). On the empty lawn it is exactly a tie: the ground is flat, so a sun turning at the same height changes nothing a Lambertian model can see (the truth gets up to 5 % brighter: grass reflects more towards the sun).
+
+**Limits** (what cannot be done from one picture): things outside the picture cast no shadow, so park-v1's tree crown, mostly above the picture, leaves its old shadow as a ghost and its new shadow is only the visible branches, dotted; the back sides of things are unknown (taken 0.3 m thick), so long shadows get the wrong shape; where the estimated depth disagrees with the real shape the old shadow stays or the new one is wrong; the sky and the far backdrop (beyond 12 m) do not change; reflections and bounce light are ignored; old shadows on the ground are read from one picture (frame 0 or the plate), so moving shadows in the video are not removed. With estimated depth the bench and leaves get speckles and green edges where the normals are noisy (about 51° from the true ones, `prep/README.md`).
 
 ## Changing light
 

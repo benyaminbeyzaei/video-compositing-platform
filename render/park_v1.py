@@ -1,9 +1,12 @@
 # Renders the park-v1 test clip (level 2: a tree and a bench the object passes behind). Run:
 #   blender -b -P render/park_v1.py -- --out data/clips/park-v1 [--frames N] [--scale S]
 #       [--only background|reference|object|markers|encode|backdrop|depth] [--frame-list 0,60,130]
+#   blender -b -P render/park_v1.py -- --sunturn --out data/clips/park-sunturn-v1 --frames 5 --only background
+#       (then --only reference, then --only sunturn_files): five stills of the same scene, the sun turned
+#       0, 15, 30, 45, 60 deg about the vertical; reference/ has the fox standing at its frame-51 position.
 # A full run (no options) also writes clip.json, track.json, atlas.mp4, reference.mp4,
 # object_backdrop.mp4, depth/0000.exr and occluders/0000.png. Assets: render/ASSETS.md.
-import math, os, sys
+import copy, json, math, os, sys
 from types import SimpleNamespace
 
 import bpy
@@ -11,7 +14,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (ASSETS, Clip, add_markers, backdrop, bl, fox, grass_ground, grass_tufts, hdri_sun, main,
-                    outdoor_world, polyline, show)
+                    outdoor_world, polyline, show, write_json)
 
 HDRI, HDRI_TURN = f"{ASSETS}/polyhaven/green_point_park/green_point_park_2k.hdr", 25  # sun behind-right
 SUN, SUN_ENERGY = hdri_sun(HDRI, HDRI_TURN)
@@ -105,5 +108,37 @@ def depth(c, s, L, out, frames, scale):
     print(f"depth check: worst {100 * worst:.3f} % -> {'PASS' if worst <= 0.01 else 'FAIL'}")
 
 
+SUNTURN_STEP, SUNTURN_FRAMES = 15, 5  # degrees per still, number of stills
+
+
+def sunturn(f):
+    """Still f: park-v1's sun turned by 15 f degrees about the vertical, same height and strengths."""
+    a, (x, y, z) = math.radians(SUNTURN_STEP * f), (v / math.hypot(*SUN) for v in SUN)
+    return (x * math.cos(a) + z * math.sin(a), y, -x * math.sin(a) + z * math.cos(a)), 1.0, 1.0
+
+
+def sunturn_files(c, s, L, out, frames, scale):
+    """clip.json, track.json and light.json for the five stills."""
+    write_json(c, out, s, s.camera)
+    for name, key in (("clip.json", None), ("track.json", "frames")):
+        d = json.load(open(f"{out}/{name}"))
+        if key:
+            d[key] = d[key][:SUNTURN_FRAMES]
+        else:
+            d["frames"] = SUNTURN_FRAMES
+        json.dump(d, open(f"{out}/{name}", "w"), indent=2)
+    rows = [{"sun": [round(v, 6) for v in c.light(f)[0]], "sun_strength": 1.0, "sky_strength": 1.0}
+            for f in range(SUNTURN_FRAMES)]
+    json.dump({"frames": rows}, open(f"{out}/light.json", "w"))
+
+
 if __name__ == "__main__":
-    main(CLIP, build, {"depth": depth, "backdrop": backdrop})  # backdrop last: it adds a floor and a wall
+    if "--sunturn" in sys.argv:
+        sys.argv.remove("--sunturn")  # the shared option parser does not know it
+        c = copy.copy(CLIP)
+        c.name, c.light, c.static_background = "park-sunturn-v1", sunturn, False
+        c.walk = lambda f: polyline(PATH, 51)  # the fox stands still; its pose still follows f
+        c.extra_json = {**CLIP.extra_json, "sunturn_deg": [SUNTURN_STEP * f for f in range(SUNTURN_FRAMES)]}
+        main(c, build, {"sunturn_files": sunturn_files})
+    else:
+        main(CLIP, build, {"depth": depth, "backdrop": backdrop})  # backdrop last: it adds a floor and a wall

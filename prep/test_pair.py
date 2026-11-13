@@ -26,10 +26,12 @@ def test_height_round_trip_and_low_confidence_note():
             json.dump(data, open(os.path.join(pair.PREP, name, "clip.json"), "w"))
         open(os.path.join(pair.PREP, "t-obj", "object_normal_model_sheet.png"), "w").close()
         open(os.path.join(pair.PREP, "t-bg", "light.json"), "w").close()
+        os.makedirs(os.path.join(pair.PREP, "t-bg", "gbuffer"))
+        open(os.path.join(pair.PREP, "t-bg", "gbuffer", "gbuffer.json"), "w").close()
         ppm = lambda: json.load(open(os.path.join(pair.PREP, "t-obj", "clip.json")))["tile"]["px_per_m"]
         printed = run("--object-height", "1.2")
         assert abs(ppm() - 90.8335) < 1e-6, ppm()
-        assert "confidence low" in printed and "normals: skipped" in printed and "&normals=model" in printed, printed
+        assert "confidence low" in printed and "normals: skipped" in printed and "gbuffer: skipped" in printed and "&normals=model" in printed, printed
         run()  # no flag: the size stays
         assert abs(ppm() - 90.8335) < 1e-6, ppm()
         run("--object-height", "0.6")

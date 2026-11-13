@@ -116,6 +116,26 @@ prep/.venv/bin/python prep/depth.py park-v1 park-v1-prepared
 
 Monocular depth is softer than a rendered depth pass, so use a wider edge on the page, `&band=0.06`. Plan 012 compared bands on `data/prepared/park-v1-exactcam/` (the rendered park-v1's `clip.json`, `atlas.mp4` and `track.json` with the prepared plate), so the camera there is exact and only the depth is estimated.
 
+## G-buffer for relighting the background
+
+`prep/gbuffer.py <clip or prepared name> [--exact]` (run by `pair.py`) writes into `<folder>/gbuffer/` what the page needs to relight the background when the light keys turn the light (`web/README.md`, The background follows the light). `<folder>` is `data/clips/<name>/` if it exists, else `data/prepared/<name>/`. About 20 s on the CPU.
+
+| File | What |
+|---|---|
+| `depth.png` | zc per pixel in the depth PNG format (`tools/make_depth_png.py`): Depth Anything V2 on `plate.png` (or a rendered clip's `background/0000.png`), fitted to the ground as `depth.py` does; ground pixels set to the flat ground's depth; sky and far pixels infinitely far, so they cast no shadow |
+| `normal.png` | world normals as n × 0.5 + 0.5 (X right, Y up, Z forward) from the depth's slope after a 5 px median, each slope taken from the neighbour on the side of the smaller step so it never reaches across a depth edge; ground exactly (0, 1, 0). Alpha 0: no surface to light (sky, beyond 12 m); otherwise 1 + 254 × the picture's brightness over the lit ground's at that row (75th percentile, 9 px median), so the page can tell a real shadow from a false one |
+| `gbuffer.json` | per kind (`estimated`, `exact`) the depth scale and file names |
+| `depth_exact.png`, `normal_exact.png` | with `--exact`: the same from a rendered clip's `depth/0000.exr`, for comparison (`?gbuffer=exact`) |
+
+- **What is estimated:** the depth and the normals, from the colour picture alone (plus the estimated camera). Nothing else: no albedo (the page relights by ratios).
+- **Ground:** below the horizon, and zc within 5 % of the flat ground's, or 1/zc rising up the picture at least 0.35 times as fast as the flat ground's. The second rule is needed because Depth Anything squeezes far ground nearer (on park-v1 its median error is 0.8 % in the lowest rows, 11 % in the middle, 60 % near the horizon) but it still recedes, and a standing thing does not. Against the exact depth's ground on park-v1 (5 % rule), the slope rule alone finds 94.5 % of it.
+- **Far:** beyond 12 m there is nothing to relight: park-v1's backdrop comes out at about 13 m from the estimate, the tree at 7 to 9 m.
+- **How good the normals are:** on park-v1, over the 30,468 pixels that both the estimated and the exact G-buffer call neither ground nor sky (the tree and the bench), the estimated normals are 50.8° from the exact ones on average (median 47.2°). A larger median (9, 15, 25 px) changed that by at most 2.3°. Shapes are blobby: the bench is one rounded slab.
+
+The G-buffer is made with the camera of the moment (`clip.json`, with `f` and `theta_deg` from a saved set-up in `web/clips/<name>.json`). `pair.py` makes it again when the set-up was saved after it; a set-up changed on the page but not saved does not reach it, so save (P, `tools/save_setup.py`) and rerun `pair.py` after correcting the camera.
+
+`prep/test_gbuffer.py` checks that a tilted plane seen by a known camera gives its own normal (within 0.5°), and that flat ground gives exactly (0, 1, 0) and sky no normal.
+
 ## On the page
 
 To try a prepared background on the page, add `{"name": "<name>", "path": "data/prepared/<name>", "kind": "background"}` to `web/clips.local.json` (or `web/clips.json` to commit it) and open `/web/?bg=<name>` (`prep/pair.py` does this for you). With `"sun": null` the page uses its default shadow and says so in the H overlay. Its `light.json` is used without any address switch; the H overlay says "light: estimated from the video" with the current gain, and `?light=off` ignores the file.
@@ -129,7 +149,7 @@ prep/.venv/bin/python prep/pair.py <background video> <object video> --name mypa
 python3 -m http.server 8000 --bind 127.0.0.1      # then open the printed address in Chrome
 ```
 
-It runs `background.py` (which writes `light.json`), `object.py`, `normals.py --method model` (so the light keys shade the object by direction; open the printed address, which carries `&normals=model`) and, with `--depth` (add it once the camera is set up, see below), `depth.py` one after another into `data/prepared/<name>-bg/` and `data/prepared/<name>-obj/`, prints each step's time, and lists the two in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). A step whose output exists is skipped (`--force` runs it again); `--object-height` and `--camera-height` (metres) are applied whenever they are given; without them the values already there are kept (first run: 1.0 and the estimate). The page shows object frame i on background frame i, so an object video that is not square, longer than 90 frames or at another frame rate than the background is first converted to the background's frame rate, padded to a square with black, scaled to 512 × 512 and cut to its first 90 frames (`data/prepared/inputs/<name>-obj.mp4`). It prints a note when the camera estimate's confidence is low. It reads nothing but the two videos. `depth.py` and `save_setup.py` write the pair's settings into `web/clips/<name>-bg.json`, which git ignores; a changed `--camera-height` deletes the depth, so the next `--depth` run fits it again.
+It runs `background.py` (which writes `light.json`), `gbuffer.py` (so the light keys relight the background too), `object.py`, `normals.py --method model` (so the light keys shade the object by direction; open the printed address, which carries `&normals=model`) and, with `--depth` (add it once the camera is set up, see below), `depth.py` one after another into `data/prepared/<name>-bg/` and `data/prepared/<name>-obj/`, prints each step's time, and lists the two in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). A step whose output exists is skipped (`--force` runs it again); `--object-height` and `--camera-height` (metres) are applied whenever they are given; without them the values already there are kept (first run: 1.0 and the estimate). The page shows object frame i on background frame i, so an object video that is not square, longer than 90 frames or at another frame rate than the background is first converted to the background's frame rate, padded to a square with black, scaled to 512 × 512 and cut to its first 90 frames (`data/prepared/inputs/<name>-obj.mp4`). It prints a note when the camera estimate's confidence is low. It reads nothing but the two videos. `depth.py` and `save_setup.py` write the pair's settings into `web/clips/<name>-bg.json`, which git ignores; a changed `--camera-height` deletes the depth, so the next `--depth` run fits it again.
 
 What to correct by hand on the page (keys in `web/README.md`, Set-up of a pair), press H first:
 
