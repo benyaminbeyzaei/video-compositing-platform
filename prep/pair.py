@@ -1,5 +1,5 @@
-# From two plain video files to the live page: runs background.py (with light.py), object.py, normals.py (model method, so the light
-# keys shade the object by direction) and (with --depth) depth.py one after
+# From two plain video files to the live page: runs background.py (with light.py), gbuffer.py (so the light keys relight the
+# background), object.py, normals.py (model method, so the light keys shade the object by direction) and (with --depth) depth.py one after
 # another (each model needs several GB of memory), lists the pair in web/clips.local.json and prints the address.
 # Run: prep/.venv/bin/python prep/pair.py <background video> <object video> --name <pair>
 #          [--object-height M] [--camera-height M] [--depth] [--force] [--port 8000]
@@ -90,6 +90,9 @@ def main():
             json.dump(clip, fh, indent=2)
         if os.path.exists(f"{PREP}/{bg}/depth/0000.png"):  # fitted to the old height: the next --depth fits it again
             os.remove(f"{PREP}/{bg}/depth/0000.png")
+    gb, setup = f"{PREP}/{bg}/gbuffer/gbuffer.json", os.path.join(ROOT, "web", "clips", f"{bg}.json")
+    saved_later = os.path.exists(gb) and os.path.exists(setup) and os.path.getmtime(setup) > os.path.getmtime(gb)
+    step("gbuffer", gb, lambda: ["prep/gbuffer.py", bg], a.force or new_h or saved_later)  # baked with the camera
     height = ["--height", str(a.object_height)] if a.object_height else []
     step("object", f"{PREP}/{obj}/clip.json",
          lambda: ["prep/object.py", object_input(a.object, a.name, clip["fps"]), obj, *height], a.force)

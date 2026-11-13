@@ -9,3 +9,4 @@ pillow==13.0.0
 scipy==1.18.1
 pymatting==1.1.16
 onnxruntime==1.31.1
+OpenEXR==3.5.4
