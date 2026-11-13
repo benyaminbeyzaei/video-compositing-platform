@@ -1,11 +1,11 @@
 # web: the live page
 
-Draws an object walking on a background video, with its shadow, in one WebGL 2 fragment shader. Object and background are picked separately from the clips listed in `web/clips.json` (names of folders in `data/clips/`, written by hand), so any object can stand on any background.
+Draws an object walking on a background video, with its shadow, in one WebGL 2 fragment shader. Object and background are picked separately from the clips listed in `web/clips.json` (written by hand: a name means the folder `data/clips/<name>/`, `{"name": "lawn-v1-prepared", "path": "data/prepared/lawn-v1"}` names another folder), so any object can stand on any background. Only clips with an object sheet are offered as objects; a background prepared from a plain video (`prep/README.md`) is offered as a background only.
 
-- **Background:** `data/clips/<bg>/atlas.mp4` (layout in `render/README.md`), rows 0 to 719 and the frame code. This video is the only clock. Its object tiles are ignored. Camera, sun, size and frame count come from the background's `clip.json`, the walk for the benchmark and the capture from its `track.json`, and the shadow darkness from `web/clips/<bg>.json`.
+- **Background:** `<folder>/atlas.mp4` (layout in `render/README.md`), rows 0 to 719 and the frame code. This video is the only clock. Its object tiles are ignored. Camera, sun, size and frame count come from the background's `clip.json`, the walk for the benchmark and the capture from its `track.json`, and the shadow darkness from `web/clips/<bg>.json`.
 - **Object:** `data/clips/<obj>/object_sheet.png`, the object's loop as one picture (premultiplied colour, exact alpha), loaded once into a texture. Background frame i shows object frame i mod the loop length. Foot point, pixels per metre and the sun it was lit by come from the object's `clip.json`.
 
-The object is drawn as a flat card facing the camera. Its shadow uses the same picture on a second card that stands on the foot point and faces the background's sun, so the shadow has the object's full width. The shadow darkens each colour channel by the ratio in `web/clips/<bg>.json`, measured from the reference with `tools/shadow_ratio.py` (below), and its edge gets softer with height above the ground. A background whose `clip.json` has `"sun": null`, or that has no `web/clips/<bg>.json`, is drawn without a shadow, and the H overlay says so.
+The object is drawn as a flat card facing the camera. Its shadow uses the same picture on a second card that stands on the foot point and faces the background's sun, so the shadow has the object's full width. The shadow darkens each colour channel by the ratio in `web/clips/<bg>.json`, measured from the reference with `tools/shadow_ratio.py` (below), and its edge gets softer with height above the ground. A background whose `clip.json` has `"sun": null` and no saved sun gets a default sun (45° high, from the upper left behind the camera), and one without a measured darkness gets 0.65; the H overlay then says "shadow: default". For a prepared background the overlay says the camera is estimated and lists the `warnings`.
 
 An object lit by one sun on a background lit by another has its bright side on the wrong side; the H overlay shows the angle between the two suns. A missing or broken input file shows its error in the overlay.
 
@@ -25,7 +25,7 @@ From the repository root (the page loads `data/clips/`, see `render/README.md`):
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-Open `http://127.0.0.1:8000/web/` in Chrome.
+Open `http://127.0.0.1:8000/web/` in Chrome. (Another port, such as 8011, works the same; the tools take `--port`.)
 
 ## Keys
 
@@ -34,9 +34,30 @@ Open `http://127.0.0.1:8000/web/` in Chrome.
 | W / S | move away from / towards the camera, 2 m/s |
 | A / D | move left / right, 2 m/s (also 2 m/s with two keys held) |
 | O / B | next object / next background in `web/clips.json` |
-| H | show or hide the clip names, X, Z, frames per second, the foot pixel, the angle between the two suns, and why there is no shadow |
+| H | show or hide the clip names, X, Z, frames per second, the foot pixel, the angle between the two suns, the set-up values, and whether the shadow or the camera is a default or an estimate |
 
 The two lists under the picture pick the object and the background too. On a switch the object keeps its ground position if its foot is inside the new picture; otherwise it goes to the background's first walk position (`track.json` frame 0). The object starts at X = 0, Z = 8 m and stays inside X from −6 to 6 and Z from 4 to 30. Speed follows the video's clock, not the screen's frame rate.
+
+## Set-up of a pair
+
+Estimation gets the horizon, the object's size, the field of view and the sun wrong, so they are corrected once per background and object, then frozen. The keys work while the video plays and are listed under the picture; Shift gives steps ten times smaller. Values: estimate < `"setup"` and `"objects"` in `web/clips/<bg>.json` < the browser's `localStorage` (written by P).
+
+| Keys | Changes | Step |
+|---|---|---|
+| `[` / `]` | horizon up / down (camera tilt θ); a red line shows the horizon for 1.5 s | 1 px |
+| `-` / `=` | object height H, so the ratio H / h (camera height) | 0.01 m |
+| `,` / `.` | f down / up (wider / narrower view); θ follows so the horizon row stays | 10 px |
+| `;` / `'` | sun turns left / right around the vertical | 5° |
+| `9` / `0` | sun lower / higher (longer / shorter shadow), 2° to 89° | 2° |
+| `7` / `8` | shadow darker / lighter: the same step on all three channel ratios, 0.3 to 1.0 | 0.02 |
+| P | save: keeps the values in `localStorage` and shows them as text with a copy button | |
+| R | back to the estimates (P saves that) | |
+
+1. Open the pair, for example `http://127.0.0.1:8000/web/?obj=lawn-v1&bg=lawn-v1-prepared`, and press H.
+2. `[` `]` until the red line lies on the horizon (where the flat ground would meet the sky).
+3. `-` `=` until the object has the right size next to something of known size; `,` `.` until it moves the right distance when walking with W and S.
+4. `;` `'` and `9` `0` until the shadow points like the shadows in the video; `7` `8` until it is as dark.
+5. P, copy, then `.venv/bin/python tools/save_setup.py <bg>`, paste, Ctrl+D: merges the text into `web/clips/<bg>.json` to be committed.
 
 ## Modes
 
