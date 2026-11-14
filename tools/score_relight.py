@@ -9,7 +9,8 @@ input and the rendered truth: the shadows and shading that moved.
 - park-sunturn-v1: park-v1's background (the same scene as still 0) relit to the suns of stills 1 to 4 (15 deg apart),
   with ?gbuffer=exact and estimated; and with the fox standing at its frame-51 place, against reference/ (--fox).
 The server must already run (web/README.md). Captures go to data/out/relight/, made anew on every run.
-Usage: .venv/bin/python tools/score_relight.py [--port 8000] [--fox]"""
+--bg: another background with park-v1's picture and gbuffer/ (prep/README.md, Depth for occlusion) for the park rows.
+Usage: .venv/bin/python tools/score_relight.py [--port 8000] [--fox] [--bg park-v1]"""
 import argparse
 import json
 import subprocess
@@ -53,6 +54,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--port", default=8000, type=int)
     p.add_argument("--fox", action="store_true", help="also park-sunturn-v1 with the fox against reference/")
+    p.add_argument("--bg", default="park-v1", help="the background for the park rows")
     a = p.parse_args()
     print("| test | relit, whole | do nothing, whole | relit, changed | do nothing, changed | changed share |")
     print("|---|---|---|---|---|---|")
@@ -65,10 +67,11 @@ def main():
         print(row(f"lawn-sunmove-v1 frame 0 to {k} ({turn:.1f} deg), estimated", before, page,
                   load(sm / f"background/{k:04d}.png"), load(sm / "background/0000.png")))
     st = CLIPS / "park-sunturn-v1"
+    tag = "" if a.bg == "park-v1" else f"{a.bg}-"  # keeps the default run's captures
     for kind in ("exact", "estimated"):
-        before = capture(f"park-{kind}-0", f"obj=park-v1&bg=park-v1&noobject=1&gbuffer={kind}", 0, a.port)
+        before = capture(f"{tag}park-{kind}-0", f"obj=park-v1&bg={a.bg}&noobject=1&gbuffer={kind}", 0, a.port)
         for k in range(1, 5):
-            page = capture(f"park-{kind}-{k}", f"obj=park-v1&bg=park-v1&noobject=1&gbuffer={kind}&turn={15 * k},0", 0,
+            page = capture(f"{tag}park-{kind}-{k}", f"obj=park-v1&bg={a.bg}&noobject=1&gbuffer={kind}&turn={15 * k},0", 0,
                            a.port)
             print(row(f"park-sunturn-v1 still 0 to {k} ({15 * k} deg), {kind}", before, page,
                       load(st / f"background/{k:04d}.png"), load(st / "background/0000.png")))

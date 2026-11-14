@@ -1,16 +1,14 @@
 # The background's surface data (G-buffer) for relighting it on the page (web/README.md, The user's light): per pixel how
 # far away it is and which way it faces, estimated once from the colour picture and frozen.
-# Run: prep/.venv/bin/python prep/gbuffer.py <clip or prepared name> [--exact]
+# Run: prep/.venv/bin/python prep/gbuffer.py <clip or prepared name> [--exact] [--method agree|fit]
 #   -> <folder>/gbuffer/depth.png, normal.png (alpha: how dark the picture is, write_normals) and gbuffer.json (with the
 #      camera it was made with; with --exact: depth_exact.png, normal_exact.png from the
 #      rendered clip's depth/0000.exr instead, for comparison)
-# <folder> is data/clips/<name>/ if it exists, else data/prepared/<name>/. Depth: Depth Anything V2 on plate.png (a
-# prepared background) or background/0000.png (a rendered clip), fitted to the ground as prep/depth.py does, written in
-# the depth PNG format (tools/make_depth_png.py). Normals: world space (X right, Y up, Z forward) as n * 0.5 + 0.5, from
+# <folder> is data/clips/<name>/ if it exists, else data/prepared/<name>/. Depth: prep/depth.py's estimate (same method
+# choice) on plate.png (a prepared background) or background/0000.png (a rendered clip), written in the depth PNG format
+# (tools/make_depth_png.py). Normals: world space (X right, Y up, Z forward) as n * 0.5 + 0.5, from
 # the depth's slope after a 5 px median (keeps edges). Ground pixels are exactly (0, 1, 0) and their depth is the flat
-# ground's: below the horizon, and zc within GROUND_TOL of the flat ground's (the page's occlusion rule) or 1/zc rising
-# up the picture at least GROUND_SLOPE times as fast as the flat ground's (monocular depth squeezes far ground nearer,
-# but it still recedes; a standing thing does not). Sky and anything else beyond FAR have alpha 0, "do not relight",
+# ground's where prep/depth.py's ground_mask finds the ground. Sky and anything else beyond FAR have alpha 0, "do not relight",
 # and an infinite depth, so they cast no shadow.
 import argparse, json, os, sys
 
@@ -18,14 +16,12 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import median_filter
 
-from background import ROOT, dav2_cached
-from depth import camera, fit, ground_zc, made_with
+from background import ROOT
+from depth import camera, estimate, ground_mask, ground_zc, made_with
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from make_depth_png import depth_png, read_exr
 
-GROUND_TOL = 0.05   # share of zc: wider than the page's occlusion band, monocular depth is soft
-GROUND_SLOPE = 0.35  # tuned on park-v1 against the exact depth's ground
 FAR = 12.0          # metres: beyond, monocular depth is too squeezed to light from (park-v1's backdrop comes out at 13 m)
 
 
@@ -44,13 +40,6 @@ def one_sided(p, axis):
     back = p - np.roll(p, 1, axis)
     use_fwd = np.linalg.norm(fwd, axis=-1, keepdims=True) < np.linalg.norm(back, axis=-1, keepdims=True)
     return np.where(use_fwd, fwd, back)
-
-
-def ground_mask(zc, cam):
-    zg = ground_zc(cam, *zc.shape)
-    inv = median_filter(1 / zc, size=5)  # median of 1/zc: sky (1/zc = 0) stays sky
-    slope = median_filter(np.gradient(inv, axis=0), size=5) * cam["f"] * cam["h"] / np.cos(np.radians(cam["theta_deg"]))
-    return np.isfinite(zg) & ((np.abs(zc - zg) < GROUND_TOL * zg) | (slope > GROUND_SLOPE))
 
 
 def normals(zc, cam, ground):
@@ -88,6 +77,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("name", help="a folder in data/clips/ or data/prepared/")
     p.add_argument("--exact", action="store_true", help="the rendered clip's exact depth (depth/0000.exr), for comparison")
+    p.add_argument("--method", choices=["agree", "fit"], default="agree", help="the estimate's (prep/depth.py)")
     a = p.parse_args()
     folder = os.path.join(ROOT, "data", "clips", a.name)
     if not os.path.isdir(folder):
@@ -98,10 +88,7 @@ def main():
     if a.exact:
         zc, kind = read_exr(f"{folder}/depth/0000.exr"), "exact"
     else:
-        inv_model = 1 / np.maximum(dav2_cached(rgb, f"{folder}/cache"), 1e-6)
-        ka, kb, err, share = fit(inv_model, 1 / ground_zc(cam, *rgb.shape[:2]))
-        print(f"fit on {100 * share:.1f} % of the picture; ground zc median error after the fit {100 * err:.2f} %")
-        zc, kind = 1 / np.maximum(ka * inv_model + kb, 1e-10), "estimated"
+        zc, kind = estimate(rgb, cam, f"{folder}/cache", a.method), "estimated"
     ground = ground_mask(zc, cam)
     n = normals(zc, cam, ground)
     zc = np.where(ground, ground_zc(cam, *zc.shape), zc)
@@ -114,7 +101,7 @@ def main():
     info_path = f"{out}/gbuffer.json"
     info = json.load(open(info_path)) if os.path.exists(info_path) else {}
     info[kind] = {"inv_zc_max": inv_max, "depth": f"depth{suffix}.png", "normal": f"normal{suffix}.png",
-                  "camera": made_with(cam)}  # prep/pair.py makes it again when the camera changes
+                  "camera": made_with(cam), **({} if a.exact else {"method": a.method})}  # prep/pair.py makes it again when the camera changes
     json.dump(info, open(info_path, "w"), indent=1)
     ground = np.all(n == [0, 1, 0], -1).mean()
     print(f"{out}: {kind}; ground {100 * ground:.1f} %, no normal {100 * (~np.any(n != 0, -1)).mean():.1f} %, "

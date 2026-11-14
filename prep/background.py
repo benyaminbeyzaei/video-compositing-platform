@@ -116,12 +116,12 @@ def depthpro(plate):
     return r["predicted_depth"].numpy().astype(np.float64), float(r["focal_length"])
 
 
-def dav2(plate):
-    """Metric depth from Depth Anything V2 (outdoor); no focal length."""
+def dav2(plate, repo=DAV2):
+    """Metric depth from Depth Anything V2 (outdoor); no focal length. Another repo: that model's output (prep/depth.py)."""
     import torch
     from transformers import AutoImageProcessor, AutoModelForDepthEstimation
-    proc = AutoImageProcessor.from_pretrained(DAV2)
-    model = AutoModelForDepthEstimation.from_pretrained(DAV2).eval()
+    proc = AutoImageProcessor.from_pretrained(repo)
+    model = AutoModelForDepthEstimation.from_pretrained(repo).eval()
     with torch.no_grad():
         outputs = model(**proc(images=Image.fromarray(plate), return_tensors="pt"))
     r = proc.post_process_depth_estimation(outputs, target_sizes=[plate.shape[:2]])[0]
@@ -177,11 +177,12 @@ def cached(path, run):
     return [np.asarray(x, np.float64) for x in out]
 
 
-def dav2_cached(plate, cache):
+def dav2_cached(plate, cache, repo=DAV2):
     """Depth Anything V2 on the plate, kept in the folder cache under a hash of the plate (background.py, depth.py and
     gbuffer.py all need it for the same plate)."""
     key = hashlib.sha1(plate.tobytes()).hexdigest()[:8]
-    return cached(f"{cache}/dav2-{key}.npz", lambda: [dav2(plate)])[0]
+    name = "dav2" if repo == DAV2 else repo.split("/")[-1].lower()
+    return cached(f"{cache}/{name}-{key}.npz", lambda: [dav2(plate, repo)])[0]
 
 
 def input_record(video):
