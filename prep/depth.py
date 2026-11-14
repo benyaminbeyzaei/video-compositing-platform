@@ -1,7 +1,7 @@
 # Depth of a prepared background for occlusion on the page: Depth Anything V2 on plate.png, mapped onto the flat ground
 # the camera sees, written as the depth PNG of tools/make_depth_png.py.
 # Run: prep/.venv/bin/python prep/depth.py <prepared name> <page name> [--method agree|fit]
-#   -> data/prepared/<prepared name>/depth/0000.png, depth/0000.json (the camera and method it was made with) and
+#   -> data/prepared/<prepared name>/depth/0000.png, depth/0000.json (the camera and recipe it was made with) and
 #      {"depth": ...} in web/clips/<page name>.json
 # Monocular depth has an unknown scale and offset (and squeezes far things nearer), so it is tied to the ground the camera
 # predicts, zc_ground = h / (q cos theta + sin theta) (render/README.md). Method "agree" (the default, chosen by
@@ -53,6 +53,15 @@ def ground_mask(zc, cam):
     return np.isfinite(zg) & ((np.abs(zc - zg) < GROUND_TOL * zg) | (slope > GROUND_SLOPE))
 
 
+METHOD = "agree"  # the default method
+VERSION = 1       # one more each time a method's output changes, so prep/pair.py remakes depths made by an older recipe
+
+
+def recipe(method=METHOD):
+    """The method and version an output was made with, stored beside it (prep/pair.py compares it with recipe())."""
+    return {"method": method, "version": VERSION}
+
+
 def made_with(cam):
     """The camera values an output depends on, stored beside it so prep/pair.py can tell when it is out of date."""
     return {k: cam[k] for k in ("f", "theta_deg", "h")}
@@ -94,7 +103,7 @@ def monotone(x, cam):
     return 1 / np.maximum(y, 1e-10)  # 1/zc <= 0: infinitely far
 
 
-def estimate(rgb, cam, cache, method="agree"):
+def estimate(rgb, cam, cache, method=METHOD):
     """zc of the picture by the method; prints the ground's leftover error. cache: the folder for the model's output."""
     if method == "fit":
         x = 1 / np.maximum(dav2_cached(rgb, cache), 1e-6)
@@ -119,7 +128,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("name", help="folder in data/prepared/ with plate.png and clip.json")
     p.add_argument("page_name", help="the background's name in web/clips.json (the scale goes into web/clips/<it>.json)")
-    p.add_argument("--method", choices=["agree", "fit"], default="agree")
+    p.add_argument("--method", choices=["agree", "fit"], default=METHOD)
     a = p.parse_args()
     folder = os.path.join(ROOT, "data", "prepared", a.name)
     plate = np.asarray(Image.open(f"{folder}/plate.png").convert("RGB"))
@@ -127,7 +136,7 @@ def main():
     zc = estimate(plate, cam, f"{folder}/cache", a.method)
     os.chdir(ROOT)  # write_depth_png writes web/clips/<page name>.json relative to the repository root
     write_depth_png(zc, f"{folder}/depth/0000.png", a.page_name)
-    json.dump({"camera": made_with(cam), "method": a.method}, open(f"{folder}/depth/0000.json", "w"))
+    json.dump({"camera": made_with(cam), "recipe": recipe(a.method)}, open(f"{folder}/depth/0000.json", "w"))
 
 
 if __name__ == "__main__":

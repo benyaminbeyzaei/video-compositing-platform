@@ -5,12 +5,12 @@
 #          [--object-height M] [--camera-height M] [--depth] [--force] [--port 8000]
 #      -> data/prepared/<pair>-bg/, data/prepared/<pair>-obj/
 # Reads nothing but the two videos. A step whose output exists is skipped unless --force; the G-buffer and the depth are
-# also made again when the camera they were made with (stored beside them) is not the current one. A name made from other
-# videos stops the run, unless --force.
+# also made again when the camera or the depth recipe they were made with (stored beside them) is not the current one.
+# A name made from other videos stops the run, unless --force.
 import argparse, json, os, subprocess, sys, time
 
 from background import check_input, input_record, probe
-from depth import camera, made_with
+from depth import camera, made_with, recipe
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREP = os.path.join(ROOT, "data", "prepared")
@@ -101,10 +101,14 @@ def main():
             json.dump(clip, fh, indent=2)
     cam = made_with(camera(f"{PREP}/{bg}", bg))  # the estimate, or the saved set-up's f and theta_deg
 
-    def stale(record, made):  # depth and G-buffer are baked with the camera: made again when it changed (or is unknown)
-        return not os.path.exists(record) or made(json.load(open(record))) != cam
+    def stale(label, record, part):  # depth and G-buffer are baked with the camera and a recipe: made again when either changed
+        made = part(json.load(open(record))) if os.path.exists(record) else {}
+        why = [k for k, now in (("camera", cam), ("recipe", recipe())) if made.get(k) != now]
+        if why and os.path.exists(record):
+            print(f"{label}: made again, the {' and the '.join(why)} changed")
+        return bool(why)
     gb = f"{PREP}/{bg}/gbuffer/gbuffer.json"
-    step("gbuffer", gb, lambda: ["prep/gbuffer.py", bg], a.force or stale(gb, lambda d: d.get("estimated", {}).get("camera")))
+    step("gbuffer", gb, lambda: ["prep/gbuffer.py", bg], a.force or stale("gbuffer", gb, lambda d: d.get("estimated", {})))
     height = ["--height", str(a.object_height)] if a.object_height else []
     cut = step("object", f"{PREP}/{obj}/clip.json",
                lambda: ["prep/object.py", object_input(a.object, a.name, clip["fps"]), obj, *height], a.force)
@@ -129,7 +133,7 @@ def main():
 
     if a.depth or os.path.exists(f"{PREP}/{bg}/depth/0000.png"):  # an existing depth must follow the camera too
         step("depth", f"{PREP}/{bg}/depth/0000.png", lambda: ["prep/depth.py", bg, bg],
-             a.force or stale(f"{PREP}/{bg}/depth/0000.json", lambda d: d["camera"]))
+             a.force or stale("depth", f"{PREP}/{bg}/depth/0000.json", lambda d: d))
     print(f"done in {time.time() - start:.0f} s. Start the server from {ROOT}:\n"
           f"  python3 -m http.server {a.port} --bind 127.0.0.1\n"
           f"then open http://127.0.0.1:{a.port}/web/?obj={obj}&bg={bg}&normals=model")

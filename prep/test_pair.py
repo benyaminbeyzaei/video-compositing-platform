@@ -1,4 +1,4 @@
-# Checks prep/pair.py's size logic, its reused-name stop and its camera records without running any model: every step's
+# Checks prep/pair.py's size logic, its reused-name stop and its camera and recipe records without running any model: every step's
 # output exists, so each is skipped. Run: prep/.venv/bin/python prep/test_pair.py      (prints ok)
 import contextlib, io, json, os, sys, tempfile
 
@@ -25,8 +25,8 @@ def make_pair(root):
     bg = {"fps": 30, "camera": CAM, "warnings": [], "confidence": "low"}
     obj = {"object_height": 0.6, "tile": {"px_per_m": 181.667}}
     for name, data in (("t-bg/clip.json", bg), ("t-obj/clip.json", obj),
-                       ("t-bg/gbuffer/gbuffer.json", {"estimated": {"camera": pair.made_with(CAM)}}),
-                       ("t-bg/depth/0000.json", {"camera": pair.made_with(CAM)})):
+                       ("t-bg/gbuffer/gbuffer.json", {"estimated": {"camera": pair.made_with(CAM), "recipe": pair.recipe()}}),
+                       ("t-bg/depth/0000.json", {"camera": pair.made_with(CAM), "recipe": pair.recipe()})):
         json.dump(data, open(os.path.join(pair.PREP, name), "w"))
     for name in ("t-obj/object_normal_model_sheet.png", "t-bg/light.json", "t-bg/depth/0000.png", "../bg.mp4", "../obj.mp4"):
         open(os.path.join(pair.PREP, name), "w").close()
@@ -60,6 +60,21 @@ def test_camera_change_remakes_depth_and_gbuffer():
             assert ran == ["gbuffer", "depth"], ran
         finally:
             pair.step = real_step
+
+
+def test_older_recipe_remakes_depth_and_gbuffer():
+    with tempfile.TemporaryDirectory() as root:
+        make_pair(root)
+        pair.update_json(f"{pair.PREP}/t-bg/depth/0000.json", lambda d: d.update(recipe=pair.recipe("fit")))
+        pair.update_json(f"{pair.PREP}/t-bg/gbuffer/gbuffer.json", lambda d: d["estimated"].pop("recipe"))  # before plan 022
+        ran, real_step = [], pair.step
+        pair.step = lambda label, output, args, force: ran.append(label) if force or not os.path.exists(output) else None
+        try:
+            printed = run("--depth")
+        finally:
+            pair.step = real_step
+        assert ran == ["gbuffer", "depth"], ran
+        assert "depth: made again, the recipe changed" in printed and "gbuffer: made again, the recipe changed" in printed, printed
 
 
 def test_new_object_video_drops_saved_size():
@@ -105,6 +120,7 @@ def test_reused_name_stops_and_force_replaces():
 if __name__ == "__main__":
     test_height_round_trip_and_low_confidence_note()
     test_camera_change_remakes_depth_and_gbuffer()
+    test_older_recipe_remakes_depth_and_gbuffer()
     test_new_object_video_drops_saved_size()
     test_reused_name_stops_and_force_replaces()
     print("ok")

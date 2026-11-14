@@ -75,12 +75,12 @@ Not written by `tools/evaluate.py`: `prep/score_light.py` on the captures in `da
 
 Sun strength from the estimate against the truth: cloud largest difference 0.0265 at frame 104, mean 0.0126, lag 0 frames; sunmove (strength truly constant, the sun turns) read as up to 1.29, largest difference 0.292. On the moving-sun clip the estimate is worse than no file (5.149 against 4.920): a turn is read as brightening. With nothing set the cloud errors are high for every light because the estimated focal length is 9.4 % short and the object lands away from the true box (`prep/README.md`, plan 017); the light still lowers them.
 
-## Background relighting (plan 018)
+## Background relighting (plans 018, 022)
 
 Not written by `tools/evaluate.py`: `.venv/bin/python tools/score_relight.py --fox` (captures in `data/out/relight/`). The light keys turn the light; the page relights the background from its G-buffer (`web/README.md`, The background follows the light) and is compared with the rendered truth under that light. "Do nothing" is the page's own unrelit picture, so the video encoding's error is in both. Whole picture, and "changed": only the pixels that change between the rendered input and the rendered truth (8 x 8 blocks whose mean change is above 8), the moved shadows and shading; "changed share" is their share of the picture. Mean absolute difference, 0-255; lower is better.
 
 - **lawn-sunmove-v1:** frame 0's background relit to the sun of frames 50, 100, 149 (the sun turns 60° at the same height); the truth is that frame's background.
-- **park-sunturn-v1:** park-v1's background relit to the suns of stills 1 to 4 (15° steps), with the rendered depth (`?gbuffer=exact`) and with the depth estimated from the picture (the default); the truth is `render/park_v1.py --sunturn`. "With the fox": the fox standing at its frame-51 place behind the trunk, against `reference/`.
+- **park-sunturn-v1:** park-v1's background relit to the suns of stills 1 to 4 (15° steps), with the rendered depth (`?gbuffer=exact`) and with the depth estimated from the picture (the default; the estimated G-buffer remade with plan 021's depth in plan 022, the old one in `data/out/p022-old-gbuffer/`); the truth is `render/park_v1.py --sunturn`. "With the fox": the fox standing at its frame-51 place behind the trunk, against `reference/`.
 
 | test | relit, whole | do nothing, whole | relit, changed | do nothing, changed | changed share |
 |---|---|---|---|---|---|
@@ -91,20 +91,20 @@ Not written by `tools/evaluate.py`: `.venv/bin/python tools/score_relight.py --f
 | park-sunturn-v1 still 0 to 2 (30 deg), exact | 3.294 | 3.429 | 9.992 | 11.539 | 14.2 % |
 | park-sunturn-v1 still 0 to 3 (45 deg), exact | 3.880 | 4.060 | 10.670 | 12.057 | 19.3 % |
 | park-sunturn-v1 still 0 to 4 (60 deg), exact | 4.397 | 4.567 | 11.513 | 12.683 | 21.7 % |
-| park-sunturn-v1 still 0 to 1 (15 deg), estimated | 2.772 | 2.705 | 10.928 | 11.778 | 7.0 % |
-| park-sunturn-v1 still 0 to 2 (30 deg), estimated | 3.488 | 3.429 | 10.719 | 11.539 | 14.2 % |
-| park-sunturn-v1 still 0 to 3 (45 deg), estimated | 4.155 | 4.060 | 11.454 | 12.057 | 19.3 % |
-| park-sunturn-v1 still 0 to 4 (60 deg), estimated | 4.746 | 4.567 | 12.298 | 12.683 | 21.7 % |
+| park-sunturn-v1 still 0 to 1 (15 deg), estimated | 2.698 | 2.705 | 11.034 | 11.778 | 7.0 % |
+| park-sunturn-v1 still 0 to 2 (30 deg), estimated | 3.343 | 3.429 | 10.320 | 11.539 | 14.2 % |
+| park-sunturn-v1 still 0 to 3 (45 deg), estimated | 3.919 | 4.060 | 10.868 | 12.057 | 19.3 % |
+| park-sunturn-v1 still 0 to 4 (60 deg), estimated | 4.461 | 4.567 | 11.739 | 12.683 | 21.7 % |
 | park-sunturn-v1 with the fox, still 1, exact | 2.732 | 2.770 | 10.998 | 11.969 | 7.2 % |
 | park-sunturn-v1 with the fox, still 2, exact | 3.335 | 3.464 | 10.159 | 11.647 | 14.4 % |
 | park-sunturn-v1 with the fox, still 3, exact | 3.935 | 4.107 | 10.835 | 12.171 | 19.6 % |
 | park-sunturn-v1 with the fox, still 4, exact | 4.456 | 4.651 | 11.632 | 12.860 | 22.1 % |
-| park-sunturn-v1 with the fox, still 1, estimated | 2.829 | 2.770 | 11.177 | 11.969 | 7.2 % |
-| park-sunturn-v1 with the fox, still 2, estimated | 3.529 | 3.464 | 10.875 | 11.647 | 14.4 % |
-| park-sunturn-v1 with the fox, still 3, estimated | 4.210 | 4.107 | 11.612 | 12.171 | 19.6 % |
-| park-sunturn-v1 with the fox, still 4, estimated | 4.802 | 4.651 | 12.400 | 12.860 | 22.1 % |
+| park-sunturn-v1 with the fox, still 1, estimated | 2.757 | 2.770 | 11.278 | 11.969 | 7.2 % |
+| park-sunturn-v1 with the fox, still 2, estimated | 3.383 | 3.464 | 10.479 | 11.647 | 14.4 % |
+| park-sunturn-v1 with the fox, still 3, estimated | 3.973 | 4.107 | 11.025 | 12.171 | 19.6 % |
+| park-sunturn-v1 with the fox, still 4, estimated | 4.523 | 4.651 | 11.859 | 12.860 | 22.1 % |
 
-- With the rendered depth it beats doing nothing on all four stills, whole and changed; with the estimated depth it beats it on the changed pixels of all four and loses 0.06 to 0.18 on the whole picture: the estimated normals of the bench and leaves are about 51° off (`prep/README.md`), which shows as speckles and green edges.
+- With the rendered depth it beats doing nothing on all four stills, whole and changed. With the estimated depth (plan 021's) it now does too: whole picture 2.698, 3.343, 3.919, 4.461 against 2.705, 3.429, 4.060, 4.567, changed pixels 11.034, 10.320, 10.868, 11.739 against 11.778, 11.539, 12.057, 12.683; with the fox 4.523 against 4.651 at still 4. Before plan 022 (the old depth, `--method fit`) it lost 0.06 to 0.18 on the whole picture (2.772, 3.488, 4.155, 4.746) and was better on the changed pixels at 15° only (10.928 now 11.034). The estimated normals of the tree and bench are 29.4° from the exact ones on park-v1 (49.6° before, plan 022); in the light demo (`tools/demo.mjs`, light) the speckles on the bench and the green flecks around the trunk's foot are gone, and the bench casts a soft shadow.
 - The empty lawn is exactly a tie: its ground is flat, so the shading model sees nothing change when the sun turns at the same height. The truth does change (up to 5 % brighter by frame 149): grass reflects more towards the sun, which a Lambertian model cannot do.
 - What the stills show (still 4, 60°): the tree's crown is mostly above the picture, so its old shadow stays as a ghost on the left and its new shadow on the right is only the trunk's line and the visible branches, dotted; the bench's new shadow is faint. These two cover most of the "changed" pixels, so the remaining error there is large.
 - The fox placed in the turned trunk shadow (`data/out/p018-fox-in-shadow-turn60/`, X 1.83, Z 10.37) is 5 to 6 % darker per channel than with `?bgrelight=0`: its foot lands in the dotted, partly lit part of the new shadow.
