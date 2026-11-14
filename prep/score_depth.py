@@ -2,7 +2,7 @@
 # exact depth. Only for our rendered scenes (prep/README.md, Depth for occlusion).
 # Run: prep/.venv/bin/python prep/score_depth.py --run <model>     one model on every still, raw output cached in
 #                                                                   data/prepared/p021-depth-test/<scene>/<model>.npz
-#      prep/.venv/bin/python prep/score_depth.py --table models|align|layer|edge|band|final [--models a,b,c]
+#      prep/.venv/bin/python prep/score_depth.py --table models|align|layer|edge|band|final|rows [--models a,b,c]
 #                                       the tables of prep/README.md (--models: the best models, best first)
 import argparse, json, os, resource, sys, time
 
@@ -11,7 +11,7 @@ from PIL import Image
 from scipy.ndimage import binary_erosion, distance_transform_edt, label, median, uniform_filter
 
 from background import ROOT  # also points HF_HOME at data/weights/hf
-from depth import GROUND_TOL, fit, ground_mask, ground_zc, monotone
+from depth import GROUND_TOL, fit, ground_mask, ground_zc, monotone, rows_from_models
 from gbuffer import normals
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -119,16 +119,26 @@ def visible(z, zg, zo, band):
     return np.maximum(smoothstep(-band * zo, band * zo, z - zo), 1 - smoothstep(band, 2 * band, np.abs(z - zg) / zg))
 
 
-def card_share(z, zg, cam, x, zw, band, size=(0.4, 0.6)):
-    """Visible share of an upright card size[0] wide and size[1] tall standing at ground point (x, zw), or None when it
-    is not wholly in the picture. Projection as render/common.py's Clip.project."""
+def card_box(cam, x, zw, shape, size=(0.4, 0.6)):
+    """Rows r0:r1, columns c0:c1 and foot row of an upright card size[0] wide and size[1] tall standing at ground point
+    (x, zw), or None when it is not wholly in the picture. Projection as render/common.py's Clip.project."""
     t = np.radians(cam["theta_deg"])
     proj = lambda px, y: (cam["cx"] + cam["f"] * px / ((cam["h"] - y) * np.sin(t) + zw * np.cos(t)),
                           cam["cy"] + cam["f"] * ((cam["h"] - y) * np.cos(t) - zw * np.sin(t)) / ((cam["h"] - y) * np.sin(t) + zw * np.cos(t)))
     (u0, vb), (u1, vt) = proj(x - size[0] / 2, 0), proj(x + size[0] / 2, size[1])
     r0, r1, c0, c1 = int(round(vt)), int(round(vb)), int(round(u0)), int(round(u1))
-    if r0 < 0 or c0 < 0 or r1 > z.shape[0] or c1 > z.shape[1] or r1 <= r0 or c1 <= c0:
+    if r0 < 0 or c0 < 0 or r1 > shape[0] or c1 > shape[1] or r1 <= r0 or c1 <= c0:
         return None
+    return r0, r1, c0, c1, vb
+
+
+def card_share(z, zg, cam, x, zw, band):
+    """Visible share of the card of card_box with the page's metric test, or None when it is not wholly in the picture."""
+    box = card_box(cam, x, zw, z.shape)
+    if box is None:
+        return None
+    r0, r1, c0, c1, _ = box
+    t = np.radians(cam["theta_deg"])
     zo = cam["h"] * np.sin(t) + zw * np.cos(t)
     b = band[r0:r1, c0:c1] if np.ndim(band) else band
     return float(visible(z[r0:r1, c0:c1], zg[r0:r1, c0:c1], zo, b).mean())
@@ -307,6 +317,106 @@ def snap(z, rgb, r=4, eps=1e-3):
     return 1 / np.maximum(guided(1 / z, g, r, eps), 1e-10)
 
 
+# ---- ordering by ground row (plan 024) ----
+WRONG = [(1.8, 15), (1.8, -15)]  # a wrong camera: focal length times this, horizon moved by this many rows
+
+
+def wrong_camera(cam, k, dv):
+    """cam with f times k and the horizon row cy - f tan(theta) moved by dv rows."""
+    horizon = cam["cy"] - cam["f"] * np.tan(np.radians(cam["theta_deg"])) + dv
+    return {**cam, "f": k * cam["f"], "theta_deg": float(np.degrees(np.arctan((cam["cy"] - horizon) / (k * cam["f"]))))}
+
+
+def foot_row(cam, d):
+    """Row (pixel centres at + 0.5, as ground_zc) where the flat ground is d metres away (zc)."""
+    t = np.radians(cam["theta_deg"])
+    return cam["cy"] + cam["f"] * (cam["h"] / d - np.sin(t)) / np.cos(t)
+
+
+def order_rows(g, zt, occ, cam):
+    """The ordering measure for the ground-row test: an object at depth d stands on row foot_row (the true camera puts it
+    there); an occluder pixel is nearer when its ground row is below that (larger). nan (beyond the ground): farther."""
+    return float(np.mean([np.mean((g[occ] > foot_row(cam, d)) == (zt[occ] < d)) for d in DEPTHS]))
+
+
+def order_metric(z, zt, occ, cam, page_cam):
+    """The ordering measure for the metric test when the page's camera is page_cam: the object stands on the same screen
+    row as with the true camera, and page_cam turns that row into its depth (beyond page_cam's horizon: infinitely far)."""
+    zo = [ground_zc(page_cam, int(np.ceil(foot_row(cam, d))) + 1, 1)[-1, 0] for d in DEPTHS]  # the row's own zc
+    return float(np.mean([np.mean((z[occ] < o) == (zt[occ] < d)) for d, o in zip(DEPTHS, zo)]))
+
+
+def band_rows(v, horizon, near, share):
+    """The page's band in rows (web/main.js): near rows, or share of the distance to the horizon, whichever is larger."""
+    return np.maximum(near, share * (v - horizon))
+
+
+def visible_rows(g, rows, vo, horizon, near, share):
+    """The page's visibility (web/main.js, ground-row test) of an object whose foot is on row vo, per background pixel."""
+    bo, bg = band_rows(vo, horizon, near, share), band_rows(rows, horizon, near, share)
+    beyond = np.isnan(g)
+    g = np.where(beyond, -1e6, g)
+    return np.maximum(smoothstep(-bo, bo, vo - g), 1 - smoothstep(bg, 2 * bg, np.abs(g - rows)))
+
+
+def pass_scores_rows(g, zt, cam, s, near, share, band_true=0.015):
+    """pass_scores for the ground-row test; the horizon (for the band only) is the true camera's."""
+    zg = ground_zc(cam, *zt.shape)
+    horizon = cam["cy"] - cam["f"] * np.tan(np.radians(cam["theta_deg"]))
+    rows = np.arange(zt.shape[0])[:, None] + 0.5
+    fe = ft = 0
+    err = []
+    for line in passes(s):
+        pe, pt = [], []
+        for x, zw in line:
+            box = card_box(cam, x, zw, zt.shape)
+            if box is None:
+                continue
+            r0, r1, c0, c1, vb = box
+            pe.append(float(visible_rows(g[r0:r1, c0:c1], rows[r0:r1], vb, horizon, near, share).mean()))
+            pt.append(card_share(zt, zg, cam, x, zw, band_true))
+        if len(pt) > 1:
+            fe, ft = fe + flip_count(pe), ft + flip_count(pt)
+            err += [abs(a - b) for a, b in zip(pe, pt)]
+    return fe, ft, float(np.mean(err))
+
+
+ROWS_MODELS = ["depthpro", "dav2-large"]
+
+
+def rows_table():
+    """Leftover fit error per scene (garden too), the ordering table, and the band's tuning on the simulated passes."""
+    print("| scene | leftover rows: DepthPro, DAV2 Large | ground % | usable | ordering %: ground row | metric, true camera | "
+          + " | ".join(f"metric, f x {k:g}, horizon {dv:+d} px | the same, corrected on the page" for k, dv in WRONG) + " |")
+    print("|---|---|---|---|---|---|" + "---|---|" * len(WRONG))
+    res, gs = [], {}
+    for s in scenes(with_truth=False):
+        rgb, cam, zt, occ = load_scene(s)
+        g, rec = rows_from_models(*[model_inv(s, m) for m in ROWS_MODELS])
+        gs[s] = g
+        head = f"| {s} | {rec['leftover_rows'][0]}, {rec['leftover_rows'][1]} | {100 * rec['ground_share']:.1f} | {rec['rows_ok']} |"
+        if zt is None:
+            print(head + " no truth |" + " |" * (1 + 2 * len(WRONG)))
+            continue
+        r = [order_rows(g, zt, occ, cam), order_metric(agree(s, ROWS_MODELS, cam), zt, occ, cam, cam)]
+        for k, dv in WRONG:  # the depth made with the wrong camera, the page with it too, then corrected on the page
+            w = wrong_camera(cam, k, dv)
+            zw = agree(s, ROWS_MODELS, w)
+            r += [order_metric(zw, zt, occ, cam, w), order_metric(zw, zt, occ, cam, cam)]
+        res.append(r)
+        print(head + " " + " | ".join(f"{100 * v:.1f}" for v in r) + " |", flush=True)
+    print("| **average** | | | | " + " | ".join(f"**{100 * v:.1f}**" for v in np.mean(res, 0)) + " |")
+    print("\nthe band in rows: near rows, share of the distance to the horizon -> flips off (summed), pass share error (mean)")
+    for near in (1, 2, 3, 5, 8):  # the page uses 3 rows and 0.01 (web/main.js)
+        for share in (0.005, 0.01, 0.02, 0.03):
+            fo, e = 0, []
+            for s in scenes():
+                rgb, cam, zt, occ = load_scene(s)
+                fe, ft, err = pass_scores_rows(gs[s], zt, cam, s, near, share)
+                fo, e = fo + abs(fe - ft), e + [err]
+            print(f"near {near} rows, share {share:g}: flips off {fo}, share error {np.mean(e):.3f}", flush=True)
+
+
 # ---- the tables ----
 KEYS = ["order", "edge", "occ_med", "occ_p90", "gnd_med", "gnd_p90", "normal", "share", "flips"]
 HEAD = ("| candidate | ordering % | edge px | occluder med % | occluder p90 % | ground med % | ground p90 % | normal ° | "
@@ -360,7 +470,7 @@ def spread(s, models, cam):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--run", choices=list(MODELS))
-    p.add_argument("--table", choices=["models", "align", "layer", "edge", "band", "final"])
+    p.add_argument("--table", choices=["models", "align", "layer", "edge", "band", "final", "rows"])
     p.add_argument("--models", default="", help="comma-separated models for the later tables, best first")
     a = p.parse_args()
     if a.run:
@@ -396,6 +506,8 @@ def main():
         for k in (2, 3):
             cands[f"median of {', '.join(best[:k])}, monotone"] = lambda s, rgb, cam, k=k: agree(s, best[:k], cam)
         table(cands)
+    if a.table == "rows":
+        rows_table()
     if a.table == "final":  # prep/depth.py's two methods
         table({"old: dav2-metric-base fit (--method fit)": lambda s, rgb, cam: align_fit(model_inv(s, "dav2-metric-base"), cam),
                "new: mean 1/zc of depthpro, dav2-large, monotone (--method agree)":

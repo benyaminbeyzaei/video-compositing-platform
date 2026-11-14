@@ -70,6 +70,8 @@ uniform vec3 sunDir, sunDir0, ambient, sun, sun0;     // light now and at frame 
 uniform mat2 sunCard;                                 // columns p and (sx, sz): ground offset from the foot = a*p + y*(sx, sz)
 uniform bool showObject, showCode, useDepth, hardMask;  // hardMask: the baseline's alpha thresholded at 0.5 (?mask=hard)
 uniform float invZcMax, band;                         // depth PNG scale (tools/make_depth_png.py); band: share of zc
+uniform bool useRows;                                 // depth holds ground rows (prep/depth.py write_rows), not 1/zc
+uniform float rowsScale;
 // Background relighting (web/README.md, The user's light): gdepth, gnormal: the background's frozen G-buffer
 // (prep/gbuffer.py); litTex: the light pass's result, made only when the light changes (litPass) and read by every frame.
 uniform sampler2D gdepth, gnormal, litTex;
@@ -169,7 +171,16 @@ void main() {
   // Occlusion (web/README.md): the background's zc against the object's one zc, softened over a band proportional to depth.
   // ground: 1 where the background is the ground itself, which never hides the object and does take its shadow.
   float ground = 1.0, inFront = 1.0;
-  if (useDepth) {
+  if (useRows) {  // the ground-row test: rows against rows, no camera needed (0: beyond the ground, never hides)
+    vec4 d = texelFetch(depth, ivec2(px), 0);
+    float v = d.r * 65280.0 + d.g * 255.0, rg = v == 0.0 ? -1e6 : (v - 1.0) / rowsScale;
+    float horizon = c.y - f * sinT / cosT, zo = h * sinT + pos.y * cosT;
+    float vo = c.y + f * (h * cosT - pos.y * sinT) / zo;  // the object's foot row on screen
+    // band: 3 rows, or 1 % of the distance to the horizon where one row is many metres (prep/score_depth.py --table rows)
+    float bo = max(3.0, 0.01 * (vo - horizon)), bp = max(3.0, 0.01 * (px.y - horizon));
+    ground = 1.0 - smoothstep(bp, 2.0 * bp, abs(rg - px.y));
+    inFront = smoothstep(-bo, bo, vo - rg);
+  } else if (useDepth) {
     vec4 d = texelFetch(depth, ivec2(px), 0);
     float zb = 1.0 / max((d.r * 65280.0 + d.g * 255.0) / 65535.0 * invZcMax, 1e-10);
     float zg = down > 0.0 ? h / down : 1e10, zo = h * sinT + pos.y * cosT;
@@ -308,10 +319,15 @@ async function loadBackground(name) {
   const light = lightFile?.frames?.length ? lightFile.frames : null;
   // shortcut: the whole atlas is fetched into memory (python's http.server has no Range requests, Chrome cannot seek without them); upgrade for clips of more than a few hundred MB.
   const src = URL.createObjectURL(await getBlob(dir + 'atlas.mp4'));
-  // Depth of the background (one frozen picture) for occlusion, when web/clips/<bg>.json has its scale; ?occlusion=0 turns it off,
-  // and so does "occlusion": "off" in clip.json (an uncertain camera) unless ?occlusion=1.
-  const occlusion = params.get('occlusion') ?? (clip.occlusion === 'off' ? '0' : '1');
-  const depthBitmap = settings?.depth && occlusion !== '0' ? await getBitmap(dir + 'depth/0000.png') : null;
+  // Occlusion (web/README.md): the ground-row test when depth/rows.json says the rows are usable; it needs no camera, so
+  // "occlusion": "off" (a guard for the metric test) does not apply. Otherwise the metric test with the depth picture,
+  // when web/clips/<bg>.json has its scale, unless clip.json says "occlusion": "off" (an uncertain camera) and there is no
+  // ?occlusion=1. ?occlusion=metric forces the metric test, ?occlusion=0 turns both off.
+  const occlusion = params.get('occlusion');
+  const rows = await getOptionalJson(dir + 'depth/rows.json');
+  const useRows = rows?.rows_ok === true && occlusion !== '0' && occlusion !== 'metric';
+  const metric = !useRows && settings?.depth && occlusion !== '0' && (occlusion !== null || clip.occlusion !== 'off');
+  const depthBitmap = useRows ? await getBitmap(dir + 'depth/rows.png') : metric ? await getBitmap(dir + 'depth/0000.png') : null;
   // The G-buffer for relighting the background (prep/gbuffer.py): ?gbuffer=estimated (default) or exact; ?bgrelight=0 off.
   const gbKind = params.get('gbuffer') ?? 'estimated';
   const gb = params.get('bgrelight') === '0' ? null : (await getOptionalJson(dir + 'gbuffer/gbuffer.json'))?.[gbKind] ?? null;
@@ -335,9 +351,13 @@ async function loadBackground(name) {
   depthTex = null;
   if (depthBitmap) {
     depthTex = textureFrom(depthBitmap, 2);
-    gl.uniform1f(u('invZcMax'), settings.depth.inv_zc_max);
+    if (useRows) gl.uniform1f(u('rowsScale'), rows.scale);
+    else gl.uniform1f(u('invZcMax'), settings.depth.inv_zc_max);
   }
-  gl.uniform1i(u('useDepth'), depthTex ? 1 : 0);
+  gl.uniform1i(u('useRows'), useRows ? 1 : 0);
+  gl.uniform1i(u('useDepth'), depthTex && !useRows ? 1 : 0);
+  bg.occlusion = depthTex ? (useRows ? 'rows' : 'metric') : null;
+  bg.rowsAvailable = rows?.rows_ok === true;
   for (const t of gbTex) gl.deleteTexture(t);
   gbTex = gbBitmaps ? gbBitmaps.map((bitmap, k) => textureFrom(bitmap, 4 + k)) : [];
   if (gb) gl.uniform1f(u('gInvZcMax'), gb.inv_zc_max);
@@ -669,7 +689,7 @@ function showInfo() {
     gain ? 'gain ' + gain.map(g => g.toFixed(3)).join(' ') : 'constant'}` : '';
   const bgLine = turn[0] || turn[1] ? `\nbackground: ${bg.gbuffer ? `relit from the ${bg.gbuffer} G-buffer`
     : `not relit (no ${params.get('gbuffer') ?? 'estimated'} G-buffer: prep/gbuffer.py; or ?bgrelight=0)`}` : '';
-  const prepared = bg.clip.prepared ? `${uncertain}\ncamera: estimated (${bg.clip.scale_source ?? ''})${(bg.clip.warnings ?? []).map(w => '\nwarning: ' + w).join('')}` : '';
+  const prepared = bg.clip.prepared ? `${uncertain}${bg.occlusion === 'rows' ? '\nhiding behind things: by ground row (no camera needed)' : ''}\ncamera: estimated (${bg.clip.scale_source ?? ''})${(bg.clip.warnings ?? []).map(w => '\nwarning: ' + w).join('')}` : '';
   overlay.textContent = `${errorText}object ${obj.name}  background ${bg.name}
 X ${state.x.toFixed(2)}  Z ${state.z.toFixed(2)}  ${(1000 / ms).toFixed(1)} fps
 foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
@@ -787,7 +807,7 @@ function report() {
     setup: setup && { horizon_row: horizon(), f: setup.f, object_height: setup.object_height, shadow: setup.shadow,
                       sun_default: setup.sun === DEFAULT_SUN, shadow_default: setup.shadow === DEFAULT_SHADOW },
     switches: Object.fromEntries(['shadow', 'mask', 'occlusion', 'light', 'bgrelight'].map(k => [k, params.get(k)])),
-    occlusion: !!depthTex, depth_available: !!bg?.settings?.depth, gbuffer: bg?.gbuffer ?? null,
+    occlusion: !!depthTex, occlusion_test: bg?.occlusion ?? null, depth_available: !!bg?.settings?.depth || !!bg?.rowsAvailable, gbuffer: bg?.gbuffer ?? null,
     light: bg?.lightFile?.source === 'estimated' ? (bg.light ? 'estimated' : 'steady') : bg?.light ? 'render' : 'steady',
   }, location.origin);
 }

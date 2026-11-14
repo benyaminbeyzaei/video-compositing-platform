@@ -77,7 +77,8 @@ Estimation gets the horizon, the object's size, the field of view and the sun wr
 | `/web/?mask=hard` | the object's alpha thresholded at 0.5 (a hard cut-out edge) |
 | `/web/?obj=lawn-cloud-v1&bg=lawn-cloud-v1&light=off` | frame 0's light in every frame, as if the clip had no `light.json` (no relighting); also ignores a prepared background's estimated `light.json` |
 | `/web/?shadow=0&mask=hard&occlusion=0&light=off` | the plain composite, the baseline of `tools/evaluate.py`: segmentation plus alpha compositing, nothing else |
-| `/web/?obj=park-v1&bg=park-v1&occlusion=0` | occlusion off (the object is drawn over everything); a prepared background with `"occlusion": "off"` (camera confidence low, `prep/README.md`) starts like this and opens the H overlay with a hint; `&occlusion=1` turns it on |
+| `/web/?obj=park-v1&bg=park-v1&occlusion=0` | occlusion off (the object is drawn over everything). A prepared background with usable ground rows (`depth/rows.json`) uses the ground-row test whatever its camera confidence; one without them and with `"occlusion": "off"` (camera confidence low, `prep/README.md`) starts with occlusion off and opens the H overlay with a hint; `&occlusion=1` turns the metric test on |
+| `&occlusion=metric` | the metric test (depth picture against the object's zc) even where ground rows exist, for comparison |
 | `/web/?bg=park-v1&band=0.03` | a wider occlusion edge (share of the depth, default 0.015) |
 | `/web/?obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&normals=model` | the object's normals for shading: `exact` (the engine's `object_normal_sheet.png`, the default), `inflate` or `model` (`prep/normals.py`, from the object's pictures only); an object without that sheet is shaded without normals (one gain per channel) and the overlay says so |
 | `/web/?obj=park-v1&bg=park-v1&turn=60,0&bgrelight=0` | the light keys leave the background as filmed (the page before plan 018) |
@@ -180,6 +181,25 @@ Make the depth PNG from a rendered clip's exact depth, or from a prepared backgr
 ```
 
 Walk the fox behind the trunk: `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1`, then W to about Z 9.6 and A / D along the trunk (H shows X and Z; the trunk stands at X 1.2, Z 9.0, the bench at X −1.7, Z 6.7).
+
+### The ground-row test (plan 024, backgrounds from plain videos)
+
+A prepared background whose `depth/rows.json` says `"rows_ok": true` is tested by ground row instead (`prep/README.md`, Ground rows for occlusion): `depth/rows.png` holds for each pixel the image row at which the flat ground is as far away as that pixel (row × `scale` + 1 in 16 bits, red high byte; 0 = beyond the ground). The object's ground row is the screen row of its foot. Rows against rows, so no focal length, tilt or camera height enters, and `"occlusion": "off"` in `clip.json` (a guard for the metric test on an uncertain camera) does not apply; the H overlay says "hiding behind things: by ground row".
+
+- Visible share = `smoothstep(-b, b, foot row - ground row)` with the band `b` = 3 rows, or 1 % of the distance from the foot row to the horizon row where that is larger.
+- The ground never hides the object: where a pixel's ground row is within its own band of its own row (`b` at that row), the test is skipped. The cast shadow is drawn only there.
+- `?occlusion=0` turns it off, `?occlusion=metric` forces the metric test. Rendered clips have no rows: unchanged, pixel for pixel.
+
+On `eval-park-bg` (park-v1's background prepared as a plain video, camera confidence low, nothing set by hand), with the foot on the screen rows of the true passes (`tools/occlusion_pass.mjs --screen --truth park-v1`; truth: the exact depth and camera with the metric test, at the same screen positions):
+
+| pass (true position) | flips: rows, truth | visible share min: rows, truth | mean difference to the truth | feet share min |
+|---|---|---|---|---|
+| behind the trunk (Z 9.6, X 0.2 → 2.2) | 2, 2 | 0.577, 0.566 | 0.004 | 0.166 (truth hides them too) |
+| in front of the trunk (Z 8.4) | 0, 0 | 1.000, 1.000 | 0.000 | 1.000 |
+| behind the bench (Z 7.3, X −3.2 → −0.2) | 6, 6 (legs and gaps) | 0.215, 0.217 | 0.007 | 0.000 (behind the seat) |
+| in front of the bench (Z 6.1) | 0, 0 | 1.000, 1.000 | 0.000 | 1.000 |
+
+It cannot handle ground that is not flat or not visible, things that do not touch the ground inside the picture (a branch from above), things whose ground in front is hidden, moving things or a moving camera; and sparse leaves come out of the depth models as one solid shape.
 
 ## Shadow darkness
 

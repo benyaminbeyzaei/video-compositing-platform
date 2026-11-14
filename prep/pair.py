@@ -1,16 +1,18 @@
-# From two plain video files to the live page: runs background.py (with light.py), gbuffer.py (so the light keys relight the
-# background), object.py, normals.py (model method, so the light keys shade the object by direction) and (with --depth) depth.py one after
+# From two plain video files to the live page: runs background.py (with light.py and the ground-row picture, depth.py
+# --rows-only, so the object goes behind things), gbuffer.py (so the light keys relight the background), object.py,
+# normals.py (model method, so the light keys shade the object by direction) and (with --depth) depth.py one after
 # another (each model needs several GB of memory), lists the pair in web/clips.local.json and prints the address.
 # Run: prep/.venv/bin/python prep/pair.py <background video> <object video> --name <pair>
 #          [--object-height M] [--camera-height M] [--depth] [--force] [--port 8000]
 #      -> data/prepared/<pair>-bg/, data/prepared/<pair>-obj/
 # Reads nothing but the two videos. A step whose output exists is skipped unless --force; the G-buffer and the depth are
-# also made again when the camera or the depth recipe they were made with (stored beside them) is not the current one.
+# also made again when the camera or the depth recipe they were made with (stored beside them) is not the current one, the
+# ground rows when their recipe is not.
 # A name made from other videos stops the run, unless --force.
 import argparse, json, os, subprocess, sys, time
 
 from background import check_input, input_record, probe
-from depth import camera, made_with, recipe
+from depth import ROWS_RECIPE, camera, made_with, recipe
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREP = os.path.join(ROOT, "data", "prepared")
@@ -69,7 +71,7 @@ def main():
     p.add_argument("--name", required=True)
     p.add_argument("--object-height", type=float, help="the object's real height in metres (default: keep, first run 1.0)")
     p.add_argument("--camera-height", type=float, help="the background camera's height in metres (default: estimate)")
-    p.add_argument("--depth", action="store_true", help="also estimate depth for occlusion")
+    p.add_argument("--depth", action="store_true", help="also estimate metric depth (the ground rows are always made)")
     p.add_argument("--force", action="store_true", help="run every step again")
     p.add_argument("--port", type=int, default=8000)
     a = p.parse_args()
@@ -91,8 +93,8 @@ def main():
     with open(f"{PREP}/{bg}/clip.json") as fh:
         clip = json.load(fh)
     if clip.get("confidence") == "low":
-        print("note: the camera estimate is unsure (confidence low): occlusion starts off; on the page press [ and ]"
-              " until the red line lies on the horizon, then save the set-up (prep/README.md)")
+        print("note: the camera estimate is unsure (confidence low): on the page press [ and ] until the red line lies on"
+              " the horizon, then save the set-up (prep/README.md); hiding behind things does not depend on it")
     if a.camera_height and a.camera_height != clip["camera"]["h"]:
         clip["camera"]["h"] = a.camera_height
         clip["scale_source"] = "given"
@@ -107,6 +109,11 @@ def main():
         if why and os.path.exists(record):
             print(f"{label}: made again, the {' and the '.join(why)} changed")
         return bool(why)
+    rows = f"{PREP}/{bg}/depth/rows.json"  # no camera in it: made again only for a new recipe
+    old_rows = os.path.exists(rows) and json.load(open(rows)).get("recipe") != ROWS_RECIPE
+    if old_rows:
+        print("rows: made again, the recipe changed")
+    step("rows", f"{PREP}/{bg}/depth/rows.png", lambda: ["prep/depth.py", bg, bg, "--rows-only"], a.force or old_rows)
     gb = f"{PREP}/{bg}/gbuffer/gbuffer.json"
     step("gbuffer", gb, lambda: ["prep/gbuffer.py", bg], a.force or stale("gbuffer", gb, lambda d: d.get("estimated", {})))
     height = ["--height", str(a.object_height)] if a.object_height else []
