@@ -31,7 +31,7 @@ const DEMOS = {
   cloud: { frames: Array.from({ length: N }, () => ({ obj: 'lawn-cloud-v1', bg: 'lawn-cloud-v1' })), fps: 30,
     caption: 'lawn-cloud-v1: a cloud dims the lawn around seconds 2 to 3; the robot and its shadow dim with it (light.json, nothing estimated live)' },
   light: { frames: Array.from({ length: N }, (_, i) => ({ obj: 'lawn-sunmove-v1', bg: 'park-v1', x: -1, z: 6, turn: [i * 360 / N, 0] })), fps: 30,
-    caption: 'park-v1, the light turned once around (what the ; and \' keys do): the robot\'s shadow swings and its shading follows, from the engine\'s normals; the background is relit from its estimated G-buffer: the trunk casts a new shadow where the light puts it, while part of its old shadow stays as a ghost and the bench shows speckles (estimated normals)' },
+    caption: 'park-v1, the light turned once around (what the ; and \' keys do): the robot\'s shadow swings and its shading follows, from the engine\'s normals; the background is relit from its estimated G-buffer: the trunk casts a new shadow where the light puts it, the bench casts a soft one, while part of the tree\'s old shadow stays as a ghost (its crown is mostly above the picture)' },
   garden: { query: 'normals=model', fps: 25,
     frames: Array.from({ length: N }, (_, i) => ({ obj: 'eval-park-obj', bg: 'p017-garden', x: -1.5 + 3 * i / N, z: 5, turn: [i * 360 / N, 0] })),
     caption: 'two plain videos, no hand set-up: the fox cut out by prep/object.py on a real garden video (Pittigrilli, Wikimedia Commons, CC BY-SA 4.0), camera estimated (confidence low), normals by prep/normals.py; its feet do not touch the lawn until the horizon is set with [ and ]' },

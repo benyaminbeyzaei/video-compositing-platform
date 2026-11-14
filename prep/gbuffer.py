@@ -2,7 +2,7 @@
 # far away it is and which way it faces, estimated once from the colour picture and frozen.
 # Run: prep/.venv/bin/python prep/gbuffer.py <clip or prepared name> [--exact] [--method agree|fit]
 #   -> <folder>/gbuffer/depth.png, normal.png (alpha: how dark the picture is, write_normals) and gbuffer.json (with the
-#      camera it was made with; with --exact: depth_exact.png, normal_exact.png from the
+#      camera and recipe it was made with; with --exact: depth_exact.png, normal_exact.png from the
 #      rendered clip's depth/0000.exr instead, for comparison)
 # <folder> is data/clips/<name>/ if it exists, else data/prepared/<name>/. Depth: prep/depth.py's estimate (same method
 # choice) on plate.png (a prepared background) or background/0000.png (a rendered clip), written in the depth PNG format
@@ -17,7 +17,7 @@ from PIL import Image
 from scipy.ndimage import median_filter
 
 from background import ROOT
-from depth import camera, estimate, ground_mask, ground_zc, made_with
+from depth import METHOD, camera, estimate, ground_mask, ground_zc, made_with, recipe
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from make_depth_png import depth_png, read_exr
@@ -77,7 +77,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("name", help="a folder in data/clips/ or data/prepared/")
     p.add_argument("--exact", action="store_true", help="the rendered clip's exact depth (depth/0000.exr), for comparison")
-    p.add_argument("--method", choices=["agree", "fit"], default="agree", help="the estimate's (prep/depth.py)")
+    p.add_argument("--method", choices=["agree", "fit"], default=METHOD, help="the estimate's (prep/depth.py)")
     a = p.parse_args()
     folder = os.path.join(ROOT, "data", "clips", a.name)
     if not os.path.isdir(folder):
@@ -101,7 +101,7 @@ def main():
     info_path = f"{out}/gbuffer.json"
     info = json.load(open(info_path)) if os.path.exists(info_path) else {}
     info[kind] = {"inv_zc_max": inv_max, "depth": f"depth{suffix}.png", "normal": f"normal{suffix}.png",
-                  "camera": made_with(cam), **({} if a.exact else {"method": a.method})}  # prep/pair.py makes it again when the camera changes
+                  "camera": made_with(cam), **({} if a.exact else {"recipe": recipe(a.method)})}  # prep/pair.py makes it again when either changes
     json.dump(info, open(info_path, "w"), indent=1)
     ground = np.all(n == [0, 1, 0], -1).mean()
     print(f"{out}: {kind}; ground {100 * ground:.1f} %, no normal {100 * (~np.any(n != 0, -1)).mean():.1f} %, "
