@@ -8,7 +8,7 @@
 | `plate.png` | the clean plate: per-pixel median over 30 evenly spaced frames |
 | `clip.json` | the same shape as a rendered clip's, plus `"prepared": true`, `"input"` (the video's path, size and modification time), `"version"` (one more each time `--force` replaced the folder with another video), `"camera"` (estimated once from the plate, then frozen), `"confidence"`, `"horizon_spread_px"`, `"occlusion": "off"` when the confidence is low, `"camera_motion_px"`, `"estimates"` (every single estimate), `"scale_source"`, `"warnings"` and `"sun": null` |
 | `light.json` | how the light changes over the video (Light over time, below): per frame the ground's gain per colour channel relative to frame 0, or `"constant": true` with no frames |
-| `cache/` | the depth models' outputs on the plate (`depthpro-<hash of the plate>.npz`, `dav2-….npz`), so a second run on the same video takes seconds |
+| `cache/` | the depth models' outputs on the plate (`depthpro-<hash of the plate>.npz`, `dav2-….npz`, and from `depth.py` `depth-anything-v2-large-hf-….npz`), so a second run on the same video takes seconds |
 
 ## Models and licences
 
@@ -17,8 +17,9 @@ Read on 2026-11-13 from each model's Hugging Face card and, where the card says 
 | model | weights from | licence, as stated | what we use it for |
 |---|---|---|---|
 | BiRefNet (general, ONNX export) | `onnx-community/BiRefNet-ONNX` (an export of `ZhengPeng7/BiRefNet`) | MIT (model card) | cutting the object out of its video (`prep/object.py`) |
-| Apple DepthPro | `apple/DepthPro-hf` | Apple's own terms, not an open-source licence: the card's text says "Apple-ASCL", its metadata tag `apple-amlr`; the upstream `apple/ml-depth-pro` README puts the weights under its `LICENSE` file (Apple sample-code terms). Read that file before any use beyond the course | focal length, tilt, camera height and a horizon row from the clean plate (`prep/background.py`) |
-| Depth Anything V2 Metric Outdoor Base | `depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf` | CC-BY-NC-4.0, **non-commercial**: the card states no licence; the upstream `DepthAnything/Depth-Anything-V2` README says the Base, Large and Giant models are CC-BY-NC-4.0 | a horizon row, the depth for occlusion and the background's G-buffer (`prep/background.py`, `prep/depth.py`, `prep/gbuffer.py`) |
+| Apple DepthPro | `apple/DepthPro-hf` | Apple's own terms, not an open-source licence: the card's text says "Apple-ASCL", its metadata tag `apple-amlr`; the upstream `apple/ml-depth-pro` README puts the weights under its `LICENSE` file (Apple sample-code terms). Read that file before any use beyond the course | focal length, tilt, camera height and a horizon row from the clean plate (`prep/background.py`); half of the default depth (`prep/depth.py`, `prep/gbuffer.py`) |
+| Depth Anything V2 Metric Outdoor Base | `depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf` | CC-BY-NC-4.0, **non-commercial**: the card states no licence; the upstream `DepthAnything/Depth-Anything-V2` README says the Base, Large and Giant models are CC-BY-NC-4.0 | a horizon row (`prep/background.py`); the depth for occlusion and the G-buffer with `--method fit` |
+| Depth Anything V2 Large | `depth-anything/Depth-Anything-V2-Large-hf` | CC-BY-NC-4.0, **non-commercial** (model card, read 2026-11-14; the upstream README agrees) | half of the default depth for occlusion and the G-buffer (`prep/depth.py`, `prep/gbuffer.py`) |
 | Depth Anything V2 Small | `depth-anything/Depth-Anything-V2-Small-hf` | Apache-2.0 (model card; the upstream README agrees) | the object's normals (`prep/normals.py --method model`) |
 
 The SAM 2.1 weights in `data/weights/` (`facebook/sam2.1-hiera-large`, Apache 2.0) are no longer used since plan 020.
@@ -119,23 +120,134 @@ Its estimated gain is within 0.026 (linear; 0.019 as an sRGB factor) of the dark
 
 ## Depth for occlusion
 
-`prep/depth.py <prepared name> <page name>` runs Depth Anything V2 on `plate.png`, fits its unknown scale and offset so that the ground agrees with the camera in `clip.json` (`1/zc_ground = a / d + b` over the lower 40 % of the picture, away from depth edges, refitted without outliers), prints the ground's leftover error, and writes `data/prepared/<prepared name>/depth/0000.png` and its scale into `web/clips/<page name>.json` (see `web/README.md`, Occlusion). About 20 s on the CPU.
+`prep/depth.py <prepared name> <page name> [--method agree|fit]` estimates one depth picture of `plate.png`, ties it to the ground the camera in `clip.json` predicts, prints the ground's leftover error, and writes `data/prepared/<prepared name>/depth/0000.png` and its scale into `web/clips/<page name>.json` (see `web/README.md`, Occlusion).
 
-The camera is the one in `clip.json`, with `f` and `theta_deg` from `"setup"` in `web/clips/<page name>.json` when the set-up was saved there. It is stored in `depth/0000.json`; `pair.py --depth` runs `depth.py` again whenever that differs from the current camera (a saved set-up, a new `--camera-height`). The depth model's output on the plate is cached in `cache/` (the same file `background.py` wrote), so the model does not run again. Add the background to `web/clips.json` first (for example `{"name": "park-v1-prepared", "path": "data/prepared/park-v1"}`), then:
+- **`agree` (the default, plan 021):** Apple DepthPro (the output `background.py` already cached) and Depth Anything V2 Large (relative), each mapped onto the ground by a **monotone remap**, then the mean of the two `1/zc`. The remap: the ground pixels (found as `gbuffer.py` finds them, on a first scale-and-offset fit) give, for each image row, the model's median value there and the flat ground's `1/zc` at that row; an isotonic regression (`scipy`) through those pairs maps any model value to `1/zc`, and beyond the ground's range the fit's straight line continues from the curve's ends. About 15 s with DepthPro cached (Large runs once, 12 s, cached in `cache/`); a background prepared without `background.py` runs DepthPro first, about 13 min.
+- **`fit` (plans 012 to 020):** Depth Anything V2 Metric Outdoor Base, `1/zc_ground = a / d + b` over the lower 40 % of the picture, away from depth edges, refitted without outliers. About 20 s.
+
+The camera is the one in `clip.json`, with `f` and `theta_deg` from `"setup"` in `web/clips/<page name>.json` when the set-up was saved there. It is stored in `depth/0000.json` with the method; `pair.py --depth` runs `depth.py` again whenever the camera differs from the current one (a saved set-up, a new `--camera-height`). A depth made before plan 021 keeps the old method until `depth.py` is run again (`pair.py` checks only the camera). Add the background to `web/clips.json` first (for example `{"name": "park-v1-prepared", "path": "data/prepared/park-v1"}`), then:
 
 ```bash
 prep/.venv/bin/python prep/depth.py park-v1 park-v1-prepared
 ```
 
-Monocular depth is softer than a rendered depth pass, so use a wider edge on the page, `&band=0.06`. Plan 012 compared bands on `data/prepared/park-v1-exactcam/` (the rendered park-v1's `clip.json`, `atlas.mp4` and `track.json` with the prepared plate), so the camera there is exact and only the depth is estimated.
+Monocular depth is softer than a rendered depth pass, so use a wider edge on the page, `&band=0.06` (plan 012, on `data/prepared/park-v1-exactcam/`: the rendered park-v1's `clip.json`, `atlas.mp4` and `track.json` with the prepared plate, so the camera is exact and only the depth is estimated).
+
+### How the method was chosen (plan 021)
+
+`prep/score_depth.py` scores depth candidates on still pictures with exact depth, `data/clips/depth-test-v1/<scene>/` (`background/0000.png`, `depth/0000.exr`, `occluders/0000.png`, `clip.json`; rendered by `render/park_v1.py --depthtest <scene>`, `render/README.md`): **park-v1** (a trunk at 9 m, a bench at 6.7 m); **two-trunks** (trunks at 6.5 m and 11.5 m, the near one partly in front of the far one); **bench-box** (a bench seen end-on, a low box at 4.6 m); **pole-bush** (an 8 cm pole, a small leafy tree); **low-wide** (camera 1.0 m high, 4°, 20 mm lens, a tree and a bench near the picture's edges); and **garden**, the real garden plate with no truth, for looking at only. Measures, each against the exact depth after the candidate's own alignment:
+
+| measure | what |
+|---|---|
+| ordering % | for object depths every 0.25 m from 3 m to 15 m, the share of occluder pixels on the correct side (nearer or farther than the object), averaged: **the number that matters most** |
+| edge px | for the same depths, the page's hiding mask at visibility 0.5 (nearer than the object and more than 1.5 × band off the ground, band 0.06) against the true one (occluders only, the grass tufts left out): mean distance between the two boundaries both ways, each capped at 50 px |
+| occluder / ground med, p90 % | `|z − z_true| / z_true` on occluder pixels and on true ground pixels |
+| normal ° | `gbuffer.py`'s normals from this depth against those from the exact depth, on occluder pixels |
+| pass share error, flips off | a 0.4 × 0.6 m card walked 3 m along a line 0.6 m behind and 0.6 m in front of each occluder in 0.1 m steps, with the page's soft test: mean difference of the visible share to the truth's (exact depth, band 0.015), and the difference in visibility flips (counted as `tools/occlusion_pass.mjs` does) |
+
+```bash
+prep/.venv/bin/python prep/score_depth.py --run <model>      # each model on every still, cached in data/prepared/p021-depth-test/
+prep/.venv/bin/python prep/score_depth.py --table models     # then: align, layer, edge, band, final (--models best,first,...)
+prep/.venv/bin/python prep/test_score_depth.py               # prints ok
+```
+
+Marigold needs `uv pip install --python prep/.venv/bin/python diffusers` (not in `requirements.txt`; only the bake-off uses it).
+
+**1. Models**, each with the old scale-and-offset fit, averaged over the five scenes (time per picture on this laptop's CPU, 6 threads; peak memory of the whole run):
+
+| model | ordering % | edge px | occluder med / p90 % | ground med / p90 % | normal ° | pass share error | flips off | s per picture | peak GB |
+|---|---|---|---|---|---|---|---|---|---|
+| Depth Anything V2 Small | 92.9 | 13.00 | 5.4 / 26.3 | 1.8 / 32.4 | 44.0 | 0.012 | 3.8 | 1.3 | 0.8 |
+| Depth Anything V2 Base | 93.5 | 12.70 | 5.5 / 22.8 | 1.8 / 27.4 | 40.5 | 0.009 | 3.8 | 3.6 | 1.4 |
+| Depth Anything V2 Large | 93.6 | 11.80 | 5.2 / 21.9 | 1.5 / 26.8 | 39.1 | 0.008 | 3.2 | 11.5 | 2.8 |
+| Depth Anything V2 Metric Outdoor Base (the old default) | 90.5 | 23.48 | 15.0 / 34.7 | 2.7 / 52.6 | 54.0 | 0.064 | 3.6 | 4.9 | 1.4 |
+| Depth Anything V2 Metric Outdoor Large | 91.0 | 19.79 | 14.2 / 34.3 | 1.9 / 45.3 | 52.8 | 0.023 | 3.2 | 12.0 | 2.8 |
+| Apple DepthPro | **94.4** | **8.49** | 6.9 / 22.5 | 1.7 / 27.1 | 40.2 | 0.010 | 3.4 | 759 | 9.0 |
+| ZoeDepth (`Intel/zoedepth-nyu-kitti`) | 91.9 | 20.96 | 14.3 / 26.2 | 3.6 / 30.7 | 56.4 | 0.056 | 3.2 | 5.9 | 2.6 |
+| DPT-Large (`Intel/dpt-large`) | 90.0 | 17.72 | 10.5 / 36.8 | 2.1 / 44.6 | 51.4 | 0.018 | 4.4 | 2.4 | 2.4 |
+| Marigold depth v1.1 (`diffusers`, 1 step, ensemble 1) | 89.2 | 46.57 | 16.3 / 31.7 | 26.5 / 83.5 | 53.5 | 0.714 | 7.4 | 22.9 | 6.9 |
+
+All nine loaded from plain weights; none was skipped. DPT-Large's loader reports one fusion layer's weights as missing (a layer the original DPT never uses). Marigold gives depth up to an unknown scale and offset (0 near, 1 far), not inverse depth, so neither alignment below suits it (with the monotone remap 1/depth explodes near the camera: ordering 68.1 %); it is out. The relative Depth Anything models beat the metric ones once tied to the ground.
+
+**2. Alignment** on the best three (and Marigold): the monotone remap against the old fit.
+
+| candidate | ordering % | edge px | occluder med / p90 % | ground med / p90 % | normal ° | pass share error | flips off |
+|---|---|---|---|---|---|---|---|
+| DepthPro, fit | 94.4 | 8.49 | 6.9 / 22.5 | 1.7 / 27.1 | 40.2 | 0.010 | 3.4 |
+| DepthPro, monotone | 94.2 | 8.05 | 6.8 / 23.9 | 0.8 / 6.5 | 40.0 | 0.012 | 3.4 |
+| Large, fit | 93.6 | 11.80 | 5.2 / 21.9 | 1.5 / 26.8 | 39.1 | 0.008 | 3.2 |
+| Large, monotone | 93.5 | 9.00 | 4.9 / 22.6 | 0.5 / 3.1 | 39.0 | 0.009 | 3.0 |
+| Base, fit | 93.5 | 12.70 | 5.5 / 22.8 | 1.8 / 27.4 | 40.5 | 0.009 | 3.8 |
+| Base, monotone | 93.3 | 8.90 | 5.5 / 24.9 | 0.5 / 2.5 | 40.3 | 0.008 | 3.4 |
+
+The remap cuts the edge error by 5 to 30 % and the ground's 90th percentile from about 27 % to 3 to 7 %, at 0.1 to 0.2 points of ordering. **Kept**: the ground is what the page's ground rule tests against, and with the old fit Depth Anything's ground beside park-v1's trunk was 6 % too near (plan 012's third flip, gone below). A remap that also depends on the image column (variant iii) was not built: after the remap the ground's error in the right third minus the left third is within ±1.9 % on every scene for Depth Anything, and for DepthPro −3.1 % and −3.0 % on two scenes, +0.1 to −1.3 % on the rest.
+
+**3. Layering by ground contact** (in `score_depth.py`, `regions()` and `layer()`): pixels whose aligned `1/zc` is more than 5 % above the flat ground's and nearer than 100 m, grouped into connected regions cut at 10 % steps in `1/zc`; each region's foot is its lowest pixel, walked down while the pixel below looks more like the thing than like the ground. A region or column takes the flat ground's depth at its foot. Guards found necessary on the stills: the pixel below the foot must be within 5 % of the ground's depth (otherwise sky between leaves and shadows became "things"); a contact more than 1.15 times off the region's median model depth is not believed (a bench behind a row of grass otherwise takes the grass's foot; 1.1 and 1.25 tried); and only pixels within 1.15 of the contact take it.
+
+| candidate | ordering % | edge px | occluder med / p90 % | normal ° | pass share error | flips off |
+|---|---|---|---|---|---|---|
+| Large, monotone | 93.5 | 9.00 | 4.9 / 22.6 | 39.0 | 0.009 | 3.0 |
+| + one depth per region | 92.9 | 6.15 | 6.0 / 29.2 | 44.1 | 0.009 | 2.6 |
+| + one depth per column | 93.3 | 6.35 | 5.7 / 23.9 | 45.8 | 0.017 | 3.0 |
+| + per region, minimum with the model | 93.3 | 10.37 | 5.4 / 23.5 | 44.5 | 0.009 | 3.0 |
+| + per column, minimum with the model | 93.6 | 9.69 | 4.7 / 22.6 | 40.0 | 0.008 | 3.0 |
+| DepthPro, monotone | 94.2 | 8.05 | 6.8 / 23.9 | 40.0 | 0.012 | 3.4 |
+| + one depth per region | 94.2 | 8.86 | 7.0 / 24.6 | 45.1 | 0.012 | 2.6 |
+| + one depth per column | 93.8 | 9.30 | 7.8 / 25.2 | 46.1 | 0.020 | 2.6 |
+
+**Not kept.** Per region cuts Large's edge error by a third, but costs ordering on four of the five scenes and is worse on edges on bench-box and low-wide; on DepthPro it helps nothing. Most ordering errors are within 2 px of an occluder's edge (60 to 80 % of them, except bench-box), which contact depth does not touch, and the foot found is a little too high (the model blurs into the ground near it), so the contact depth comes out a few % too far. Per column breaks on park-v1's bench: the columns between its legs see the far ground under the seat. A control, each region flattened to its own median model depth, was much worse (Base: ordering 89.3 %, edges 17.2 px), so the contact itself is what helps the edges.
+
+**4. Edges, 5. agreement:**
+
+| candidate | ordering % | edge px | occluder med / p90 % | ground med / p90 % | normal ° | pass share error | flips off |
+|---|---|---|---|---|---|---|---|
+| DepthPro, monotone | 94.2 | 8.05 | 6.8 / 23.9 | 0.8 / 6.5 | 40.0 | 0.012 | 3.4 |
+| + guided filter r 2, eps 1e-4 | 93.7 | 8.40 | 7.4 / 25.4 | 0.8 / 6.6 | 41.1 | 0.013 | 3.4 |
+| + guided filter r 2, then layering per region | 93.7 | 9.39 | 7.4 / 26.1 | 0.8 / 6.6 | 46.2 | 0.013 | 3.0 |
+| + guided filter r 4, eps 1e-3 | 92.7 | 7.92 | 8.7 / 29.0 | 0.8 / 6.8 | 46.9 | 0.015 | 3.8 |
+| + guided filter r 4, then layering per region | 92.7 | 9.09 | 9.2 / 29.6 | 0.8 / 6.8 | 50.3 | 0.015 | 3.4 |
+| **mean 1/zc of DepthPro and Large, monotone** | 94.1 | **4.37** | 4.6 / 22.3 | 0.6 / 4.1 | **36.5** | 0.009 | 3.4 |
+| median of DepthPro, Large and Base, monotone | 93.8 | 8.63 | 4.8 / 21.2 | 0.4 / 2.5 | 38.5 | 0.008 | 3.0 |
+
+The guided filter (on `1/zc`, the grey plate as the guide, box filters in `scipy`) is worse at every setting tried (on Large too: r 2 to 8, eps 1e-4 to 1e-2): it smooths the depth more than it snaps it. **Agreement of two models is kept**: against DepthPro alone it halves the edge error on average and is better or equal on edges in every scene (low-wide 22.0 → 6.5 px), with the best occluder error and normals; ordering is 0.1 points lower on average, 1.4 lower on low-wide, 0.8 on two-trunks and 0.6 on park-v1, 2.7 higher on pole-bush.
+
+**6. A wider band where the two models disagree** (0.15 instead of 0.06 where their depths differ by more than 6 %), in the simulated passes: the flips are the same on every scene and the share error rises on bench-box (0.012 → 0.014) and low-wide (0.021 → 0.027). **Not kept**, so the page is unchanged.
+
+**The default against the old method, per scene** (`--table final`):
+
+| scene | ordering %, old → new | edge px | occluder med % | normal ° | pass share error | flips off |
+|---|---|---|---|---|---|---|
+| bench-box | 98.2 → 99.2 | 19.14 → 1.50 | 3.9 → 1.0 | 38.9 → 14.6 | 0.037 → 0.012 | 8 → 8 |
+| low-wide | 92.3 → 93.7 | 32.70 → 6.51 | 11.1 → 6.8 | 55.7 → 42.1 | 0.037 → 0.021 | 3 → 5 |
+| park-v1 | 93.4 → 95.6 | 21.21 → 2.30 | 8.9 → 2.0 | 49.6 → 29.4 | 0.045 → 0.005 | 3 → 4 |
+| pole-bush | 83.6 → 94.0 | 19.05 → 8.29 | 27.9 → 5.7 | 66.9 → 50.4 | 0.004 → 0.002 | 0 → 0 |
+| two-trunks | 85.1 → 88.2 | 25.30 → 3.27 | 23.1 → 7.7 | 59.1 → 46.0 | 0.196 → 0.006 | 4 → 0 |
+| average | 90.5 → **94.1** | 23.48 → **4.37** | 15.0 → 4.6 | 54.0 → 36.5 | 0.064 → 0.009 | 3.6 → 3.4 |
+
+Better on ordering and edges in every scene. In the simulated passes the flip count moves further from the truth on low-wide and park-v1 (the page's own passes on park-v1, below, went from 3 to 2 flips, as with exact depth).
+
+**On the page** (`data/prepared/p021-*`, the camera set to the truth, `&band=0.06`; plan 012's commands):
+
+| test | old (`--method fit`) | new | exact depth |
+|---|---|---|---|
+| park-v1 (prepared plate), overlap-region error over 91 frames | 3.146 | 3.137 | 3.068 |
+| park-v1, pass behind the trunk (Z 9.6): flips | 3 | **2** | 2 |
+| park-v1, pass in front (Z 8.4): visible share | 1.000 everywhere | 1.000 everywhere | 1.000 |
+| two-trunks, fox 0.15 → 0.25 m right at Z 7.1: visible share | 0.738, 0.700 | 0.635, 0.588 | 0.634, 0.586 |
+| the same at Z 9.5 | 0.746, 0.567 | 0.742, 0.554 | 0.742, 0.566 |
+| the same at Z 12.5 | 0.214, 0.158 | 1.000, 0.752 | 1.000, 0.765 |
+
+With the old depth the trunk at 6.5 m hid the fox at 12.5 m almost entirely; it should be fully visible at the first position. The scripted park-v1 walk is too easy to tell depths apart (the overlap error barely moves), as plan 012 found.
+
+**What this means for a real video.** Every number above comes from our own renders: one grass texture, one park sky, our tree, bench, box and pole, and lenses of 20 to 35 mm. The thresholds (5 % ground tolerance, 0.35 slope rule) were tuned on them, and the choice among models was made on them. A real garden has no flat lawn edge to edge, leaves move and the camera is estimated, not known: on the garden plate (no truth) the new depth separates the sapling, the planting bed and the fence from the lawn far more clearly than the old one, but sends the upper foliage and fence too far (95th percentile 49 m), because beyond the ground's range the remap only continues a line, and that camera's confidence is low.
 
 ## G-buffer for relighting the background
 
-`prep/gbuffer.py <clip or prepared name> [--exact]` (run by `pair.py`) writes into `<folder>/gbuffer/` what the page needs to relight the background when the light keys turn the light (`web/README.md`, The background follows the light). `<folder>` is `data/clips/<name>/` if it exists, else `data/prepared/<name>/`. About 20 s on the CPU.
+`prep/gbuffer.py <clip or prepared name> [--exact] [--method agree|fit]` (run by `pair.py`) writes into `<folder>/gbuffer/` what the page needs to relight the background when the light keys turn the light (`web/README.md`, The background follows the light). `<folder>` is `data/clips/<name>/` if it exists, else `data/prepared/<name>/`. About 20 s on the CPU with DepthPro already cached (a prepared background), about 13 min otherwise, such as on a rendered clip (`--method fit`: 20 s).
 
 | File | What |
 |---|---|
-| `depth.png` | zc per pixel in the depth PNG format (`tools/make_depth_png.py`): Depth Anything V2 on `plate.png` (or a rendered clip's `background/0000.png`), fitted to the ground as `depth.py` does; ground pixels set to the flat ground's depth; sky and far pixels infinitely far, so they cast no shadow |
+| `depth.png` | zc per pixel in the depth PNG format (`tools/make_depth_png.py`): `depth.py`'s estimate (same `--method`, default `agree`) on `plate.png` (or a rendered clip's `background/0000.png`); ground pixels set to the flat ground's depth; sky and far pixels infinitely far, so they cast no shadow |
 | `normal.png` | world normals as n × 0.5 + 0.5 (X right, Y up, Z forward) from the depth's slope after a 5 px median, each slope taken from the neighbour on the side of the smaller step so it never reaches across a depth edge; ground exactly (0, 1, 0). Alpha 0: no surface to light (sky, beyond 12 m); otherwise 1 + 254 × the picture's brightness over the lit ground's at that row (75th percentile, 9 px median), so the page can tell a real shadow from a false one |
 | `gbuffer.json` | per kind (`estimated`, `exact`) the depth scale and file names |
 | `depth_exact.png`, `normal_exact.png` | with `--exact`: the same from a rendered clip's `depth/0000.exr`, for comparison (`?gbuffer=exact`) |
@@ -143,7 +255,7 @@ Monocular depth is softer than a rendered depth pass, so use a wider edge on the
 - **What is estimated:** the depth and the normals, from the colour picture alone (plus the estimated camera). Nothing else: no albedo (the page relights by ratios).
 - **Ground:** below the horizon, and zc within 5 % of the flat ground's, or 1/zc rising up the picture at least 0.35 times as fast as the flat ground's. The second rule is needed because Depth Anything squeezes far ground nearer (on park-v1 its median error is 0.8 % in the lowest rows, 11 % in the middle, 60 % near the horizon) but it still recedes, and a standing thing does not. Against the exact depth's ground on park-v1 (5 % rule), the slope rule alone finds 94.5 % of it.
 - **Far:** beyond 12 m there is nothing to relight: park-v1's backdrop comes out at about 13 m from the estimate, the tree at 7 to 9 m.
-- **How good the normals are:** on park-v1, over the 30,468 pixels that both the estimated and the exact G-buffer call neither ground nor sky (the tree and the bench), the estimated normals are 50.8° from the exact ones on average (median 47.2°). A larger median (9, 15, 25 px) changed that by at most 2.3°. Shapes are blobby: the bench is one rounded slab.
+- **How good the normals are:** on park-v1, over the 30,468 pixels that both the estimated and the exact G-buffer call neither ground nor sky (the tree and the bench), the estimated normals are 50.8° from the exact ones on average (median 47.2°). A larger median (9, 15, 25 px) changed that by at most 2.3°. Shapes are blobby: the bench is one rounded slab. That was the old depth (`--method fit`). With the default depth, `prep/score_depth.py`'s normal measure (on occluder pixels, against the normals `gbuffer.py` makes from the exact depth) falls from 49.6° to 29.4° on park-v1 and from 54.0° to 36.5° on average over the five test scenes; the relight score of plan 018 then beats doing nothing on the whole picture at every still (`docs/REPORT.md`, Background depth).
 
 The G-buffer is made with the camera of the moment (`clip.json`, with `f` and `theta_deg` from a saved set-up in `web/clips/<name>.json`), stored as `"camera"` in `gbuffer.json`. `pair.py` makes it again whenever that differs from the current camera; a set-up changed on the page but not saved does not reach it, so save (P, `tools/save_setup.py`) and rerun `pair.py` after correcting the camera.
 

@@ -90,6 +90,25 @@ blender -b -P render/park_v1.py -- --sunturn --out data/clips/park-sunturn-v1 --
 - `clip.json` and `track.json` like park-v1's, cut to 5 frames (the fox's place in every frame), plus `"sunturn_deg"`; `light.json` with each still's sun. No `atlas.mp4`: the tests use park-v1's background on the page with `?turn=`.
 - Without `--sunturn` `park_v1.py` renders as before: a 2-frame half-size background differs from the old script's by at most 1 on 280 pixels, less than two runs of the old script differ from each other (1 on 357 pixels).
 
+## depth-test-v1 (stills with exact depth, plan 021)
+
+Test pictures for the background's depth estimate (`prep/score_depth.py`, `prep/README.md`, Depth for occlusion): park-v1's scene with other occluders or another camera, one background frame each. About 15 to 22 s per still on an idle machine:
+
+```bash
+for s in two-trunks bench-box pole-bush low-wide; do
+  blender -b -P render/park_v1.py -- --depthtest $s --out data/clips/depth-test-v1/$s --only depthtest
+done
+```
+
+| scene | camera | occluders `(model, x, z, turn°, scale)` |
+|---|---|---|
+| `two-trunks` | as park-v1 | the tree at (0.2, 6.5), the tree turned 70° at (1.0, 11.5): the near trunk partly in front of the far one |
+| `bench-box` | as park-v1 | the bench turned 90° (end-on) at (−1.2, 7.0), a 60 × 50 × 40 cm box at (0.9, 4.6) |
+| `pole-bush` | as park-v1 | a pole 3 m tall and 8 cm thick at (0.8, 7.5), the tree scaled 0.4 at (−1.2, 6.5) as a leafy bush |
+| `low-wide` | h = 1.0 m, θ = 4°, lens 20 mm (f = 711.11 px) | the tree at (−4.0, 6.5) and the bench turned 30° at (2.6, 4.5), near the picture's edges |
+
+Each folder has `background/0000.png`, `depth/0000.exr`, `occluders/0000.png` (as park-v1's) and `clip.json` (the true camera, `"frames": 1`, `"depth_test"` and the occluder list). `data/clips/depth-test-v1/park-v1/` is a copy of park-v1's still, depth, mask and `clip.json`; `garden/` holds the garden recording's plate and its estimated `clip.json` (no truth). The depth check on low-wide prints FAIL: its five fixed check pixels land on grass clumps with this camera; prep/depth.py's ground formula agrees with the depth pass to 0.002 % on a bare ground pixel of every still. Without `--depthtest` the script renders exactly as before (a half-size background differs from the old script's by at most 1 on 387 pixels, Cycles' own noise).
+
 ## lawn-cloud-v1 and lawn-sunmove-v1 (changing light)
 
 ```bash
