@@ -1,9 +1,13 @@
 // The live page: one WebGL 2 fragment shader draws the background from the background clip's atlas video
 // (the only clock) and the object and its shadow from the object clip's sheet of pictures.
 const params = new URLSearchParams(location.search);
+// ?embed=1: the page inside the studio client (app/): only the picture; the parent sends keys and reads `state` messages.
+const embed = params.get('embed') === '1';
+document.body.classList.toggle('embed', embed);
 const overlay = document.getElementById('overlay');
 let errorText = '';
-const fail = msg => { errorText = `Error: ${msg}\n`; overlay.hidden = false; overlay.textContent = errorText; };
+const fail = msg => { errorText = `Error: ${msg}\n`; overlay.hidden = false; overlay.textContent = errorText;
+  if (embed) parent.postMessage({ type: 'state', error: errorText.trim() }, location.origin); };
 addEventListener('error', e => fail(e.message));
 addEventListener('unhandledrejection', e => fail(e.reason?.message ?? e.reason));
 
@@ -523,13 +527,16 @@ const objSelect = document.getElementById('obj'), bgSelect = document.getElement
 objSelect.innerHTML = OBJS.map(n => `<option>${n}</option>`).join('');
 bgSelect.innerHTML = BGS.map(n => `<option>${n}</option>`).join('');
 
-function switchTo(objName, bgName) {
+let pending = 0;  // switches queued or loading; the embed report waits for them (the old pair would undo a pick)
+function switchTo(objName, bgName, reload = false) {  // reload: the same background again, keeping the set-up (setSwitch)
   wanted = { obj: objName, bg: bgName };
+  pending++;
   switching = switching.then(async () => {
-    const newBg = bgName !== bg?.name;
+    const newBg = reload || bgName !== bg?.name;
     if (objName !== obj?.name) await loadObject(objName);
     if (newBg) await loadBackground(bgName);
-    loadSetup(!newBg && setup !== null);
+    if (reload) setSetup(setup);
+    else loadSetup(!newBg && setup !== null);
     if (newBg) {
       const [fu, fv] = project(state.x, 0, state.z);
       if (!(fu >= 0 && fu < bg.clip.width && fv >= 0 && fv < bg.clip.height))
@@ -547,7 +554,7 @@ function switchTo(objName, bgName) {
     if (setup) loadSetup(true);  // the object may have changed before the background failed
     wanted = { obj: obj.name, bg: bg.name };  // the next key press moves on from what is on screen
     showLoaded();
-  });
+  }).finally(() => pending--);
   return switching;
 }
 
@@ -560,8 +567,15 @@ function showLoaded() {  // lists and address follow the pair on screen
   window.bg = bg;
   window.obj = obj;
   setTurn(...turn);  // the icon shows the new background's light
+  if (embed && pending <= 1) report();  // this switch is the last one queued
 }
 window.switchTo = switchTo;
+// The studio's Show switches (shadow, mask, occlusion, light, bgrelight: the address switches above) without reloading the page.
+window.setSwitch = values => {  // {name: value}, null removes the switch; one reload for all of them
+  for (const [name, value] of Object.entries(values)) if (value === null) params.delete(name); else params.set(name, value);
+  gl.uniform1i(u('hardMask'), params.get('mask') === 'hard' ? 1 : 0);
+  return switchTo(wanted.obj, wanted.bg, true);
+};
 window.idle = () => switching;  // resolves when every queued switch is done
 objSelect.addEventListener('change', () => { objSelect.blur(); switchTo(objSelect.value, wanted.bg); });
 bgSelect.addEventListener('change', () => { bgSelect.blur(); switchTo(wanted.obj, bgSelect.value); });
@@ -623,8 +637,8 @@ addEventListener('keydown', e => {  // e.code names the physical key, so any key
   if (e.code === 'KeyP' && setup) save();
   if (e.code === 'KeyR' && setup) { setSetup(estimated()); setTurn(0, 0); showInfo(); }
   if (e.code === 'KeyH') { overlay.hidden = !overlay.hidden; showInfo(); }
-  if (e.code === 'KeyO') switchTo(next(OBJS, wanted.obj), wanted.bg);
-  if (e.code === 'KeyB') switchTo(wanted.obj, next(BGS, wanted.bg));
+  if (e.code === 'KeyO' && !embed) switchTo(next(OBJS, wanted.obj), wanted.bg);
+  if (e.code === 'KeyB' && !embed) switchTo(wanted.obj, next(BGS, wanted.bg));
   keys.add(e.code);
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -759,8 +773,24 @@ function onRefresh(now) {
   lastDraw = now;
   if (fpsWindow.length > 30) fpsWindow.shift();
   showInfo();
+  if (embed && !pending && now - lastReport > 200) report();
 }
 requestAnimationFrame(onRefresh);
+
+// ?embed=1: the page's state for the studio, at most five times a second while the picture changes, and after each switch.
+let lastReport = -1e9;
+function report() {
+  lastReport = performance.now();
+  const ms = fpsWindow.reduce((a, b) => a + b, 0) / fpsWindow.length;
+  parent.postMessage({ type: 'state', error: errorText.trim(), obj: obj?.name, bg: bg?.name,
+    x: state.x, z: state.z, frame: index, fps: fpsWindow.length ? 1000 / ms : null, turn,
+    setup: setup && { horizon_row: horizon(), f: setup.f, object_height: setup.object_height, shadow: setup.shadow,
+                      sun_default: setup.sun === DEFAULT_SUN, shadow_default: setup.shadow === DEFAULT_SHADOW },
+    switches: Object.fromEntries(['shadow', 'mask', 'occlusion', 'light', 'bgrelight'].map(k => [k, params.get(k)])),
+    occlusion: !!depthTex, depth_available: !!bg?.settings?.depth, gbuffer: bg?.gbuffer ?? null,
+    light: bg?.lightFile?.source === 'estimated' ? (bg.light ? 'estimated' : 'steady') : bg?.light ? 'render' : 'steady',
+  }, location.origin);
+}
 
 // Capture: draw frame i of the background with the object at walk position i; rejects if the frame code is not i.
 window.renderFrame = async i => {

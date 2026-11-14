@@ -1,0 +1,327 @@
+"""Writes data/catalog/catalog.json and the small media the studio client (app/) shows.
+
+What to list, titles, descriptions and which items are two versions of one scene come from app/catalog.config.json;
+the facts (sizes, frame counts, camera, confidence, warnings, light) are read from each item's folder in data/.
+Reads only data/clips and data/prepared; writes only data/catalog. Safe to rerun: media newer than their inputs are kept.
+
+    .venv/bin/python tools/build_catalog.py
+"""
+import json
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / 'data'
+OUT = DATA / 'catalog'
+WIDE = 960           # width of the process pictures
+INV_ZC_GREY = 0.3    # 1/zc (1/m) shown as white: 3.3 m and nearer; the same scale for exact and estimated depth
+ACCENT = (64, 132, 255)
+
+made = 0
+
+
+def folder(name):  # a page name: data/clips/<name> if it exists, else data/prepared/<name>
+    d = DATA / 'clips' / name
+    return d if d.is_dir() else DATA / 'prepared' / name
+
+
+def stale(out, *inputs):
+    """True when out is missing or older than any input; also counts what gets made."""
+    global made
+    if out.exists() and all(out.stat().st_mtime >= Path(i).stat().st_mtime for i in inputs):
+        return False
+    out.parent.mkdir(parents=True, exist_ok=True)
+    made += 1
+    return True
+
+
+def rel(path):
+    return path.relative_to(ROOT).as_posix()
+
+
+def ffmpeg(*args):
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-threads', '2', *map(str, args)], check=True)
+
+
+FIT = 'scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=0x7f7f7f'
+
+
+def videos(out_dir, source, frames_pattern=None, fps=30, loop=None, cutout=False, crop='', also=None):
+    """preview.mp4 (3 s, 480 x 270), poster.jpg and original.mp4 (the whole clip, 960 wide) from a video or PNG frames."""
+    inp = ['-framerate', fps, '-i', frames_pattern] if frames_pattern else ['-i', source]
+    src = source if not frames_pattern else Path(frames_pattern).parent / '0000.png'
+    # A cut-out (RGBA frames) is shown on mid grey; its loop repeats to fill the 3 s preview.
+    grey = f'color=0x7f7f7f:s=512x512:r={fps}[g];[g][0]overlay=shortest=1,' if cutout else '[0]'
+    repeat = f'loop={math.ceil(3 * fps / loop) - 1}:{loop},' if loop and loop < 3 * fps else ''
+    for name, w, h, extra in [('preview.mp4', 480, 270, ['-t', 3, '-crf', 26]), ('original.mp4', 960, 540, ['-crf', 22])]:
+        out = out_dir / name
+        if stale(out, src, *([also] if also and name == 'preview.mp4' else [])):  # also: the crop's source
+            chain = grey + (crop + repeat if name == 'preview.mp4' else '') + FIT.format(w=w, h=h) + ',format=yuv420p'
+            ffmpeg(*inp, '-filter_complex', chain, '-an', '-c:v', 'libx264', '-preset', 'slow', *extra,
+                   '-movflags', '+faststart', out)
+    poster = out_dir / 'poster.jpg'
+    if stale(poster, out_dir / 'preview.mp4'):
+        ffmpeg('-i', out_dir / 'preview.mp4', '-frames:v', 1, '-q:v', 3, poster)
+
+
+def save(img, out, width=WIDE):
+    if img.width > width:
+        img = img.resize((width, round(img.height * width / img.width)), Image.LANCZOS)
+    img.convert('RGB').save(out, quality=88)
+
+
+def depth_grey(png, inv_zc_max, out):
+    """A depth PNG (1/zc as 16 bits, red high byte, green low) as grey: near is bright, sky black."""
+    if not stale(out, png):
+        return
+    a = np.asarray(Image.open(png).convert('RGB')).astype(np.float32)
+    inv = (a[..., 0] * 256 + a[..., 1]) / 65535
+    inv = inv * inv_zc_max / INV_ZC_GREY if inv_zc_max else inv / max(inv.max(), 1e-6)  # no scale known: own range
+    save(Image.fromarray((np.clip(inv, 0, 1) ** 0.5 * 255).astype(np.uint8)), out)  # square root: far things stay visible
+
+
+def normals_picture(png, out):  # world normals as n * 0.5 + 0.5; alpha 0 (nothing to light) shown black
+    if not stale(out, png):
+        return
+    a = np.asarray(Image.open(png).convert('RGBA')).astype(np.float32)
+    save(Image.fromarray((a[..., :3] * (a[..., 3:] > 0)).astype(np.uint8)), out)
+
+
+def checker(size, step=16):
+    y, x = np.mgrid[:size[1], :size[0]]
+    return Image.fromarray(np.where((x // step + y // step) % 2, 214, 240).astype(np.uint8)).convert('RGB')
+
+
+def horizon_row(cam):
+    return cam['cy'] - cam['f'] * math.tan(math.radians(cam['theta_deg']))
+
+
+def fov(cam):
+    return 2 * math.degrees(math.atan(cam['cx'] / cam['f']))
+
+
+def camera_facts(cam):
+    return {'fov_deg': round(fov(cam), 1), 'horizon_row': round(horizon_row(cam), 1), 'height_m': round(cam['h'], 2)}
+
+
+CONFIG = ROOT / 'app' / 'catalog.config.json'  # which versions are twins: the true horizon and the object crops depend on it
+
+
+def plate_with_horizon(plate, est, true, out):
+    if not stale(out, plate, CONFIG):
+        return
+    img = Image.open(plate).convert('RGB')
+    d = ImageDraw.Draw(img)
+    if true:  # dashed white: the truth
+        v = horizon_row(true)
+        for x in range(0, img.width, 24):
+            d.line([(x, v), (x + 12, v)], fill=(255, 255, 255), width=3)
+    v = horizon_row(est)
+    d.line([(0, v), (img.width, v)], fill=ACCENT, width=3)
+    save(img, out)
+
+
+def light_series(light):
+    """A list of one number per frame for the chart, or None for steady light."""
+    frames = (light or {}).get('frames') or []
+    if not frames:
+        return None
+    if 'gain' in frames[0]:
+        return [round(sum(f['gain']) / 3, 4) for f in frames]
+    s = [round(f['sun_strength'], 4) for f in frames]
+    return s if max(s) - min(s) > 1e-3 else None
+
+
+def background(name, item):
+    d = folder(name)
+    clip = json.loads((d / 'clip.json').read_text())
+    o = OUT / 'bg' / name
+    prepared = bool(clip.get('prepared'))
+    v = {'name': name, 'kind': 'estimated' if prepared else 'exact', 'frames': clip['frames'], 'fps': clip['fps'],
+         'width': clip['width'], 'height': clip['height'], 'pictures': {}}
+    if prepared:
+        source = Path(clip.get('input', {}).get('path') or DATA / 'prepared' / 'inputs' / clip['source'])
+        videos(o, source)
+        v['source'] = clip['source']
+    else:
+        videos(o, None, d / 'background' / '%04d.png', clip['fps'])
+        v['complexity'] = clip['complexity']
+    v.update({k: rel(o / f) for k, f in [('preview', 'preview.mp4'), ('poster', 'poster.jpg'), ('original', 'original.mp4')]})
+
+    cam = clip['camera']
+    v['camera'] = camera_facts(cam)
+    twin = next((n for n in item['versions'] if n != name and folder(n).parent.name == 'clips'), None)  # the render
+    true_cam = json.loads((folder(twin) / 'clip.json').read_text())['camera'] if prepared and twin else None
+    if prepared:
+        v.update({'confidence': clip.get('confidence'), 'warnings': clip.get('warnings', []),
+                  'scale_source': clip.get('scale_source'), 'camera_motion_px': round(clip.get('camera_motion_px', 0), 1),
+                  'occlusion_off': clip.get('occlusion') == 'off',
+                  'camera_copied': name in item.get('camera_copied', [])})
+        if true_cam:
+            v['camera_true'] = camera_facts(true_cam)
+        if stale(o / 'plate.jpg', d / 'plate.png'):
+            save(Image.open(d / 'plate.png'), o / 'plate.jpg')
+        v['pictures']['plate'] = rel(o / 'plate.jpg')
+    plate_with_horizon(d / ('plate.png' if prepared else 'background/0000.png'), cam, true_cam, o / 'horizon.jpg')
+    v['pictures']['horizon'] = rel(o / 'horizon.jpg')
+    v['code_bits'] = clip['atlas']['code_bits']
+
+    # Depth and normals: the G-buffer (prep/gbuffer.py) or, for occlusion only, depth/0000.png. A rendered clip shows its
+    # exact depth where it has one; its gbuffer/depth.png is an estimate, so it is not shown as the clip's own.
+    gb_file = d / 'gbuffer' / 'gbuffer.json'
+    gb = json.loads(gb_file.read_text()) if gb_file.exists() else {}
+    kind = 'estimated' if prepared else 'exact'
+    # The method is recorded by prep/gbuffer.py ("recipe") and prep/depth.py (depth/0000.json); files made before
+    # plan 021 record none and used the old fit.
+    depth_json = d / 'depth' / '0000.json'
+    v['depth_method'] = (gb.get(kind, {}).get('recipe') or {}).get('method') or (
+        json.loads(depth_json.read_text()).get('method') if depth_json.exists() else None) or 'fit'
+    v['occlusion_depth'] = (d / 'depth' / '0000.png').exists()
+    if kind in gb:
+        depth_grey(d / 'gbuffer' / gb[kind]['depth'], gb[kind]['inv_zc_max'], o / 'depth.jpg')
+        normals_picture(d / 'gbuffer' / gb[kind]['normal'], o / 'normals.jpg')
+        v['pictures'].update(depth=rel(o / 'depth.jpg'), normals=rel(o / 'normals.jpg'))
+    elif prepared and (d / 'depth' / '0000.png').exists():
+        depth_grey(d / 'depth' / '0000.png', None, o / 'depth.jpg')
+        v['pictures']['depth'] = rel(o / 'depth.jpg')
+        v['depth_relative'] = True
+
+    light_file = d / 'light.json'
+    light = json.loads(light_file.read_text()) if light_file.exists() else None
+    v['light'] = {'series': light_series(light), 'estimated': prepared and light is not None}
+    if light and not prepared and light['frames'] and light['frames'][0]['sun'] != light['frames'][-1]['sun']:
+        a, b = light['frames'][0]['sun'], light['frames'][-1]['sun']
+        turn = math.degrees(math.atan2(b[0], b[2]) - math.atan2(a[0], a[2]))  # round the vertical
+        v['light']['sun_turn_deg'] = round(abs((turn + 180) % 360 - 180), 1)
+
+    atlas = o / 'atlas.jpg'
+    if stale(atlas, d / 'atlas.mp4'):
+        # frame 85 (binary 1010101), so the frame code shows white squares; frame 0's are all black
+        ffmpeg('-i', d / 'atlas.mp4', '-frames:v', 1, '-vf', rf'select=eq(n\,85),scale={WIDE}:-2', '-q:v', 3, atlas)
+    v['pictures']['atlas'] = rel(atlas)
+    if (d / 'reference.mp4').exists():
+        v['reference'] = rel(d / 'reference.mp4')
+    return v
+
+
+def tile(sheet_png):  # the first tile of a sheet (premultiplied), over black
+    size = json.loads((sheet_png.parent / 'clip.json').read_text())['object_sheet']['tile']
+    img = Image.open(sheet_png).convert('RGBA').crop((0, 0, size, size))
+    return Image.alpha_composite(Image.new('RGBA', img.size, (0, 0, 0, 255)), img)
+
+
+def object_box(names):
+    """[u0, v0, u1, v1]: the part of the 512 px tile any version's object covers in any frame (every fifth)."""
+    boxes = [Image.open(f).getchannel('A').point(lambda x: 255 * (x > 8)).getbbox()
+             for n in names for f in sorted((folder(n) / 'object').glob('*.png'))[::5]]
+    u0, v0, u1, v1 = np.array(boxes).T
+    return int(u0.min()), int(v0.min()), int(u1.max()), int(v1.max())
+
+
+def around(box, aspect, margin):  # a box of the given width / height around box, with a margin, inside the 512 px tile
+    u0, v0, u1, v1 = box
+    h = min(512, round(max(v1 - v0, (u1 - u0) / aspect) * margin))
+    w = min(512, round(h * aspect))
+    x, y = int(np.clip((u0 + u1 - w) / 2, 0, 512 - w)), int(np.clip((v0 + v1 - h) / 2, 0, 512 - h))
+    return x, y, x + w, y + h
+
+
+def obj(name, item, box):
+    """box: object_box() of all the item's versions, so exact and estimated pictures line up for the comparison."""
+    d = folder(name)
+    clip = json.loads((d / 'clip.json').read_text())
+    o = OUT / 'obj' / name
+    prepared = bool(clip.get('prepared'))
+    # shortcut: the crop is measured in the 512 px tiles and applied to the source video, right only for 512 x 512 sources
+    # (every listed object); scale it by the source's size when an object comes from another size of video.
+    x0, y0, x1, y1 = around(box, 16 / 9, 1.3)  # the preview: only where the object is, 16:9
+    crop = f'crop={x1 - x0}:{y1 - y0}:{x0}:{y0},'
+    if prepared:
+        videos(o, Path(clip.get('input', {}).get('path') or DATA / 'prepared' / 'inputs' / clip['source']), crop=crop, also=CONFIG)
+    else:
+        videos(o, None, d / 'object' / '%04d.png', 30, loop=clip['loop'], cutout=True, crop=crop, also=CONFIG)
+    v = {'name': name, 'kind': 'estimated' if prepared else 'exact', 'loop': clip['loop'],
+         'height_m': clip['object_height'], 'px_per_m': round(clip['tile']['px_per_m'], 1), 'pictures': {}}
+    v.update({k: rel(o / f) for k, f in [('preview', 'preview.mp4'), ('poster', 'poster.jpg'), ('original', 'original.mp4')]})
+    if prepared:
+        v['source'] = clip['source']
+
+    first = d / 'object' / '0000.png'
+    rgba = Image.open(first).convert('RGBA')
+    square = around(box, 1, 1.25)  # the process pictures: a square around the object, shown at 512 px
+    def keep(img, out, quality=88):
+        img.crop(square).resize((512, 512), Image.LANCZOS).convert('RGB').save(out, quality=quality)
+
+    p = v['pictures']
+    if stale(o / 'cutout.jpg', first, CONFIG):
+        keep(Image.alpha_composite(checker(rgba.size, 8).convert('RGBA'), rgba), o / 'cutout.jpg')
+    if stale(o / 'mask.jpg', first, CONFIG):
+        keep(rgba.getchannel('A'), o / 'mask.jpg', 92)
+    if prepared and stale(o / 'edge.png', first):  # 64 x 64 px around the top of the mask, four times larger, pixels kept square
+        a = np.asarray(rgba)[..., 3]
+        rows, cols = np.nonzero(a > 8)
+        top, mid = rows.min(), int(np.median(cols[rows < rows.min() + 6]))
+        x, y = int(np.clip(mid - 32, 0, 448)), int(np.clip(top - 16, 0, 448))
+        part = rgba.crop((x, y, x + 64, y + 64))
+        Image.alpha_composite(checker(part.size, 4).convert('RGBA'), part).resize((256, 256), Image.NEAREST).save(o / 'edge.png')
+    if stale(o / 'foot.jpg', first, d / 'clip.json', CONFIG):  # a cross at the foot, a bar as tall as the object (px_per_m x height)
+        img = Image.alpha_composite(Image.new('RGBA', rgba.size, (127, 127, 127, 255)), rgba).convert('RGB')
+        g = ImageDraw.Draw(img)
+        fu, fv = clip['tile']['foot']
+        top_v = fv - clip['tile']['px_per_m'] * clip['object_height']
+        g.line([(fu - 8, fv), (fu + 8, fv)], fill=ACCENT, width=2)
+        g.line([(fu, fv - 8), (fu, fv + 8)], fill=ACCENT, width=2)
+        x = min(square[2] - 8, rgba.getbbox()[2] + 8)
+        g.line([(x, fv), (x, top_v)], fill=ACCENT, width=2)
+        for yy in (fv, top_v):
+            g.line([(x - 5, yy), (x + 5, yy)], fill=ACCENT, width=2)
+        keep(img, o / 'foot.jpg')
+    p.update(cutout=rel(o / 'cutout.jpg'), mask=rel(o / 'mask.jpg'), foot=rel(o / 'foot.jpg'))
+    if prepared:
+        p['edge'] = rel(o / 'edge.png')
+
+    sheet = next((d / f for f in ['object_normal_sheet.png', 'object_normal_model_sheet.png'] if (d / f).exists()), None)
+    if sheet:
+        if stale(o / 'normals.jpg', sheet, CONFIG):
+            keep(tile(sheet), o / 'normals.jpg')
+        p['normals'] = rel(o / 'normals.jpg')
+        v['normals'] = 'exact' if sheet.name == 'object_normal_sheet.png' else 'model'
+    return v
+
+
+def main():
+    config = json.loads(CONFIG.read_text())
+    pages = {e if isinstance(e, str) else e['name'] for f in ['web/clips.json', 'web/clips.local.json']
+             if (ROOT / f).exists() for e in json.loads((ROOT / f).read_text())}
+    catalog = {'backgrounds': [], 'objects': []}
+    for shelf, make in [('backgrounds', background), ('objects', obj)]:
+        for item in config[shelf]:
+            versions = []
+            if shelf == 'objects':
+                box = object_box([n for n in item['versions'] if (folder(n) / 'clip.json').exists()])
+            for name in item['versions']:
+                if not (folder(name) / 'clip.json').exists():
+                    print(f'skipped {name}: no {rel(folder(name))}/clip.json', file=sys.stderr)
+                    continue
+                if name not in pages:
+                    print(f'warning: {name} is not in web/clips.json or web/clips.local.json, the stage cannot open it',
+                          file=sys.stderr)
+                versions.append(make(name, item) if shelf == 'backgrounds' else make(name, item, box))
+            if versions:
+                catalog[shelf].append({**{k: item[k] for k in ['id', 'title', 'description']},
+                                       'tags': item.get('tags', []),
+                                       'reference_object': item.get('reference_object'), 'versions': versions})
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / 'catalog.json').write_text(json.dumps(catalog, indent=1))
+    n = sum(len(i['versions']) for s in ('backgrounds', 'objects') for i in catalog[s])
+    print(f'{rel(OUT / "catalog.json")}: {len(catalog["backgrounds"])} backgrounds, {len(catalog["objects"])} objects, '
+          f'{n} versions; {made} media files made')
+
+
+if __name__ == '__main__':
+    main()

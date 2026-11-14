@@ -33,6 +33,8 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 Open `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1` in Chrome. W, A, S, D walk, `;` `'` `9` `0` turn the light, O and B switch object and background, H shows the numbers. All keys: `web/README.md`.
 
+To look around rather than test, open the studio client at `http://127.0.0.1:8000/app/` after building its catalogue once with `.venv/bin/python tools/build_catalog.py`: previews of every background and object, how each was made step by step, and a stage with labelled controls ([`app/README.md`](app/README.md)).
+
 ## From two video files
 
 A background video (fixed camera, flat ground) and an object video (the object in front of a plain backdrop):

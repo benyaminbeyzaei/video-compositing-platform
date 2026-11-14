@@ -68,6 +68,10 @@ node tools/occlusion_pass.mjs --obj park-v1 --bg park-v1 --port 8000 --pass=0.2,
 
 Moved to `prep/light.py` (plan 019), where plain videos are prepared: `prep/README.md`, Light over time. `estimate_light.py` and `?light=estimated` are gone.
 
+## Studio client
+
+`build_catalog.py` writes `data/catalog/` for the studio client (`app/README.md`): the facts and small media for every item listed in `app/catalog.config.json`; it reads only `data/clips/` and `data/prepared/` and skips media that are up to date. `check_app.mjs` checks the client in Chrome (keyboard, Stage controls and switches, no console errors), or with `--shots <folder>` takes screenshots of every view at two widths in both themes.
+
 ## What the numbers mean
 
 Colour differences are mean absolute differences on a 0-255 scale over the three colour channels.

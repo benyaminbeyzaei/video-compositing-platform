@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Compositing studio</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#library">Compositing studio</a>
+  <nav aria-label="Views">
+    <a href="#library" data-view="library">Library</a>
+    <a href="#stage" data-view="stage">Stage</a>
+  </nav>
+  <p class="pick" id="pick" aria-live="polite"></p>
+  <a class="button primary" id="compose" href="#stage" aria-disabled="true">Compose</a>
+</header>
+<main id="main" tabindex="-1"></main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

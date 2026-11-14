@@ -17,6 +17,11 @@
   #sun span { position: absolute; left: 20px; top: 20px; width: 8px; height: 8px; border-radius: 50%; background: #fd4; }
   #sun.turned { border-color: #fd4; }
   .warn { color: #f66; font-weight: bold; }
+  /* ?embed=1 (the studio client in app/): the picture alone, as wide as the frame */
+  body.embed { background: #000; overflow: hidden; }
+  body.embed #wrap { width: 100%; }
+  body.embed canvas { width: 100%; height: auto; }
+  body.embed #overlay, body.embed #sun, body.embed #controls, body.embed #help, body.embed #save { display: none; }
 </style>
 </head>
 <body>
