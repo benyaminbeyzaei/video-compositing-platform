@@ -64,6 +64,12 @@ node tools/demo.mjs --port 8000
 node tools/occlusion_pass.mjs --obj park-v1 --bg park-v1 --port 8000 --pass=0.2,9.6,2.2,9.6 --pass=0.2,8.4,2.2,8.4
 ```
 
+  With `--screen` a pass is the foot's screen pixels `u0,v0,u1,v1`, turned into metres with the page's camera, so a background prepared with an estimated camera is walked over the same picture positions as its render; `--truth <rendered clip>` also prints the true visible share at those positions, from that clip's exact depth and camera (plan 024, `web/README.md`, The ground-row test):
+
+```bash
+node tools/occlusion_pass.mjs --obj eval-park-obj --bg eval-park-bg --port 8000 --screen --truth park-v1 --pass=665.5,360.9,920.8,360.9
+```
+
 ## Light estimate
 
 Moved to `prep/light.py` (plan 019), where plain videos are prepared: `prep/README.md`, Light over time. `estimate_light.py` and `?light=estimated` are gone.

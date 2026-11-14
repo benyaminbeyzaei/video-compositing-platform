@@ -26,9 +26,11 @@ def make_pair(root):
     obj = {"object_height": 0.6, "tile": {"px_per_m": 181.667}}
     for name, data in (("t-bg/clip.json", bg), ("t-obj/clip.json", obj),
                        ("t-bg/gbuffer/gbuffer.json", {"estimated": {"camera": pair.made_with(CAM), "recipe": pair.recipe()}}),
-                       ("t-bg/depth/0000.json", {"camera": pair.made_with(CAM), "recipe": pair.recipe()})):
+                       ("t-bg/depth/0000.json", {"camera": pair.made_with(CAM), "recipe": pair.recipe()}),
+                       ("t-bg/depth/rows.json", {"recipe": pair.ROWS_RECIPE})):
         json.dump(data, open(os.path.join(pair.PREP, name), "w"))
-    for name in ("t-obj/object_normal_model_sheet.png", "t-bg/light.json", "t-bg/depth/0000.png", "../bg.mp4", "../obj.mp4"):
+    for name in ("t-obj/object_normal_model_sheet.png", "t-bg/light.json", "t-bg/depth/0000.png", "t-bg/depth/rows.png",
+                 "../bg.mp4", "../obj.mp4"):
         open(os.path.join(pair.PREP, name), "w").close()
 
 
@@ -39,7 +41,7 @@ def test_height_round_trip_and_low_confidence_note():
         printed = run("--object-height", "1.2", "--depth")
         assert abs(ppm() - 90.8335) < 1e-6, ppm()
         assert ("confidence low" in printed and "normals: skipped" in printed and "gbuffer: skipped" in printed
-                and "depth: skipped" in printed and "&normals=model" in printed), printed
+                and "depth: skipped" in printed and "rows: skipped" in printed and "&normals=model" in printed), printed
         run()  # no flag: the size stays
         assert abs(ppm() - 90.8335) < 1e-6, ppm()
         run("--object-height", "0.6")
@@ -67,14 +69,15 @@ def test_older_recipe_remakes_depth_and_gbuffer():
         make_pair(root)
         pair.update_json(f"{pair.PREP}/t-bg/depth/0000.json", lambda d: d.update(recipe=pair.recipe("fit")))
         pair.update_json(f"{pair.PREP}/t-bg/gbuffer/gbuffer.json", lambda d: d["estimated"].pop("recipe"))  # before plan 022
+        pair.update_json(f"{pair.PREP}/t-bg/depth/rows.json", lambda d: d.update(recipe={"method": "rows", "version": 0}))
         ran, real_step = [], pair.step
         pair.step = lambda label, output, args, force: ran.append(label) if force or not os.path.exists(output) else None
         try:
             printed = run("--depth")
         finally:
             pair.step = real_step
-        assert ran == ["gbuffer", "depth"], ran
-        assert "depth: made again, the recipe changed" in printed and "gbuffer: made again, the recipe changed" in printed, printed
+        assert ran == ["rows", "gbuffer", "depth"], ran
+        assert "rows: made again, the recipe changed" in printed and "depth: made again, the recipe changed" in printed and "gbuffer: made again, the recipe changed" in printed, printed
 
 
 def test_new_object_video_drops_saved_size():

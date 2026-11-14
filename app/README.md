@@ -17,6 +17,8 @@ Open `http://127.0.0.1:8000/app/` in Chrome. Any port works; every address in th
 
 `build_catalog.py` reads `app/catalog.config.json` and each item's folder in `data/clips/` or `data/prepared/`, and writes `data/catalog/catalog.json` with the facts (frames, camera, confidence, warnings, light per frame) plus small media: per item a 3-second 480 × 270 preview, a poster, the whole clip at 960 px, and the process pictures (clean plate, horizon line, depth as grey, surface directions, the packed video; for objects the cut-out, mask, edge close-up, foot point). It changes nothing in `data/clips/` or `data/prepared/`, and skips media newer than their inputs, so rerun it after a clip changes.
 
+A background prepared from a plain video has a **Ground rows** step (plan 024): each pixel as the picture row at which the ground is as far away, which is how the object is hidden behind things without a camera (`prep/README.md`, Ground rows for occlusion). On the Stage, "Hide behind things" is then on and enabled whatever the camera's confidence, with the line "From the estimated depth, compared by ground row." Its limits are listed under the background's limits: ground that is not flat or not visible, things that do not touch the ground in the picture, things whose ground in front is hidden, anything that moves or a moving camera, and sparse leaves that come out as one solid shape.
+
 ## Add an item
 
 1. Make sure the page can open it: it must be listed in `web/clips.json` or the git-ignored `web/clips.local.json` (`prep/pair.py` does this). The script warns otherwise.

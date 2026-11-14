@@ -85,6 +85,17 @@ def depth_grey(png, inv_zc_max, out):
     save(Image.fromarray((np.clip(inv, 0, 1) ** 0.5 * 255).astype(np.uint8)), out)  # square root: far things stay visible
 
 
+def rows_grey(png, scale, out):
+    """The ground-row PNG (prep/depth.py write_rows) as grey: the row over the picture's height, so the ground darkens
+    up the picture and a thing standing on it has its base's grey; beyond the ground black."""
+    if not stale(out, png):
+        return
+    a = np.asarray(Image.open(png).convert('RGB')).astype(np.float32)
+    v = a[..., 0] * 256 + a[..., 1]
+    grey = np.where(v == 0, 0, 40 + 215 * np.clip((v - 1) / scale / a.shape[0], 0, 1))
+    save(Image.fromarray(grey.astype(np.uint8)), out)
+
+
 def normals_picture(png, out):  # world normals as n * 0.5 + 0.5; alpha 0 (nothing to light) shown black
     if not stale(out, png):
         return
@@ -190,6 +201,12 @@ def background(name, item):
         depth_grey(d / 'depth' / '0000.png', None, o / 'depth.jpg')
         v['pictures']['depth'] = rel(o / 'depth.jpg')
         v['depth_relative'] = True
+
+    rows_file = d / 'depth' / 'rows.json'
+    if prepared and rows_file.exists():
+        v['rows'] = json.loads(rows_file.read_text())
+        rows_grey(d / 'depth' / 'rows.png', v['rows']['scale'], o / 'rows.jpg')
+        v['pictures']['rows'] = rel(o / 'rows.jpg')
 
     light_file = d / 'light.json'
     light = json.loads(light_file.read_text()) if light_file.exists() else None

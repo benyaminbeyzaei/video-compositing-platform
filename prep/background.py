@@ -1,6 +1,6 @@
 # Prepares a background from a plain video for the live page: atlas.mp4 (background plus frame code),
-# plate.png (the clean plate), clip.json with a camera estimated once from the plate and then frozen, and light.json
-# (prep/light.py: how the light changes over the video).
+# plate.png (the clean plate), clip.json with a camera estimated once from the plate and then frozen, light.json
+# (prep/light.py: how the light changes over the video) and depth/rows.png (prep/depth.py: the ground rows for occlusion).
 # Run: prep/.venv/bin/python prep/background.py <video> <name>      -> data/prepared/<name>/
 # Conventions (render/README.md): camera at (0, h, 0) pitched down by theta, no roll; v = cy - f*tan(theta) is the horizon.
 import argparse, hashlib, json, math, os, subprocess, sys
@@ -270,7 +270,8 @@ def combine(est, w, h):
         f, vh = f_default, float(np.median(rows))
         fields["occlusion"] = "off"
         warnings.append(f"camera uncertain (horizon estimates {min(rows):.0f} to {max(rows):.0f}): started from their "
-                        f"median, {FOV_DEFAULT} deg field of view, 1.6 m and occlusion off")
+                        f"median, {FOV_DEFAULT} deg field of view, 1.6 m and the metric depth test off (hiding by "
+                        "ground row does not use the camera)")
     elif clear:
         vh = sky["horizon_v"]
     else:
@@ -348,6 +349,8 @@ def main():
         json.dump(clip, fh, indent=2)
     print(f"wrote {out}/atlas.mp4, plate.png, clip.json")
     light.run(out)
+    from depth import write_rows  # depth.py imports this file
+    write_rows(out)
 
 
 if __name__ == "__main__":

@@ -177,7 +177,8 @@ const LIMITS = {
     'The field of view comes from one model and can be far off while the confidence still says “high”, because the confidence judges only the horizon. On the meadow it is 80.7 % too long.',
     'A video does not show absolute size: the camera height is DepthPro’s guess or 1.6 m, so the object’s size has to be set by hand on the stage.',
     'The page assumes a fixed camera and a still scene: one frozen depth picture, nothing that moves in front of the object.',
-    'Depth from one picture misses leaves and thin branches, and on a wrong camera it can hide the object; that is why a low-confidence camera starts with hiding switched off.',
+    'Hiding behind things compares image rows on flat ground. It fails where the ground is not flat or not visible, for things that do not touch the ground inside the picture (a branch from above gets the depth model’s guess), for things whose ground in front is hidden, and for anything that moves, or a moving camera.',
+    'Depth from one picture makes sparse leaves one solid shape, so the object also disappears where the ground shows between them.',
   ],
   'bg-exact': [
     'This is the best case. Results measured on these clips use the exact camera, depth and light, so they show the compositing, not the estimation.',
@@ -206,7 +207,7 @@ function processBackground(item, v) {
     p('Every estimate below is made on this one picture.')));
 
   const confidence = v.confidence === 'low'
-    ? 'The confidence is low: the horizon estimates disagree, so the page starts from their middle, a 55° view and 1.6 m, and keeps hiding behind things off until you check the set-up.'
+    ? `The confidence is low: the horizon estimates disagree, so the page starts from their middle, a 55° view and 1.6 m${v.rows?.rows_ok ? '. Hiding behind things does not depend on it' : ', and keeps hiding behind things off until you check the set-up'}.`
     : 'The confidence is high: the horizon estimates agree. It says nothing about the field of view.';
   const vs = (a, b, f) => t && !v.camera_copied ? `${f(a)} <span class="muted">(true ${f(b)})</span>` : f(a);
   out.push(step('Camera', picture(v.pictures.horizon, 'The scene with its horizon drawn as a line'),
@@ -231,7 +232,8 @@ function processBackground(item, v) {
       : v.depth_method === 'agree' ? 'Apple DepthPro and Depth Anything V2 Large, each tied to the flat ground the camera predicts, then averaged.'
       : 'Depth Anything V2 (Metric Outdoor Base), scaled so its ground matches the flat ground the camera predicts. The newer two-model depth was not run on this background.';
     const use = !est ? 'The page uses it to hide the object behind things. To relight the background when you turn the light, the stage uses a depth estimated from the picture, as it would for a plain video.'
-      : [v.occlusion_depth ? `It hides the object behind things${v.occlusion_off ? ', once you switch hiding on (it starts off for this camera)' : ''}.` : 'No depth for hiding was made, so the object is always drawn in front.',
+      : [v.rows?.rows_ok ? 'The object is hidden by the ground-row picture below, not by this one.'
+           : v.occlusion_depth ? `It hides the object behind things${v.occlusion_off ? ', once you switch hiding on (it starts off for this camera)' : ''}.` : 'No depth for hiding was made, so the object is always drawn in front.',
          v.pictures.normals ? 'It also lets the background respond when you turn the light.' : 'No surface data was made from it, so the background does not change when you turn the light.'].join(' ');
     out.push(step('Depth', media, p(`One depth picture for the whole video; near is bright${v.depth_relative ? '' : ', the sky is black'}. ${how}`) + p(use) +
       (twinDepth ? p('Drag the slider to compare the exact depth with the estimate.') : '') +
@@ -241,6 +243,11 @@ function processBackground(item, v) {
       ? p('No depth was made for this background, so the object cannot go behind things and the background does not change when you turn the light.')
       : p('Empty, flat ground: the depth is only the ground plane, so nothing can hide the object.')));
   }
+
+  if (v.pictures.rows) out.push(step('Ground rows', picture(v.pictures.rows, 'Each pixel as the picture row where the ground is as far away'),
+    p('On flat ground, farther means higher in the picture, so every pixel gets the row at which the ground is as far away as it is: the lawn its own row, a tree trunk the row where it meets the lawn. The object is hidden where such a row lies below its feet in the picture (nearer than they are), so no camera is needed, and correcting the horizon or the field of view changes nothing here.') +
+    p(v.rows.rows_ok ? `From DepthPro and Depth Anything V2 Large, each tied to the rows of the ground it finds (${Math.round(100 * v.rows.ground_share)} % of the picture; half of its pixels within ${v.rows.leftover_rows.join(' and ')} rows of the curve). Black: beyond the ground, never in front.`
+      : `Not used: ${esc(v.rows.reason)}. The ground is not flat or not found, so hiding falls back to the depth picture above.`)));
 
   if (v.pictures.normals) out.push(step('Surface direction', picture(v.pictures.normals, 'Surface directions as colours'),
     p(`The direction each surface faces, from the slope of the ${est ? 'estimated' : 'exact'} depth, shown as colour. Flat ground faces straight up and is set exactly (light green); black has nothing to light: sky, or farther than 12 m.`) +

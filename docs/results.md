@@ -38,7 +38,7 @@ clip's `reference/` with `tools/measure.py`; all numbers are also in `docs/resul
 | park-v1 | ours, no occlusion | 4.668 / 6.308 | -0.050 / 3.827 | 4.813 / 11.570 | 1.255 |
 | park-v1 | ours, no relighting | 4.416 / 6.308 | -0.315 / 0.927 | 3.068 / 11.570 | 1.250 |
 | park-v1 | ours | 4.416 / 6.308 | -0.315 / 0.927 | 3.068 / 11.570 | 1.250 |
-| park-v1 | ours from plain videos | 6.329 / 7.604 | -0.446 / 3.732 | 5.866 / 14.814 | 1.104 |
+| park-v1 | ours from plain videos | 6.116 / 7.604 | -0.705 / 0.942 | 4.426 / 14.814 | 1.097 |
 | lawn-cloud-v1 | bare background (no object) | 6.825 / 8.165 | -2.259 / 0.392 | - | 0.460 |
 | lawn-cloud-v1 | plain composite (baseline) | 4.143 / 4.989 | 0.755 / 2.455 | - | 1.133 |
 | lawn-cloud-v1 | ours, no shadow | 3.278 / 4.257 | 0.273 / 1.161 | - | 0.841 |

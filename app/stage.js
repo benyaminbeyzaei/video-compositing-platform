@@ -179,7 +179,8 @@ function update(s) {
   const set = (id, checked, disabled = false) => {
     const box = Object.assign(document.querySelector(`[data-switch="${id}"]`), { checked, disabled });
     const [, , hint, off] = SWITCHES.find(x => x[0] === id);
-    box.parentElement.querySelector('span').textContent = disabled ? off : hint;
+    box.parentElement.querySelector('span').textContent = disabled ? off
+      : id === 'occlusion' && state.occlusion_test === 'rows' ? 'From the estimated depth, compared by ground row.' : hint;
   };
   set('shadow', sw.shadow !== '0');
   set('occlusion', state.occlusion, !state.depth_available);
