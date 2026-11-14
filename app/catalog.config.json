@@ -1,0 +1,80 @@
+{
+  "backgrounds": [
+    {
+      "id": "lawn",
+      "title": "Empty lawn",
+      "description": "A generated lawn under a plain sky in steady sun. Nothing to walk behind: the easiest case.",
+      "versions": ["lawn-v1"],
+      "reference_object": "lawn-v1"
+    },
+    {
+      "id": "meadow",
+      "title": "Open meadow",
+      "description": "Photographed grass lit by a real sky. Flat and open, with nothing in the way.",
+      "versions": ["meadow-v1", "eval-meadow-bg"],
+      "reference_object": "meadow-v1"
+    },
+    {
+      "id": "park",
+      "title": "Park with a tree and a bench",
+      "description": "The meadow plus a tree trunk and a bench, so the object can pass behind things.",
+      "versions": ["park-v1", "eval-park-bg"],
+      "reference_object": "park-v1"
+    },
+    {
+      "id": "cloud",
+      "title": "Lawn as a cloud passes",
+      "description": "The empty lawn while the sun dims to a quarter and comes back over five seconds.",
+      "versions": ["lawn-cloud-v1", "p019-cloud-truecam-bg"],
+      "camera_copied": ["p019-cloud-truecam-bg"],
+      "reference_object": "lawn-v1"
+    },
+    {
+      "id": "sunmove",
+      "title": "Lawn as the sun turns",
+      "description": "The empty lawn while the sun swings 60° round. A stress test for the shadow's direction.",
+      "versions": ["lawn-sunmove-v1"],
+      "reference_object": "lawn-v1"
+    },
+    {
+      "id": "garden",
+      "title": "Garden, filmed by hand",
+      "description": "A real recording of a lawn, a young tree, a flower bed and a fence. The camera drifts slightly.",
+      "versions": ["p017-garden"],
+      "tags": ["handheld"]
+    },
+    {
+      "id": "garden-dark",
+      "title": "Garden, darkened and brightened",
+      "description": "The same garden video made to dim to half its brightness and recover, to test that the object follows.",
+      "versions": ["p019-gdark-bg"],
+      "tags": ["handheld"]
+    }
+  ],
+  "objects": [
+    {
+      "id": "figure",
+      "title": "Walking block figure",
+      "description": "A simple figure built from blocks, walking on the spot in a one-second loop.",
+      "versions": ["lawn-v1"]
+    },
+    {
+      "id": "fox-away",
+      "title": "Fox walking away",
+      "description": "A low-poly fox walking away from the camera and to the right.",
+      "versions": ["meadow-v1", "eval-meadow-obj"]
+    },
+    {
+      "id": "fox-towards",
+      "title": "Fox walking towards you",
+      "description": "The same fox walking towards the camera and slightly to the right.",
+      "versions": ["park-v1", "eval-park-obj"]
+    },
+    {
+      "id": "person",
+      "title": "Person on a green screen",
+      "description": "A real person, standing and looking around, filmed in front of a green screen.",
+      "versions": ["plain-obj"]
+    }
+  ]
+}
