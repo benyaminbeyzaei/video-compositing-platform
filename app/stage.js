@@ -148,7 +148,9 @@ function estimatedText(s) {
     if (s.light === 'estimated') parts.push('the light over time');
   }
   if (s.gbuffer === 'estimated' && (s.turn?.[0] || s.turn?.[1])) parts.push('the surface data that relights the background');
-  if (s.setup?.sun_default) parts.push('the sun’s direction (a default until you turn the light)');
+  if (s.setup?.sun_from === 'estimated') parts.push(`the shadow, from the scene’s own shadows (${s.setup.sun_confidence} confidence)`);
+  else if (s.setup?.sun_from === 'not visible') parts.push('the sun’s direction: not visible in this scene, a default until you turn the light');
+  else if (s.setup?.sun_default) parts.push('the sun’s direction (a default until you turn the light)');
   if (s.setup?.shadow_default) parts.push('the shadow’s darkness (a default)');
   if (o.kind === 'estimated') parts.push('the object’s cut-out and foot point');
   return parts.length ? `Estimated in this pair: ${parts.join(', ')}.` : 'Nothing estimated: camera, depth, light and cut-out all come from the render.';

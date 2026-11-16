@@ -249,6 +249,22 @@ function processBackground(item, v) {
     p(v.rows.rows_ok ? `From DepthPro and Depth Anything V2 Large, each tied to the rows of the ground it finds (${Math.round(100 * v.rows.ground_share)} % of the picture; half of its pixels within ${v.rows.leftover_rows.join(' and ')} rows of the curve). Black: beyond the ground, never in front.`
       : `Not used: ${esc(v.rows.reason)}. The ground is not flat or not found, so hiding falls back to the depth picture above.`)));
 
+  const sh = v.shadow;
+  if (sh && v.pictures.shadow) {
+    const sun = a => `${Math.round(a[0])}° round, ${Math.round(a[1])}° above the horizon`;
+    const rgb = r => r.map(x => x.toFixed(2)).join(' / ');
+    const check = { high: 'A second check, the shadow at the foot of a standing thing, points the same way.',
+                    low: 'A second check, the shadow at the foot of one standing thing, points another way, so treat the direction with care.' };
+    out.push(step('Light direction', picture(v.pictures.shadow, 'The plate with the dark ground outlined and the shadow’s direction as an arrow'),
+      p('Ground that is darker than the lit ground beside it, by a similar factor in all three colours, is outlined: the cast shadows, but also dark soil or plants.') +
+      (sh.sun_source === 'estimated'
+        ? p(`Suns from every direction are tried; for each, the standing things in the depth cast shadows on the ground, and the sun whose shadows best cover the outlined ground wins. The blue arrow is where the object’s shadow will point${sh.true_angles ? ', the dashed white one the true direction from the render' : ''}. ${check[sh.sun_confidence] ?? ''}`)
+        : p(`No direction was found (${esc(sh.sun_reason)}), so the object’s shadow starts in a default direction: set it with ; and ' on the stage.`)) +
+      facts([['Sun', sh.angles ? (sh.true_angles ? `${sun(sh.angles)} <span class="muted">(true ${sun(sh.true_angles)})</span>` : sun(sh.angles)) : 'not visible, default'],
+        sh.angles && ['Confidence', sh.sun_confidence],
+        ['Shadow darkness', `${rgb(sh.shadow)}${sh.shadow_source === 'estimated' ? '' : ' (default)'}${sh.true_shadow ? ` <span class="muted">(true ${rgb(sh.true_shadow)})</span>` : ''}`]])));
+  }
+
   if (v.pictures.normals) out.push(step('Surface direction', picture(v.pictures.normals, 'Surface directions as colours'),
     p(`The direction each surface faces, from the slope of the ${est ? 'estimated' : 'exact'} depth, shown as colour. Flat ground faces straight up and is set exactly (light green); black has nothing to light: sky, or farther than 12 m.`) +
     p(est ? 'Used only when you turn the light on the stage.' : 'Shown for comparison; the stage relights from directions estimated from the picture.')));

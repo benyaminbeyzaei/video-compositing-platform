@@ -141,7 +141,10 @@ main:focus { outline: none; }
 .stage { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
 .pickers { display: flex; gap: 12px var(--gap); flex-wrap: wrap; margin-bottom: 12px; }
 .pickers label { display: flex; flex-direction: column; gap: 2px; font-size: var(--small); color: var(--muted); flex: 1 1 220px; }
-select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 8px; width: 100%; }
+/* Own arrow, so it sits 12px from the edge in every browser (the native one hugs the border). Mid-grey reads in both themes. */
+select { font: inherit; color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 34px 6px 10px; width: 100%;
+  appearance: none; -webkit-appearance: none;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23808a84' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center; }
 .screens { display: grid; gap: 12px; }
 .screens.two { grid-template-columns: 1fr 1fr; }
 .screen { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius); overflow: hidden; }

@@ -2,17 +2,19 @@
 # --rows-only, so the object goes behind things), gbuffer.py (so the light keys relight the background), object.py,
 # normals.py (model method, so the light keys shade the object by direction) and (with --depth) depth.py one after
 # another (each model needs several GB of memory), lists the pair in web/clips.local.json and prints the address.
+# Then prep/shadow.py writes the object's first shadow, estimated from the scene's own shadows, into clip.json.
 # Run: prep/.venv/bin/python prep/pair.py <background video> <object video> --name <pair>
 #          [--object-height M] [--camera-height M] [--depth] [--force] [--port 8000]
 #      -> data/prepared/<pair>-bg/, data/prepared/<pair>-obj/
 # Reads nothing but the two videos. A step whose output exists is skipped unless --force; the G-buffer and the depth are
 # also made again when the camera or the depth recipe they were made with (stored beside them) is not the current one, the
-# ground rows when their recipe is not.
+# ground rows when their recipe is not, the shadow when its camera or recipe is not.
 # A name made from other videos stops the run, unless --force.
 import argparse, json, os, subprocess, sys, time
 
 from background import check_input, input_record, probe
 from depth import ROWS_RECIPE, camera, made_with, recipe
+import shadow
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREP = os.path.join(ROOT, "data", "prepared")
@@ -114,6 +116,12 @@ def main():
     if old_rows:
         print("rows: made again, the recipe changed")
     step("rows", f"{PREP}/{bg}/depth/rows.png", lambda: ["prep/depth.py", bg, bg, "--rows-only"], a.force or old_rows)
+    # the shadow depends on the camera and the ground rows: made again when either or its recipe changed (prep/shadow.py)
+    made = shadow.stored(f"{PREP}/{bg}")
+    old_shadow = old_rows or made != shadow.current(cam)  # it reads the ground rows too
+    if old_shadow and made:
+        print("shadow: made again, the camera, the ground rows or the recipe changed")
+    step("shadow", f"{PREP}/{bg}/depth/shadow_mask.png", lambda: ["prep/shadow.py", bg], old_shadow)  # --force: background.py made it
     gb = f"{PREP}/{bg}/gbuffer/gbuffer.json"
     step("gbuffer", gb, lambda: ["prep/gbuffer.py", bg], a.force or stale("gbuffer", gb, lambda d: d.get("estimated", {})))
     height = ["--height", str(a.object_height)] if a.object_height else []
