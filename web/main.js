@@ -392,14 +392,20 @@ function readStorage() {
   try { return JSON.parse(localStorage.getItem(storageKey())); } catch { return null; }
 }
 function estimated() {
+  // A prepared background's sun and darkness come from its own shadows (prep/shadow.py, in clip.json); a rendered clip's
+  // darkness was measured (tools/shadow_ratio.py, web/clips/<bg>.json) and wins.
   return { theta_deg: bg.clip.camera.theta_deg, f: bg.clip.camera.f, sun: bg.clip.sun ?? DEFAULT_SUN,
-           shadow: bg.settings?.shadow ?? DEFAULT_SHADOW, object_height: obj.clip.object_height };
+           shadow: bg.settings?.shadow ?? (bg.clip.shadow_source === 'estimated' ? bg.clip.shadow : DEFAULT_SHADOW), object_height: obj.clip.object_height };
 }
 function loadSetup(keepScene) {  // keepScene: an object-only switch keeps the unsaved background values
   const flat = saved => saved ? { ...saved.setup, ...saved.objects?.[obj.name] } : {};
   const fresh = { ...estimated(), ...flat(bg.settings), ...flat(readStorage()) };
   setSetup(keepScene ? { ...setup, object_height: fresh.object_height } : fresh);
 }
+// Where the shadow's direction on screen comes from: 'estimated' (prep/shadow.py found it), 'not visible' (it looked and
+// found none, so the default), or null (set by hand, saved, or a rendered clip's sun).
+const sunFrom = () => !bg.clip.sun_source ? null : setup.sun === bg.clip.sun && bg.clip.sun_source === 'estimated' ? 'estimated'
+  : setup.sun === DEFAULT_SUN && bg.clip.sun_source === 'default' ? 'not visible' : null;
 function setSetup(values) {  // also used by scripts: window.setSetup({...window.setup, f: 1244.44})
   setup = window.setup = values;
   document.getElementById('save').hidden = true;  // its text would be stale
@@ -683,6 +689,9 @@ function showInfo() {
                            (Math.hypot(...s1) * Math.hypot(...s2)))) * 180 / Math.PI).toFixed(1)} deg` : 'sun angle unknown';
   const [az, el] = sunAngles(turned(setup.sun));
   const shadowDefault = setup.sun === DEFAULT_SUN || setup.shadow === DEFAULT_SHADOW ? '  shadow: default' : '';
+  const shadowFrom = sunFrom();
+  const shadowLine = shadowFrom === 'estimated' ? `\nshadow: estimated from the scene's shadows (confidence ${bg.clip.sun_confidence})`
+    : shadowFrom === 'not visible' ? "\nshadow direction: not visible in this scene, set it with ; and '" : '';
   const uncertain = bg.clip.confidence === 'low' ? '\ncamera uncertain: press [ and ] to set the horizon' : '';
   const lf = bg.lightFile, gain = bg.light?.[index]?.gain;
   const lightLine = lf?.source === 'estimated' ? `\nlight: estimated from the video, ${
@@ -693,7 +702,7 @@ function showInfo() {
   overlay.textContent = `${errorText}object ${obj.name}  background ${bg.name}
 X ${state.x.toFixed(2)}  Z ${state.z.toFixed(2)}  ${(1000 / ms).toFixed(1)} fps
 foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
-${angle}${prepared}${lightLine}${bgLine}${obj.normalsNote ? '\nnote: ' + obj.normalsNote : ''}
+${angle}${prepared}${shadowLine}${lightLine}${bgLine}${obj.normalsNote ? '\nnote: ' + obj.normalsNote : ''}
 horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
 object height ${setup.object_height.toFixed(3)} m  (H / h ${(setup.object_height / bg.clip.camera.h).toFixed(4)})
 ${turn[0] || turn[1] ? `light turned ${turn[0].toFixed(1)} deg, height ${turn[1].toFixed(1)} deg (L resets)  ` : ''}${bg.light?.[0]?.sun ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
@@ -805,7 +814,8 @@ function report() {
   parent.postMessage({ type: 'state', error: errorText.trim(), obj: obj?.name, bg: bg?.name,
     x: state.x, z: state.z, frame: index, fps: fpsWindow.length ? 1000 / ms : null, turn,
     setup: setup && { horizon_row: horizon(), f: setup.f, object_height: setup.object_height, shadow: setup.shadow,
-                      sun_default: setup.sun === DEFAULT_SUN, shadow_default: setup.shadow === DEFAULT_SHADOW },
+                      sun_default: setup.sun === DEFAULT_SUN, shadow_default: setup.shadow === DEFAULT_SHADOW,
+                      sun_from: sunFrom(), sun_confidence: bg.clip.sun_confidence ?? null },
     switches: Object.fromEntries(['shadow', 'mask', 'occlusion', 'light', 'bgrelight'].map(k => [k, params.get(k)])),
     occlusion: !!depthTex, occlusion_test: bg?.occlusion ?? null, depth_available: !!bg?.settings?.depth || !!bg?.rowsAvailable, gbuffer: bg?.gbuffer ?? null,
     light: bg?.lightFile?.source === 'estimated' ? (bg.light ? 'estimated' : 'steady') : bg?.light ? 'render' : 'steady',

@@ -351,6 +351,8 @@ def main():
     light.run(out)
     from depth import write_rows  # depth.py imports this file
     write_rows(out)
+    import shadow  # the object's first shadow from the scene's own (prep/shadow.py), with the camera just estimated
+    shadow.run(out, a.name)
 
 
 if __name__ == "__main__":

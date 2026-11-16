@@ -3,7 +3,7 @@
 import contextlib, io, json, os, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import background, pair
+import background, pair, shadow
 
 CAM = {"f": 1000.0, "cx": 640, "cy": 360, "h": 1.6, "theta_deg": 5.0}
 
@@ -22,7 +22,7 @@ def make_pair(root):
     pair.ROOT, pair.PREP = root, os.path.join(root, "prepared")
     for d in ("t-bg/gbuffer", "t-bg/depth", "t-obj", "../web"):
         os.makedirs(os.path.join(pair.PREP, d), exist_ok=True)
-    bg = {"fps": 30, "camera": CAM, "warnings": [], "confidence": "low"}
+    bg = {"fps": 30, "camera": CAM, "warnings": [], "confidence": "low", "shadow_recipe": shadow.current(CAM)}
     obj = {"object_height": 0.6, "tile": {"px_per_m": 181.667}}
     for name, data in (("t-bg/clip.json", bg), ("t-obj/clip.json", obj),
                        ("t-bg/gbuffer/gbuffer.json", {"estimated": {"camera": pair.made_with(CAM), "recipe": pair.recipe()}}),
@@ -30,6 +30,7 @@ def make_pair(root):
                        ("t-bg/depth/rows.json", {"recipe": pair.ROWS_RECIPE})):
         json.dump(data, open(os.path.join(pair.PREP, name), "w"))
     for name in ("t-obj/object_normal_model_sheet.png", "t-bg/light.json", "t-bg/depth/0000.png", "t-bg/depth/rows.png",
+                 "t-bg/depth/shadow_mask.png",
                  "../bg.mp4", "../obj.mp4"):
         open(os.path.join(pair.PREP, name), "w").close()
 
@@ -41,7 +42,8 @@ def test_height_round_trip_and_low_confidence_note():
         printed = run("--object-height", "1.2", "--depth")
         assert abs(ppm() - 90.8335) < 1e-6, ppm()
         assert ("confidence low" in printed and "normals: skipped" in printed and "gbuffer: skipped" in printed
-                and "depth: skipped" in printed and "rows: skipped" in printed and "&normals=model" in printed), printed
+                and "depth: skipped" in printed and "rows: skipped" in printed and "shadow: skipped" in printed
+                and "&normals=model" in printed), printed
         run()  # no flag: the size stays
         assert abs(ppm() - 90.8335) < 1e-6, ppm()
         run("--object-height", "0.6")
@@ -58,8 +60,8 @@ def test_camera_change_remakes_depth_and_gbuffer():
         try:
             run("--depth")
             assert ran == [], ran
-            run("--depth", "--camera-height", "2.0")  # a new height: both are baked with the old one
-            assert ran == ["gbuffer", "depth"], ran
+            run("--depth", "--camera-height", "2.0")  # a new height: all three are baked with the old one
+            assert ran == ["shadow", "gbuffer", "depth"], ran
         finally:
             pair.step = real_step
 
@@ -76,7 +78,7 @@ def test_older_recipe_remakes_depth_and_gbuffer():
             printed = run("--depth")
         finally:
             pair.step = real_step
-        assert ran == ["rows", "gbuffer", "depth"], ran
+        assert ran == ["rows", "shadow", "gbuffer", "depth"], ran  # the shadow reads the rows
         assert "rows: made again, the recipe changed" in printed and "depth: made again, the recipe changed" in printed and "gbuffer: made again, the recipe changed" in printed, printed
 
 

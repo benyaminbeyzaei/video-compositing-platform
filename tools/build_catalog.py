@@ -116,6 +116,10 @@ def fov(cam):
     return 2 * math.degrees(math.atan(cam['cx'] / cam['f']))
 
 
+def sun_angles(s):  # compass (0 = forward, 90 = right) and height above the horizon, degrees
+    return [round(math.degrees(math.atan2(s[0], s[2])) % 360, 1), round(math.degrees(math.atan2(s[1], math.hypot(s[0], s[2]))), 1)]
+
+
 def camera_facts(cam):
     return {'fov_deg': round(fov(cam), 1), 'horizon_row': round(horizon_row(cam), 1), 'height_m': round(cam['h'], 2)}
 
@@ -134,6 +138,49 @@ def plate_with_horizon(plate, est, true, out):
             d.line([(x, v), (x + 12, v)], fill=(255, 255, 255), width=3)
     v = horizon_row(est)
     d.line([(0, v), (img.width, v)], fill=ACCENT, width=3)
+    save(img, out)
+
+
+def ground_point(cam, u, v):
+    """The flat ground's point (X, Z) seen at pixel (u, v), render/README.md conventions."""
+    t = math.radians(cam['theta_deg'])
+    zc = cam['h'] / ((v - cam['cy']) / cam['f'] * math.cos(t) + math.sin(t))
+    return (u - cam['cx']) * zc / cam['f'], (cam['cy'] - v) * zc / cam['f'] * math.sin(t) + zc * math.cos(t)
+
+
+def ground_pixel(cam, x, z):
+    t = math.radians(cam['theta_deg'])
+    yc, zc = cam['h'] * math.cos(t) - z * math.sin(t), cam['h'] * math.sin(t) + z * math.cos(t)
+    return cam['cx'] + cam['f'] * x / zc, cam['cy'] + cam['f'] * yc / zc
+
+
+def shadow_picture(plate, mask, cam, sun, true_sun, out):
+    """The plate with the dark ground regions prep/shadow.py found outlined, and from a ground point below the middle of
+    the picture an arrow along the shadow's direction (away from the sun): blue the estimate, dashed white the truth."""
+    if not stale(out, plate, mask, plate.parent / 'clip.json', CONFIG):
+        return
+    img = Image.open(plate).convert('RGB')
+    m = np.asarray(Image.open(mask)) > 0
+    edge = m & ~(np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1))
+    a = np.asarray(img).copy()
+    a[edge] = (255, 0, 255)
+    img = Image.fromarray(a)
+    d = ImageDraw.Draw(img)
+    x0, z0 = ground_point(cam, cam['cx'], (horizon_row(cam) + img.height) / 2)
+    for s, dashed in ((true_sun, True), (sun, False)):
+        if not s:
+            continue
+        n = math.hypot(s[0], s[2])
+        x1, z1 = x0 - s[0] / n * 0.4 * z0, z0 - s[2] / n * 0.4 * z0  # the shadow points away from the sun
+        p, q = ground_pixel(cam, x0, z0), ground_pixel(cam, x1, z1)
+        colour = (255, 255, 255) if dashed else ACCENT
+        steps = 12 if dashed else 1
+        for k in range(0, steps, 2 if dashed else 1):
+            d.line([tuple(p[i] + (q[i] - p[i]) * k / steps for i in range(2)),
+                    tuple(p[i] + (q[i] - p[i]) * (k + 1) / steps for i in range(2))], fill=colour, width=5)
+        ang = math.atan2(q[1] - p[1], q[0] - p[0])
+        for side in (2.6, -2.6):
+            d.line([q, (q[0] + 22 * math.cos(ang + side), q[1] + 22 * math.sin(ang + side))], fill=colour, width=5)
     save(img, out)
 
 
@@ -207,6 +254,18 @@ def background(name, item):
         v['rows'] = json.loads(rows_file.read_text())
         rows_grey(d / 'depth' / 'rows.png', v['rows']['scale'], o / 'rows.jpg')
         v['pictures']['rows'] = rel(o / 'rows.jpg')
+
+    if prepared and clip.get('sun_source') and (d / 'depth' / 'shadow_mask.png').exists():
+        true_clip = json.loads((folder(twin) / 'clip.json').read_text()) if twin else {}
+        true_settings = ROOT / 'web' / 'clips' / f'{twin}.json'
+        v['shadow'] = {k: clip.get(k) for k in ('sun_source', 'sun_confidence', 'sun_reason', 'sun_estimates', 'shadow',
+                                                 'shadow_source')}
+        v['shadow'].update(angles=sun_angles(clip['sun']) if clip.get('sun') else None,
+                           true_angles=sun_angles(true_clip['sun']) if true_clip.get('sun') else None,
+                           true_shadow=json.loads(true_settings.read_text()).get('shadow') if twin and true_settings.exists() else None)
+        shadow_picture(d / 'plate.png', d / 'depth' / 'shadow_mask.png', cam, clip.get('sun'), true_clip.get('sun'),
+                       o / 'shadow.jpg')
+        v['pictures']['shadow'] = rel(o / 'shadow.jpg')
 
     light_file = d / 'light.json'
     light = json.loads(light_file.read_text()) if light_file.exists() else None
