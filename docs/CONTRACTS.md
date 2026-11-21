@@ -42,7 +42,7 @@ Check: every key, `plate.png` of `width` x `height`, `atlas.mp4` of `atlas.width
 Methods: `sky_and_depth`; `moge2`, `depthpro2` (the same with MoGe-2 or Depth Pro 2 in DepthPro's place: their
 estimates are keyed `moge2_plane`, `moge2_line` or `depthpro2_plane`, `depthpro2_line`; params `model` or `size`) and
 `geocalib` (estimates: `geocalib` `{f, up, gravity_uncertainty, focal_uncertainty, theta_deg, roll_deg, horizon_v}`;
-param `weights`), the last three untested (cluster only). Inputs: `plate`. Params: `cache` (default `<out>/cache`).
+param `weights`), the last three cluster only. Inputs: `plate`. Params: `cache` (default `<out>/cache`).
 
 | Output | Format |
 |---|---|
@@ -69,7 +69,7 @@ gains each in 0..100.
 
 ### rows
 
-Methods: `depth_models`; `depthpro2` (Depth Pro 2 in DepthPro's place, param `size`; untested, cluster only). Inputs:
+Methods: `depth_models`; `depthpro2` (Depth Pro 2 in DepthPro's place, param `size`; cluster only). Inputs:
 `plate`. Params: `cache`.
 
 | Output | Format |
@@ -115,7 +115,7 @@ same size.
 ### depth
 
 Methods: `agree`, `fit`; `depthpro2` (agree with Depth Pro 2 in DepthPro's place, recipe `agree2`, param `size`;
-untested, cluster only). Inputs: `plate`, `camera`. Params: `setup` or `page` (as shadow), `cache`.
+cluster only). Inputs: `plate`, `camera`. Params: `setup` or `page` (as shadow), `cache`.
 
 | Output | Format |
 |---|---|

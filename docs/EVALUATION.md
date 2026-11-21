@@ -80,7 +80,7 @@ Lower is better unless the table says higher. This table is `BETTER` in `tools/e
 
 Each case keeps more than the summary: every stage scorer's full output (walk max, colour errors of the cut-out, the
 light's lag, per-scene depth, per-still shadow), the worst frame of the box and flicker, the detail ratio, every variant,
-every pass. Cost per stage: seconds, seconds per frame for the frame-by-frame stages, peak memory, device and machine,
+every pass. Cost per stage: seconds, seconds per frame for the frame-by-frame stages, peak memory (on a GPU also `gpu_peak_mb` and `gpu_process_mb`), runtime, device and machine,
 copied from the runs' records; for the page, median and 95th percentile of the video-frame and screen-refresh times.
 
 ## Real time

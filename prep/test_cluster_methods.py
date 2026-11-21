@@ -70,6 +70,9 @@ def test_camera_from_gravity(tmp):
     assert abs(c["estimates"]["geocalib"]["horizon_v"] - (CAM["cy"] - CAM["f"] * math.tan(t))) < 1e-9
     unsure = geocalib.camera({**g, "gravity_uncertainty": math.radians(3)}, W, H)
     assert unsure["confidence"] == "low"
+    up = geocalib.camera({**g, "up": [0, -math.cos(math.radians(-33)), -math.sin(math.radians(-33))]}, W, H)
+    assert up["camera"]["theta_deg"] == 0 and "level camera" in up["warnings"][-1], up  # horizon below the picture
+    assert abs(up["estimates"]["geocalib"]["theta_deg"] + 33) < 1e-9
 
 
 def test_depth_and_rows_from_depth_pro_2(tmp):

@@ -84,7 +84,7 @@ def test_keys_are_shared_and_follow_what_changed():
     assert changed(default, newer) == ["shadow", "gbuffer", "depth"], changed(default, newer)
 
 
-def test_every_config_loads_and_the_runtime_is_not_in_the_key():
+def test_every_config_loads_and_a_cluster_runtime_is_in_the_key():
     with tempfile.TemporaryDirectory() as tmp:
         run.cluster.SETTINGS = f"{tmp}/runtimes.json"
         json.dump({"cluster": {"helper": "tools/test_cluster_helper.sh"}}, open(run.cluster.SETTINGS, "w"))
@@ -92,9 +92,10 @@ def test_every_config_loads_and_the_runtime_is_not_in_the_key():
             run.load_config(name)
         assert "runtimes.local.json has no runtime 'gpu'" in error({"stages": {"depth": {"runtime": "gpu"}}})
         gpu = run.load_config("default-gpu")
-        assert all(run.load_config(n)["untested"] for n in ("camera-moge2", "camera-geocalib", "depthpro2"))
+        assert not any(run.load_config(n)["untested"] for n in ("camera-moge2", "camera-geocalib", "depthpro2"))  # plan 034
     assert [s for s, e in gpu["stages"].items() if e["runtime"] == "cluster"] == ["camera", "rows", "matte", "normals"]
-    assert run.keys(gpu, VIDEOS, SETTINGS) == run.keys(run.load_config("default"), VIDEOS, SETTINGS)
+    ks, default = run.keys(gpu, VIDEOS, SETTINGS), run.keys(run.load_config("default"), VIDEOS, SETTINGS)
+    assert ks["plate"] == default["plate"] and all(ks[s] != default[s] for s in ks if s != "plate"), (ks, default)
     assert not gpu["untested"]
 
 
@@ -115,6 +116,6 @@ if __name__ == "__main__":
     test_bad_names_are_refused()
     test_defaults_are_filled_in()
     test_keys_are_shared_and_follow_what_changed()
-    test_every_config_loads_and_the_runtime_is_not_in_the_key()
+    test_every_config_loads_and_a_cluster_runtime_is_in_the_key()
     test_links_are_relative_and_leave_the_record_out()
     print("ok")

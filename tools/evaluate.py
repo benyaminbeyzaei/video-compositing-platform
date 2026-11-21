@@ -144,8 +144,10 @@ def cached(path, make):
 
 # ---- cost and the real-time verdict ----
 def stage_costs(run):
-    """Per stage of a run (its run.json): seconds, seconds per frame where it applies, peak memory, device, machine."""
-    keep = ("stage", "method", "seconds", "seconds_per_frame", "frames", "peak_mb", "device", "machine")
+    """Per stage of a run (its run.json): seconds, seconds per frame where it applies, peak memory (and GPU memory on a
+    GPU), device, machine."""
+    keep = ("stage", "method", "runtime", "seconds", "seconds_per_frame", "frames", "peak_mb", "gpu_peak_mb", "gpu_process_mb",
+            "device", "machine")
     return [{k: r[k] for k in keep if k in r} for r in read(f"{run}/run.json")["cost"]["stages"]]
 
 
@@ -235,10 +237,13 @@ def evaluate(config, bench, port):
             if "depth" in case["scores"]:
                 m = st["depth"]["method"]
                 per = cached(OUT / "stills" / f"depth-{m}.json", lambda: prep_json("depth-stills", m))
-                assert sorted(per) == sorted(case["stills"]), f"{name}: the scorer's scenes {sorted(per)} are not the bench's"
-                r["stages"]["depth"] = {s: {"order": v["order"], "edge": v["edge"]} for s, v in per.items()}
-                if st["rows"]["method"] == "depth_models":
-                    r["stages"]["rows"] = {s: {"order": v["rows_order"]} for s, v in per.items()}
+                if per is None:  # shortcut: the stills' model outputs live in data/prepared/; add the model there to score it
+                    r["note"] = f"depth method {m} has no recipe on the stills (prep/score_depth.py, METHOD_ON_STILLS): not scored"
+                else:
+                    assert sorted(per) == sorted(case["stills"]), f"{name}: the scorer's scenes {sorted(per)} are not the bench's"
+                    r["stages"]["depth"] = {s: {"order": v["order"], "edge": v["edge"]} for s, v in per.items()}
+                    if st["rows"]["method"] == "depth_models":
+                        r["stages"]["rows"] = {s: {"order": v["rows_order"]} for s, v in per.items()}
             if "shadow" in case["scores"] and st["shadow"]["method"] == "scene":
                 r["stages"]["shadow"] = cached(OUT / "stills" / "shadow-scene.json", lambda: prep_json("shadow-stills"))
                 assert list(r["stages"]["shadow"]) == case["stills"], f"{name}: the scorer's stills are not the bench's"

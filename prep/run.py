@@ -110,12 +110,14 @@ def configs():
 
 def key(stage, entry, inputs, settings):
     """The store key of a stage's output: a hash of the stage, the method, its VERSION (with metric_depth's for the
-    stages that use it), the params (defaults filled in), the keys of what it reads (a video: its content hash) and the
-    videos' settings it reads."""
+    stages that use it), the params (defaults filled in), the keys of what it reads (a video: its content hash), the
+    videos' settings it reads and the runtime when it is not local."""
     version = module(stage, entry["method"]).VERSION
     if stage in SETUP_STAGES:
         version = [version, metric_depth.VERSION]
     what = [stage, entry["method"], version, entry["params"], inputs, settings]
+    if entry["runtime"] != "local":  # a GPU's output differs in rounding and has its own cost record (plan 034)
+        what.append(entry["runtime"])
     return hashlib.sha1(json.dumps(what, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -242,9 +244,13 @@ def run_stage(stage, entry, inputs, out, extra, record):
     if stage == "camera" and "camera_height" in record["settings"]:
         set_camera_height(tmp, record["settings"]["camera_height"])
     peak = usage.ru_maxrss / (2 ** 20 if sys.platform == "darwin" else 2 ** 10)  # bytes on macOS, KB on Linux
-    # the models run on the GPU when there is one (prep/models.py); peak_mb is the CPU side's memory only
+    # the models run on the GPU when there is one (prep/models.py); peak_mb is the CPU side's memory, the GPU's is
+    # gpu_peak_mb and gpu_process_mb from prep/stage.py (none without a GPU)
+    gpu = f"{tmp}.gpu.json"
     record.update(runtime=entry["runtime"], start=start, seconds=round(seconds, 2), peak_mb=round(peak),
-                  device=device(), machine=machine())
+                  **(json.load(open(gpu)) if os.path.exists(gpu) else {}), device=device(), machine=machine())
+    if os.path.exists(gpu):
+        os.remove(gpu)
     frames = frame_count(stage, inputs, tmp)
     if frames:
         record.update(frames=frames, seconds_per_frame=round(seconds / frames, 3))

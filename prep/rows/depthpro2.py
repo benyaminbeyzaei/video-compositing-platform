@@ -1,5 +1,5 @@
-# Rows stage, depthpro2 method: depth_models.py with Apple's Depth Pro 2 in DepthPro's place. Untested: Depth Pro 2 runs
-# on the cluster only (prep/README.md, Cluster methods).
+# Rows stage, depthpro2 method: depth_models.py with Apple's Depth Pro 2 in DepthPro's place. Depth Pro 2 runs on
+# the cluster only (prep/README.md, Cluster methods).
 # inputs: {"plate": <folder with plate.png>}   params: {"size": Depth Pro 2's size, "cache": <default out/cache>}
 #   -> out/depth/rows.png, out/depth/rows.json (docs/CONTRACTS.md)
 from models import DEPTHPRO2, depthpro2_cached

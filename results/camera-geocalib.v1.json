@@ -1,0 +1,1510 @@
+{
+ "config": "camera-geocalib",
+ "resolved": {
+  "title": "Camera from GeoCalib",
+  "description": "The default, but the camera's field of view and tilt come from GeoCalib (gravity and field of view from one picture); the height is not measured (1.6 m). Runs on the cluster only.",
+  "kind": "prepared",
+  "stages": {
+   "plate": {
+    "method": "median",
+    "params": {},
+    "runtime": "local"
+   },
+   "camera": {
+    "method": "geocalib",
+    "params": {
+     "weights": "pinhole"
+    },
+    "runtime": "cluster"
+   },
+   "light": {
+    "method": "ground_ratio",
+    "params": {},
+    "runtime": "local"
+   },
+   "rows": {
+    "method": "depth_models",
+    "params": {},
+    "runtime": "local"
+   },
+   "shadow": {
+    "method": "scene",
+    "params": {},
+    "runtime": "local"
+   },
+   "gbuffer": {
+    "method": "from_depth",
+    "params": {
+     "depth_method": "agree",
+     "exact": false
+    },
+    "runtime": "local"
+   },
+   "depth": {
+    "method": "agree",
+    "params": {},
+    "runtime": "local"
+   },
+   "matte": {
+    "method": "birefnet",
+    "params": {},
+    "runtime": "local"
+   },
+   "normals": {
+    "method": "model",
+    "params": {
+     "smooth": true
+    },
+    "runtime": "local"
+   }
+  },
+  "untested": false
+ },
+ "bench": "v1",
+ "versions": {
+  "plate": 1,
+  "camera": 2,
+  "light": 1,
+  "rows": 1,
+  "shadow": 1,
+  "gbuffer": 1,
+  "depth": 1,
+  "matte": 1,
+  "normals": 1
+ },
+ "date": "2026-11-21 22:29",
+ "machine": {
+  "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+  "cores": 14,
+  "memory_mb": 31520,
+  "gpu": null
+ },
+ "cases": {
+  "lawn-v1": {
+   "stages": {},
+   "end_to_end": {
+    "bare": {
+     "box": 7.615357084526483,
+     "box_max": 8.51256190646249,
+     "flicker": -2.7575522786052598,
+     "flicker_max": 0.3710950681087608,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.4193373412745073,
+     "query": "obj=lawn-v1&bg=lawn-v1&noobject=1"
+    },
+    "plain": {
+     "box": 3.7352026154193254,
+     "box_max": 4.527666666666667,
+     "flicker": 0.30972977865542134,
+     "flicker_max": 1.4012708655308517,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8987089381841811,
+     "query": "obj=lawn-v1&bg=lawn-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "no-shadow": {
+     "box": 3.6427985734400106,
+     "box_max": 4.464162384853956,
+     "flicker": 0.20707232180038923,
+     "flicker_max": 1.2165417762151938,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8718569049849251,
+     "query": "obj=lawn-v1&bg=lawn-v1&shadow=0"
+    },
+    "hard-mask": {
+     "box": 3.5121801363180567,
+     "box_max": 4.278146572104019,
+     "flicker": 0.5161241617956646,
+     "flicker_max": 1.5689052536086878,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8987696751984845,
+     "query": "obj=lawn-v1&bg=lawn-v1&mask=hard"
+    },
+    "no-occlusion": {
+     "box": 3.4191807824479543,
+     "box_max": 4.215358977919734,
+     "flicker": 0.41198953457821713,
+     "flicker_max": 1.3841843740186812,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8719260207246797,
+     "query": "obj=lawn-v1&bg=lawn-v1&occlusion=0"
+    },
+    "no-relight": {
+     "box": 3.4191807824479543,
+     "box_max": 4.215358977919734,
+     "flicker": 0.41198953457821713,
+     "flicker_max": 1.3841843740186812,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8719260207246797,
+     "query": "obj=lawn-v1&bg=lawn-v1&light=off"
+    },
+    "ours": {
+     "box": 3.4191807824479543,
+     "box_max": 4.215358977919734,
+     "flicker": 0.41198953457821713,
+     "flicker_max": 1.3841843740186812,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8719260207246797,
+     "query": "obj=lawn-v1&bg=lawn-v1"
+    }
+   },
+   "cost": {}
+  },
+  "meadow-v1": {
+   "stages": {},
+   "end_to_end": {
+    "bare": {
+     "box": 8.571868630885877,
+     "box_max": 13.458053440812062,
+     "flicker": -6.529953064529853,
+     "flicker_max": -4.8048095703125,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.40393703464126407,
+     "query": "obj=meadow-v1&bg=meadow-v1&noobject=1"
+    },
+    "plain": {
+     "box": 7.856773214752696,
+     "box_max": 12.13309255201147,
+     "flicker": -0.032498721273878005,
+     "flicker_max": 1.6273846687478315,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.9585677510815168,
+     "query": "obj=meadow-v1&bg=meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "no-shadow": {
+     "box": 7.750670178860519,
+     "box_max": 12.041771501230961,
+     "flicker": -0.14842592188761705,
+     "flicker_max": 1.5275320846340614,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.958503073954698,
+     "query": "obj=meadow-v1&bg=meadow-v1&shadow=0"
+    },
+    "hard-mask": {
+     "box": 7.7451335784622275,
+     "box_max": 12.043261531069827,
+     "flicker": 0.3492115918889188,
+     "flicker_max": 1.6897545959070408,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.9584959073981106,
+     "query": "obj=meadow-v1&bg=meadow-v1&mask=hard"
+    },
+    "no-occlusion": {
+     "box": 7.6475172280250145,
+     "box_max": 11.955130258381379,
+     "flicker": 0.22429307864966427,
+     "flicker_max": 1.5914628858827609,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.9583885308947134,
+     "query": "obj=meadow-v1&bg=meadow-v1&occlusion=0"
+    },
+    "no-relight": {
+     "box": 7.6475172280250145,
+     "box_max": 11.955130258381379,
+     "flicker": 0.22429307864966427,
+     "flicker_max": 1.5914628858827609,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.9583885308947134,
+     "query": "obj=meadow-v1&bg=meadow-v1&light=off"
+    },
+    "ours": {
+     "box": 7.6475172280250145,
+     "box_max": 11.955130258381379,
+     "flicker": 0.22429307864966427,
+     "flicker_max": 1.5914628858827609,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.9583885308947134,
+     "query": "obj=meadow-v1&bg=meadow-v1"
+    }
+   },
+   "cost": {}
+  },
+  "park-v1": {
+   "stages": {},
+   "end_to_end": {
+    "bare": {
+     "box": 5.256147508125322,
+     "box_max": 6.993549783549784,
+     "flicker": -3.7808232235002297,
+     "flicker_max": -0.08414662484024632,
+     "overlap": 3.8494542266291805,
+     "overlap_max": 14.172292259726175,
+     "detail": 0.5353205849406019,
+     "query": "obj=park-v1&bg=park-v1&noobject=1"
+    },
+    "plain": {
+     "box": 4.862038542269138,
+     "box_max": 6.618679653679654,
+     "flicker": -0.2365205965429356,
+     "flicker_max": 3.7436679446961776,
+     "overlap": 4.424219436864507,
+     "overlap_max": 11.638219160607221,
+     "detail": 1.254246927434987,
+     "query": "obj=park-v1&bg=park-v1&shadow=0&mask=hard&occlusion=0&light=off",
+     "occlusion": {
+      "passes": [
+       {
+        "flips": 0,
+        "truth_flips": 2,
+        "share_error": 0.082
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       },
+       {
+        "flips": 0,
+        "truth_flips": 4,
+        "share_error": 0.205
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       }
+      ],
+      "share_error": 0.07175,
+      "flips_off": 6
+     }
+    },
+    "no-shadow": {
+     "box": 4.59578427302056,
+     "box_max": 6.540183982683983,
+     "flicker": -0.5562242283929733,
+     "flicker_max": 0.8819107802400739,
+     "overlap": 3.061084779423326,
+     "overlap_max": 11.638219160607221,
+     "detail": 1.249956669239636,
+     "query": "obj=park-v1&bg=park-v1&shadow=0"
+    },
+    "hard-mask": {
+     "box": 4.479138527705773,
+     "box_max": 6.382813852813853,
+     "flicker": -0.23124301267452074,
+     "flicker_max": 1.0110803324099722,
+     "overlap": 3.0858160845022753,
+     "overlap_max": 11.570353361398137,
+     "detail": 1.2491378163208666,
+     "query": "obj=park-v1&bg=park-v1&mask=hard"
+    },
+    "no-occlusion": {
+     "box": 4.667780770289285,
+     "box_max": 6.30827922077922,
+     "flicker": -0.05034828431607081,
+     "flicker_max": 3.826522016962937,
+     "overlap": 4.812802327948567,
+     "overlap_max": 11.570353361398137,
+     "detail": 1.2545342102979344,
+     "query": "obj=park-v1&bg=park-v1&occlusion=0"
+    },
+    "no-relight": {
+     "box": 4.415774019005016,
+     "box_max": 6.30827922077922,
+     "flicker": -0.3148992095656699,
+     "flicker_max": 0.9270111957525393,
+     "overlap": 3.067984704784544,
+     "overlap_max": 11.570353361398137,
+     "detail": 1.2495383192948522,
+     "query": "obj=park-v1&bg=park-v1&light=off"
+    },
+    "ours": {
+     "box": 4.415774019005016,
+     "box_max": 6.30827922077922,
+     "flicker": -0.3148992095656699,
+     "flicker_max": 0.9270111957525393,
+     "overlap": 3.067984704784544,
+     "overlap_max": 11.570353361398137,
+     "detail": 1.2495383192948522,
+     "query": "obj=park-v1&bg=park-v1",
+     "occlusion": {
+      "passes": [
+       {
+        "flips": 2,
+        "truth_flips": 2,
+        "share_error": 0.0
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       },
+       {
+        "flips": 4,
+        "truth_flips": 4,
+        "share_error": 0.0
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       }
+      ],
+      "share_error": 0.0,
+      "flips_off": 0
+     }
+    }
+   },
+   "cost": {}
+  },
+  "lawn-cloud-v1": {
+   "stages": {},
+   "end_to_end": {
+    "bare": {
+     "box": 6.825262665404288,
+     "box_max": 8.165212519010646,
+     "flicker": -2.2585943979927734,
+     "flicker_max": 0.39179409309677315,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.4599869930278059,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&noobject=1"
+    },
+    "plain": {
+     "box": 4.143128458999067,
+     "box_max": 4.988840976633063,
+     "flicker": 0.754705668437771,
+     "flicker_max": 2.454605058270092,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 1.1330037574249823,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "no-shadow": {
+     "box": 3.2779000161739607,
+     "box_max": 4.257446734273757,
+     "flicker": 0.2734967642373993,
+     "flicker_max": 1.1610809745765325,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8405472451396812,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&shadow=0"
+    },
+    "hard-mask": {
+     "box": 3.1974706678367353,
+     "box_max": 4.011230904691242,
+     "flicker": 0.49785322201294824,
+     "flicker_max": 1.501766117230777,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8700336478051439,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&mask=hard"
+    },
+    "no-occlusion": {
+     "box": 3.1149152911342335,
+     "box_max": 3.9427330587180105,
+     "flicker": 0.40742900867966053,
+     "flicker_max": 1.321677575339626,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8405713070048759,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&occlusion=0"
+    },
+    "no-relight": {
+     "box": 3.9352784625536,
+     "box_max": 4.901768544956588,
+     "flicker": 0.8366953578228511,
+     "flicker_max": 2.3831948291782092,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 1.1025757216645653,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&light=off"
+    },
+    "ours": {
+     "box": 3.1149152911342335,
+     "box_max": 3.9427330587180105,
+     "flicker": 0.40742900867966053,
+     "flicker_max": 1.321677575339626,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8405713070048759,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1"
+    }
+   },
+   "cost": {}
+  },
+  "lawn-sunmove-v1": {
+   "stages": {},
+   "end_to_end": {
+    "bare": {
+     "box": 7.109914790013533,
+     "box_max": 7.504750352505095,
+     "flicker": -2.4451185217716396,
+     "flicker_max": 0.4010913385547088,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.4533941907527158,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&noobject=1"
+    },
+    "plain": {
+     "box": 4.503142550078951,
+     "box_max": 5.920455968162684,
+     "flicker": 0.6147757988328896,
+     "flicker_max": 2.2137874132591175,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.9756183482415014,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "no-shadow": {
+     "box": 3.8616555707875047,
+     "box_max": 4.774844169144978,
+     "flicker": 0.24460018900856367,
+     "flicker_max": 1.260268827466458,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8285591332931169,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&shadow=0"
+    },
+    "hard-mask": {
+     "box": 3.8128662912913085,
+     "box_max": 4.6384316471349365,
+     "flicker": 0.5872480342147279,
+     "flicker_max": 1.6830060731445506,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.879549294228941,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&mask=hard"
+    },
+    "no-occlusion": {
+     "box": 3.7154017235493955,
+     "box_max": 4.553157424923634,
+     "flicker": 0.4759334891389494,
+     "flicker_max": 1.51206111319775,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8285561618615345,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&occlusion=0"
+    },
+    "no-relight": {
+     "box": 4.670369701283281,
+     "box_max": 6.381836392482354,
+     "flicker": 0.7259699540120177,
+     "flicker_max": 2.210322909034187,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.9462036033955109,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&light=off"
+    },
+    "ours": {
+     "box": 3.7154017235493955,
+     "box_max": 4.553157424923634,
+     "flicker": 0.4759334891389494,
+     "flicker_max": 1.51206111319775,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.8285561618615345,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1"
+    }
+   },
+   "cost": {}
+  },
+  "park-v1 from videos": {
+   "stages": {
+    "camera": {
+     "horizon_px": 3.8028905111544873,
+     "f_pct": 30.873623439243868,
+     "theta_deg": -2.458145572405898,
+     "h_ratio": 0.9411764705882354,
+     "foot_mean_px": 98.46846810542343,
+     "foot_max_px": 132.57704447772866,
+     "height_mean_pct": 31.040368304391777,
+     "height_max_pct": 31.973507204108607,
+     "confidence": "low"
+    },
+    "shadow": {
+     "compass_error": 4.7610336202531585,
+     "height_error": -1.5772938970837274,
+     "darkness_error": 0.07133333333333336
+    },
+    "cutout": {
+     "alpha": 0.19251543283462524,
+     "alpha_edge": 13.390852928161621,
+     "alpha_flicker": 0.16653336584568024,
+     "colour": 0.2626684308052063,
+     "colour_edge": 9.89661979675293,
+     "foot_px": 17.996264114546467,
+     "shadow_kept": 0.004335975980814307
+    }
+   },
+   "end_to_end": {
+    "plain": {
+     "box": 7.945550752383742,
+     "box_max": 9.38452380952381,
+     "flicker": -0.23173412431400894,
+     "flicker_max": 2.4298788064850956,
+     "overlap": 6.310877763369758,
+     "overlap_max": 14.25837061135963,
+     "detail": 0.5703523178637745,
+     "query": "obj=camera-geocalib.park-v1-obj&bg=camera-geocalib.park-v1&shadow=0&mask=hard&occlusion=0&light=off",
+     "occlusion": {
+      "passes": [
+       {
+        "flips": 0,
+        "truth_flips": 2,
+        "share_error": 0.101
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       },
+       {
+        "flips": 0,
+        "truth_flips": 6,
+        "share_error": 0.345
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       }
+      ],
+      "share_error": 0.11149999999999999,
+      "flips_off": 8
+     }
+    },
+    "ours": {
+     "box": 7.749099329563176,
+     "box_max": 9.348170995670996,
+     "flicker": -0.4899481762230671,
+     "flicker_max": 1.5063437139561708,
+     "overlap": 5.05646899287927,
+     "overlap_max": 14.25837061135963,
+     "detail": 0.5574750337711313,
+     "query": "obj=camera-geocalib.park-v1-obj&bg=camera-geocalib.park-v1",
+     "occlusion": {
+      "passes": [
+       {
+        "flips": 2,
+        "truth_flips": 2,
+        "share_error": 0.004
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       },
+       {
+        "flips": 6,
+        "truth_flips": 6,
+        "share_error": 0.006
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       }
+      ],
+      "share_error": 0.0025,
+      "flips_off": 0
+     }
+    },
+    "walk_scale": 0.9411764705882354
+   },
+   "cost": {
+    "stages": [
+     {
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 7.49,
+      "peak_mb": 672,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "camera",
+      "method": "geocalib",
+      "runtime": "cluster",
+      "seconds": 17.05,
+      "peak_mb": 1538,
+      "gpu_peak_mb": 501,
+      "gpu_process_mb": 1134,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 10.12,
+      "seconds_per_frame": 0.067,
+      "frames": 150,
+      "peak_mb": 280,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "local",
+      "seconds": 1.57,
+      "peak_mb": 181,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "local",
+      "seconds": 44.28,
+      "peak_mb": 378,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "local",
+      "seconds": 3.34,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "local",
+      "seconds": 1.99,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "matte",
+      "method": "birefnet",
+      "runtime": "local",
+      "seconds": 533.37,
+      "seconds_per_frame": 17.779,
+      "frames": 30,
+      "peak_mb": 13934,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "normals",
+      "method": "model",
+      "runtime": "local",
+      "seconds": 30.42,
+      "seconds_per_frame": 1.014,
+      "frames": 30,
+      "peak_mb": 976,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     }
+    ],
+    "page": {
+     "query": "obj=camera-geocalib.park-v1-obj&bg=camera-geocalib.park-v1",
+     "frame_ms_median": 33.3,
+     "frame_ms_p95": 33.4,
+     "skipped": 1,
+     "display_ms_median": 16.7,
+     "display_ms_p95": 16.7,
+     "load": 1.17,
+     "renderer": "ANGLE (Intel, Vulkan 1.4.318 (Intel(R) Graphics (ARL) (0x00007D41)), Intel open-source Mesa driver)"
+    }
+   },
+   "runs": [
+    "data/runs/camera-geocalib/park-v1",
+    "data/runs/camera-geocalib/park-v1-obj"
+   ]
+  },
+  "meadow-v1 from videos": {
+   "stages": {
+    "camera": {
+     "horizon_px": -29.67358958902102,
+     "f_pct": 16.456966400146488,
+     "theta_deg": 0.6080099353862716,
+     "h_ratio": 1.142857142857143,
+     "foot_mean_px": 40.67515173104239,
+     "foot_max_px": 91.6806999964697,
+     "height_mean_pct": 16.38126747161087,
+     "height_max_pct": 16.447204954234707,
+     "confidence": "low"
+    },
+    "cutout": {
+     "alpha": 0.22383257746696472,
+     "alpha_edge": 12.07364273071289,
+     "alpha_flicker": 0.21629807353019714,
+     "colour": 0.40316277742385864,
+     "colour_edge": 10.897683143615723,
+     "foot_px": 26.047634773900512,
+     "shadow_kept": 0.0013475182683014184
+    }
+   },
+   "end_to_end": {
+    "plain": {
+     "box": 9.428142540598826,
+     "box_max": 13.254590237348857,
+     "flicker": -2.7051482697944387,
+     "flicker_max": -0.8396870405377026,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.7055194447268618,
+     "query": "obj=camera-geocalib.meadow-v1-obj&bg=camera-geocalib.meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "ours": {
+     "box": 9.480006243456264,
+     "box_max": 13.856048166392995,
+     "flicker": -2.443507237688576,
+     "flicker_max": -0.625428831477981,
+     "overlap": null,
+     "overlap_max": null,
+     "detail": 0.6723880926214107,
+     "query": "obj=camera-geocalib.meadow-v1-obj&bg=camera-geocalib.meadow-v1"
+    },
+    "walk_scale": 1.142857142857143
+   },
+   "cost": {
+    "stages": [
+     {
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 7.14,
+      "peak_mb": 672,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "camera",
+      "method": "geocalib",
+      "runtime": "cluster",
+      "seconds": 6.2,
+      "peak_mb": 1538,
+      "gpu_peak_mb": 501,
+      "gpu_process_mb": 666,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 9.07,
+      "seconds_per_frame": 0.06,
+      "frames": 150,
+      "peak_mb": 276,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "local",
+      "seconds": 2.14,
+      "peak_mb": 188,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "local",
+      "seconds": 34.49,
+      "peak_mb": 352,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "local",
+      "seconds": 3.51,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "local",
+      "seconds": 2.07,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "matte",
+      "method": "birefnet",
+      "runtime": "local",
+      "seconds": 539.72,
+      "seconds_per_frame": 17.991,
+      "frames": 30,
+      "peak_mb": 13957,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "normals",
+      "method": "model",
+      "runtime": "local",
+      "seconds": 27.9,
+      "seconds_per_frame": 0.93,
+      "frames": 30,
+      "peak_mb": 960,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     }
+    ]
+   },
+   "runs": [
+    "data/runs/camera-geocalib/meadow-v1",
+    "data/runs/camera-geocalib/meadow-v1-obj"
+   ]
+  },
+  "lawn-v1 from video": {
+   "stages": {
+    "camera": {
+     "horizon_px": 174.895260962976,
+     "f_pct": -15.130958557128904,
+     "theta_deg": -8.0,
+     "h_ratio": 1.0,
+     "foot_mean_px": 142.65130551229026,
+     "foot_max_px": 149.35809600017132,
+     "height_mean_pct": 13.490951460272578,
+     "height_max_pct": 14.185791672227277,
+     "confidence": "low"
+    },
+    "light": {
+     "max": 0.0,
+     "at": 0,
+     "mean": 0.0,
+     "lag": null,
+     "constant": true
+    }
+   },
+   "end_to_end": {},
+   "cost": {
+    "stages": [
+     {
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 7.39,
+      "peak_mb": 672,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "camera",
+      "method": "geocalib",
+      "runtime": "cluster",
+      "seconds": 9.32,
+      "peak_mb": 1538,
+      "gpu_peak_mb": 501,
+      "gpu_process_mb": 1128,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 8.8,
+      "seconds_per_frame": 0.059,
+      "frames": 150,
+      "peak_mb": 285,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "local",
+      "seconds": 17.99,
+      "peak_mb": 2828,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "local",
+      "seconds": 1.46,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "local",
+      "seconds": 2.46,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "local",
+      "seconds": 1.35,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     }
+    ]
+   },
+   "runs": [
+    "data/runs/camera-geocalib/lawn-v1"
+   ]
+  },
+  "lawn-cloud-v1 from video": {
+   "stages": {
+    "camera": {
+     "horizon_px": 174.895260962976,
+     "f_pct": -9.658305576869408,
+     "theta_deg": -8.0,
+     "h_ratio": 1.0,
+     "foot_mean_px": 154.04410841615234,
+     "foot_max_px": 157.5967052162125,
+     "height_mean_pct": 7.912545079554333,
+     "height_max_pct": 8.65219102151511,
+     "confidence": "low"
+    },
+    "light": {
+     "max": 0.02090320039839491,
+     "at": 67,
+     "mean": 0.009167659213032808,
+     "lag": 0,
+     "constant": false
+    }
+   },
+   "end_to_end": {},
+   "cost": {
+    "stages": [
+     {
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 7.82,
+      "peak_mb": 675,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "camera",
+      "method": "geocalib",
+      "runtime": "cluster",
+      "seconds": 5.18,
+      "peak_mb": 1538,
+      "gpu_peak_mb": 501,
+      "gpu_process_mb": 666,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 8.81,
+      "seconds_per_frame": 0.059,
+      "frames": 150,
+      "peak_mb": 276,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "local",
+      "seconds": 13.82,
+      "peak_mb": 2799,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "local",
+      "seconds": 1.33,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "local",
+      "seconds": 2.49,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "local",
+      "seconds": 1.35,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     }
+    ]
+   },
+   "runs": [
+    "data/runs/camera-geocalib/lawn-cloud-v1"
+   ]
+  },
+  "lawn-sunmove-v1 from video": {
+   "stages": {
+    "camera": {
+     "horizon_px": 174.895260962976,
+     "f_pct": -15.864384242466512,
+     "theta_deg": -8.0,
+     "h_ratio": 1.0,
+     "foot_mean_px": 141.24908676108154,
+     "foot_max_px": 148.37509989699706,
+     "height_mean_pct": 14.238549844023167,
+     "height_max_pct": 14.927385349786015,
+     "confidence": "low"
+    },
+    "light": {
+     "max": 0.26706807951391065,
+     "at": 149,
+     "mean": 0.09288206173394899,
+     "lag": null,
+     "constant": false
+    }
+   },
+   "end_to_end": {},
+   "cost": {
+    "stages": [
+     {
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 7.89,
+      "peak_mb": 672,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "camera",
+      "method": "geocalib",
+      "runtime": "cluster",
+      "seconds": 4.66,
+      "peak_mb": 1538,
+      "gpu_peak_mb": 501,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 8.74,
+      "seconds_per_frame": 0.058,
+      "frames": 150,
+      "peak_mb": 285,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "local",
+      "seconds": 20.71,
+      "peak_mb": 2809,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "local",
+      "seconds": 1.48,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "local",
+      "seconds": 2.45,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "local",
+      "seconds": 1.4,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     }
+    ]
+   },
+   "runs": [
+    "data/runs/camera-geocalib/lawn-sunmove-v1"
+   ]
+  },
+  "depth stills": {
+   "stages": {
+    "depth": {
+     "bench-box": {
+      "order": 0.9915044913338216,
+      "edge": 1.4978457225825266
+     },
+     "low-wide": {
+      "order": 0.9373751696646863,
+      "edge": 6.50841812065809
+     },
+     "park-v1": {
+      "order": 0.9563620100446595,
+      "edge": 2.301462212133771
+     },
+     "pole-bush": {
+      "order": 0.9398642904017301,
+      "edge": 8.292731682838479
+     },
+     "two-trunks": {
+      "order": 0.8823076473127301,
+      "edge": 3.2679542063441516
+     }
+    },
+    "rows": {
+     "bench-box": {
+      "order": 0.9909807602680828
+     },
+     "low-wide": {
+      "order": 0.9454799355729818
+     },
+     "park-v1": {
+      "order": 0.9594109301474602
+     },
+     "pole-bush": {
+      "order": 0.9399761425241726
+     },
+     "two-trunks": {
+      "order": 0.8850729756223501
+     }
+    }
+   },
+   "end_to_end": {},
+   "cost": {}
+  },
+  "shadow stills": {
+   "stages": {
+    "shadow": {
+     "park-sunturn 0 deg": {
+      "compass_error": 12.761047259131743,
+      "height_error": 1.4226968896898669,
+      "darkness_error": 0.07933333333333337
+     },
+     "park-sunturn 15 deg": {
+      "compass_error": 12.761014513682454,
+      "height_error": 3.4227426897246787,
+      "darkness_error": null
+     },
+     "park-sunturn 30 deg": {
+      "compass_error": 16.76104470621516,
+      "height_error": 9.42272065756626,
+      "darkness_error": null
+     },
+     "park-sunturn 45 deg": {
+      "compass_error": 5.238961292481093,
+      "height_error": 4.42272089924964,
+      "darkness_error": null
+     },
+     "park-sunturn 60 deg": {
+      "compass_error": 14.239018704039808,
+      "height_error": 3.4227353387154906,
+      "darkness_error": null
+     },
+     "two-trunks": {
+      "compass_error": 8.761046404624068,
+      "height_error": -1.5772909141593772,
+      "darkness_error": null
+     },
+     "bench-box": {
+      "compass_error": 7.7610203768716985,
+      "height_error": 1.4227180664748218,
+      "darkness_error": null
+     },
+     "pole-bush": {
+      "compass_error": 12.761029111841935,
+      "height_error": 8.422755590414361,
+      "darkness_error": null
+     },
+     "low-wide": {
+      "compass_error": 74.76103566024045,
+      "height_error": -21.577247433222787,
+      "darkness_error": null
+     }
+    }
+   },
+   "end_to_end": {},
+   "cost": {}
+  }
+ },
+ "summary": {
+  "camera.horizon_px": 111.6324525978207,
+  "camera.tilt_deg": 5.413231101558433,
+  "camera.f_pct": 17.59684764317104,
+  "camera.walk_px": 115.417624105198,
+  "depth.order_pct": 94.14827217515256,
+  "depth.edge_px": 4.373682388911403,
+  "rows.order_pct": 94.41841488270096,
+  "cutout.alpha": 0.20817400515079498,
+  "cutout.alpha_edge": 12.732247829437256,
+  "cutout.alpha_flicker": 0.1914157196879387,
+  "light.max_diff": 0.09599042663743518,
+  "light.mean_diff": 0.03401657364899393,
+  "shadow.stills_compass_deg": 18.42280200323649,
+  "shadow.stills_height_deg": 6.1237364976908095,
+  "shadow.stills_darkness": 0.07933333333333337,
+  "shadow.video_compass_deg": 4.7610336202531585,
+  "shadow.video_height_deg": 1.5772938970837274,
+  "shadow.video_darkness": 0.07133333333333336,
+  "end_to_end.box": 8.61455278650972,
+  "end_to_end.flicker": 1.4667277069558216,
+  "end_to_end.overlap": 5.05646899287927,
+  "end_to_end.occlusion_share_error": 0.0025,
+  "end_to_end.occlusion_flips_off": 0.0,
+  "cost.object_seconds_per_frame": 18.793,
+  "cost.page_frame_ms_p95": 33.4
+ },
+ "real_time": {
+  "real_time": "no (prepared ahead)",
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+   "cores": 14,
+   "memory_mb": 31520,
+   "gpu": null
+  },
+  "budget_ms": 33.33,
+  "object_stages": {
+   "matte": {
+    "seconds_per_frame": 17.779,
+    "fps": 0.056,
+    "fast_enough": false,
+    "times_over_budget": 533.37
+   },
+   "normals": {
+    "seconds_per_frame": 1.014,
+    "fps": 0.986,
+    "fast_enough": false,
+    "times_over_budget": 30.42
+   }
+  },
+  "page": {
+   "frame_ms_p95": 33.4,
+   "fast_enough": true
+  },
+  "background": "background stages are prepared once per video and do not count against real time"
+ }
+}

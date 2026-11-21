@@ -1,6 +1,6 @@
 # Camera stage, depthpro2 method: sky_and_depth.py with Apple's Depth Pro 2 in DepthPro's place (its metric depth for the
-# ground plane fit and the line, its own focal length). Untested: Depth Pro 2 is not installed on this laptop; it runs on
-# the cluster (prep/README.md, Cluster methods).
+# ground plane fit and the line, its own focal length). Depth Pro 2 is not installed on this laptop; it runs on the cluster
+# (prep/README.md, Cluster methods; first run in plan 034).
 # inputs: {"plate": <folder with plate.png>}   params: {"size": Depth Pro 2's size, "cache": <default out/cache>}
 #   -> out/camera.json (docs/CONTRACTS.md)
 from camera import sky_and_depth

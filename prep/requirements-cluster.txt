@@ -1,10 +1,11 @@
 # Packages only the cluster methods need, on top of prep/requirements.txt (tools/cluster_env.sh installs both).
-# onnxruntime-gpu replaces onnxruntime there (BiRefNet on the GPU).
-onnxruntime-gpu==1.31.1
+# onnxruntime-gpu replaces onnxruntime there (BiRefNet on the GPU). 1.25.1 is built for CUDA 12 and cuDNN 9, which torch
+# 2.8's wheels bring; 1.31 needs CUDA 13 and falls back to the CPU (plan 034).
+onnxruntime-gpu==1.25.1
 # GeoCalib (camera/geocalib.py), Apache-2.0, weights CC-BY-4.0
 git+https://github.com/cvg/GeoCalib.git@v1.0
-# MoGe-2 (camera/moge2.py), MIT. shortcut: not pinned to a commit (no release tag for MoGe-2); pin it after the first install.
-git+https://github.com/microsoft/MoGe.git
-# Depth Pro 2 (camera, rows and depth depthpro2.py), Apple licence, weights research only. shortcut: not pinned (released
-# 2026-11-19, no tag yet); pin the commit after the first install.
-git+https://github.com/apple-aiml-research/ml-depth-pro-2.git
+# MoGe-2 (camera/moge2.py), MIT; no release tag, pinned to the commit installed in plan 034
+git+https://github.com/microsoft/MoGe.git@74fbce054ebed49800de42d0ad0e83495065719a
+# Depth Pro 2 (camera, rows and depth depthpro2.py), Apple licence, weights research only; no tag yet, pinned to the
+# commit installed in plan 034
+git+https://github.com/apple-aiml-research/ml-depth-pro-2.git@aa389cbb0b74341664ed663a0966c859905cd6c0
