@@ -35,6 +35,10 @@ Open `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1` in Chrome. W, A, S, D w
 
 To look around rather than test, open the studio client at `http://127.0.0.1:8000/app/` after building its catalogue once with `.venv/bin/python tools/build_catalog.py`: previews of every background and object, how each was made step by step, and a stage with labelled controls ([`app/README.md`](app/README.md)).
 
+## A live object
+
+The object can also come live from a camera or a video in front of a green backdrop, cut out in the browser on every frame and composited on any prepared background with its place, size, shadow, occlusion and the background's light: `http://127.0.0.1:8000/web/?bg=park-v1&live=camera` (the camera needs `localhost` or `127.0.0.1`), or `&live=<video address>`. The key's settings, how to add another cut-out method and the measured accuracy and frame times: `web/README.md`, Live object.
+
 ## From two video files
 
 A background video (fixed camera, flat ground) and an object video (the object in front of a plain backdrop):

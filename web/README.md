@@ -85,7 +85,71 @@ Estimation gets the horizon, the object's size, the field of view and the sun wr
 | `/web/?obj=park-v1&bg=park-v1&turn=60,0&gbuffer=exact` | relight the background from the rendered clip's exact depth (`gbuffer/depth_exact.png`) instead of the estimated one, for comparison |
 | `/web/?turn=90,0` | starts with the light turned 90° around the vertical and 0° higher (what the keys do), for captures and the benchmark |
 | `/web/?embed=1` | the picture alone, as wide as its frame, for the studio client (`app/README.md`): no lists, help or overlay, O and B do nothing (the studio switches pairs with `window.switchTo`). The page posts `{type: "state", ...}` to its parent (position, frame, fps, light turn, set-up values, switches, what is estimated, any error) at most five times a second while the picture changes and after each switch, and `window.setSwitch({shadow: "0", ...})` sets address switches (`null` removes one) with one reload of the background, keeping the set-up. Without `embed=1` the page is unchanged |
+| `/web/?bg=park-v1&live=camera` | the object from the camera, cut out live (Live object, below); `&live=<video address>` takes it from a video that loops instead |
 | `/web/?bench=1` | replays the background's walk from `track.json` for 600 frames, then shows the median, 95th percentile and maximum time between new video frames, the skipped and repeated video frames, the same three numbers for the screen refreshes meanwhile (`display_median`, `display_p95`, `display_max` in `window.benchResult`: the browser's refresh clock, on which the page draws whenever the picture changes), the graphics renderer, and a text box with `{"fps_target", "frame_ms", "display_ms", "renderer"}` for `measure.py --times` (which reads `frame_ms`, the video frames). A red warning means software rendering (SwiftShader or llvmpipe): the times then say nothing about the graphics chip. `window.benchLog` holds `[video frame, time in ms, presentedFrames, callback delay, upload ms, first draw ms, GPU ms of upload and first draw]` per presented video frame (CPU-side times; GPU ms from `EXT_disjoint_timer_query_webgl2` where offered, else null), to see where frames were skipped and where the time goes. Benchmark with `tools/bench.mjs` (Benchmark, below). |
+
+## Live object
+
+`?live=camera` or `?live=<address of a video file>` (relative to `web/`, such as `../data/live-test/lawn-v1/green.mp4`) takes the object from a camera or a looping video instead of a prepared sheet and cuts it out on every new frame. `&method=chroma` (the default) is a green-screen key; `&method=segment` is a stub for a model in the browser and stops with "not built yet". The background is any prepared one, chosen as usual with `bg=`.
+
+```
+http://127.0.0.1:8000/web/?bg=park-v1&live=camera
+http://127.0.0.1:8000/web/?bg=park-v1&live=../data/live-test/lawn-v1/green.mp4&t1=0.04
+```
+
+- **The camera needs a secure page:** `localhost` and `127.0.0.1` count, a LAN address over plain http does not (then the overlay says so). Chrome asks for permission once. A video from another server must allow cross-origin reads (CORS).
+- **What stays on:** place and size (W, A, S, D and the set-up keys, `-` `=` for the object's real height, default 1.7 m), hiding behind things, the cast shadow, the background's changing light and the light keys. **What is off:** relighting the object by surface direction (a live object has no normals), so it gets one gain per colour channel, like a prepared object without a normal sheet. O does nothing; the object list holds only `live`. The H overlay adds a line `live object: <source>, method <name>, height <px> tile px`.
+- **To the shader a live object is a sheet of one tile** (512 px), so drawing, shadow and occlusion run the same code as for a prepared object. With no `live` value the page is exactly as before (captures of three pairs, frames 0, 60, 149, differ by 0 from the main branch).
+- **Foot and height** are found from the cut-out's alpha five times a second: the tile's 64 px mipmap level is read back, the lowest and highest rows with an average alpha over 0.1 give the foot row and the height (refined by how much of the edge row is covered), the alpha's centre gives the foot column, smoothed over time (30 % of each new value). Pixels per metre = height in tile pixels / the real height.
+
+**The key** (`web/live/chroma.js`), one GPU pass into the tile: the video frame is fitted whole into the square tile, centred; per pixel the distance to the key colour in CbCr (colour without brightness); alpha rises linearly from 0 at distance `t1` to 1 at `t2`; the key colour's share `(1 - alpha) x key` is taken out of the colour, then the remaining green spill is clamped towards `max(red, blue)` by `spill`; output premultiplied. Settings, as query values or by message:
+
+| value | default | what |
+|---|---|---|
+| `key` | `00b140` | the backdrop's colour, six hex digits |
+| `t1` | 0.05 | CbCr distance below which a pixel is backdrop (raise it for an uneven or noisy backdrop) |
+| `t2` | 0.4 | distance above which a pixel is fully object (lower it if the object turns see-through; colours near the key, such as teal, stay partly transparent) |
+| `spill` | 0.5 | 0 to 1, how much green is taken out of the kept colours |
+
+A parent frame (the studio client, a later plan) changes them while the video plays: `frame.contentWindow.postMessage({type: 'live', settings: {t1: 0.06}}, origin)`; the `state` message (`?embed=1`) carries `live: {source, method, settings, found}`.
+
+**Adding a method:** one module `web/live/<name>.js`, picked with `&method=<name>`, exporting:
+
+```js
+export const DEFAULTS = { ... };              // its settings; query values of these names override them
+export function create(gl, video, settings) { // settings: DEFAULTS with the query values; may throw a clear Error
+  return {
+    frame(size) { ... },  // draw the cut-out of the video's current frame into the bound framebuffer, size x size:
+                          // premultiplied RGBA, tile row 0 at the top (gl_FragCoord.y = 0), the object standing in it
+    set(settings) { ... },// new settings (every value, merged by the page)
+    destroy() { ... },    // free its programs and textures
+  };
+}
+```
+
+The page binds the tile's framebuffer and viewport before `frame` and restores its own program, framebuffer and viewport after, so a method may use any program and texture units 7 and up. The page finds foot and height from the alpha, so a method only draws the tile. `segment.js` is the stub with this interface.
+
+**Measured** (`tools/check_live.mjs`, 2026-11-21, Chrome headless on the Intel Arc graphics through Vulkan, 1-minute load about 7 from other jobs): `tools/make_green.py` put `lawn-v1`'s rendered object frames (exact alpha) over `#00b140` as H.264 4:2:0 (like a camera); six frames were keyed as the playing video presented them and compared with the true alpha (`data/live-test/lawn-v1/check_live.json`):
+
+| mean absolute alpha error | whole tile | object's box | band of 3 px around the true edge |
+|---|---|---|---|
+| defaults | **0.0013** | 0.027 | 0.059 (keyed edge on average 0.026 too opaque) |
+| the same frames as VP9 4:4:4 (full colour resolution) | 0.0006 | 0.013 | 0.025 |
+
+The rest of the edge error is the camera format's half-resolution colour: edges come out about a pixel too wide, and gaps of one or two pixels (between arm and body) fill in. Found height 152.9 tile px against the true 156 rows. Frame times with `?bench=1` on park-v1 (600 video frames each):
+
+| object | video frame median / 95th pct / worst ms | screen refresh median / 95th pct ms | skipped | GPU ms median / 95th pct | key pass CPU ms median / 95th pct | foot read-back ms median / worst |
+|---|---|---|---|---|---|---|
+| live, green video | 33.3 / 50 / 100 | 16.7 / 16.8 | 0 | 7.2 / 11.2 | 0.4 / 7.1 | 5.9 / 14.9 |
+| prepared (park-v1) | 33.3 / 50 / 100 | 16.7 / 16.7 | 0 | 5.3 / 9.3 | | |
+
+The live object costs about 2 ms of GPU time per frame; the read-back stalls the CPU for about 6 ms five times a second (its 95th percentile sits in the key pass's). The camera path was checked with Chrome's fake camera playing the same clip (`node tools/check_live.mjs --camera`): the object was found, height 153.1 tile px.
+
+```bash
+.venv/bin/python tools/make_green.py data/clips/lawn-v1/object data/live-test/lawn-v1   # --color 00b140 --crf 18
+node tools/check_live.mjs --port 8000                    # alpha error and frame times; --query "t1=0.04&t2=0.3" to try settings
+node tools/check_live.mjs --camera --port 8000           # the same clip as a fake camera
+```
 
 ## Capture and measure
 

@@ -3,6 +3,9 @@
 const params = new URLSearchParams(location.search);
 // ?embed=1: the page inside the studio client (app/): only the picture; the parent sends keys and reads `state` messages.
 const embed = params.get('embed') === '1';
+// ?live=camera or ?live=<video address>: the object is cut out live from a camera or a looping video (loadLive).
+const live = params.get('live');
+if (live) params.set('obj', 'live');
 document.body.classList.toggle('embed', embed);
 const overlay = document.getElementById('overlay');
 let errorText = '';
@@ -36,7 +39,7 @@ const ENTRIES = Object.values(Object.fromEntries(LIST.map(e => typeof e === 'str
 const DIRS = Object.fromEntries(ENTRIES.map(e => [e.name, `../${e.path}/`]));
 const BGS = ENTRIES.filter(e => e.kind !== 'object').map(e => e.name);
 // Only clips with an object sheet are offered as objects; a background prepared from a plain video has none.
-const OBJS = (await Promise.all(ENTRIES.filter(e => e.kind !== 'background').map(async e =>
+const OBJS = live ? ['live'] : (await Promise.all(ENTRIES.filter(e => e.kind !== 'background').map(async e =>
   (await getOptionalJson(DIRS[e.name] + 'clip.json'))?.object_sheet ? e.name : null))).filter(Boolean);
 const SPEED = 2;  // m/s
 // shortcut: the same walk limits for every background, in metres; upgrade to limits from the camera's view (ground seen
@@ -288,6 +291,7 @@ if (!NORMALS_FILE) fail(`unknown normals=${params.get('normals')}: use exact, in
 
 // The object: its sheet in a texture, and its size and foot point. Everything about the object comes from its own clip.
 async function loadObject(name) {
+  if (live) return loadLive();
   const dir = DIRS[name];
   const clip = await getJson(dir + 'clip.json');
   if (!clip.object_sheet) throw new Error(`${name} has no object_sheet entry: run tools/make_sheet.py`);
@@ -303,6 +307,118 @@ async function loadObject(name) {
   gl.uniform2f(u('sheetSize'), obj.sheet.columns * obj.sheet.tile, obj.sheet.rows * obj.sheet.tile);
   gl.uniform2fv(u('foot'), clip.tile.foot);
 }
+
+// The live object (web/README.md, Live object): a method in web/live/ keys each new video frame into one square tile,
+// so to the shader it is a sheet of one tile with no normals. Foot and height are found from the tile's alpha (findFoot).
+const LIVE_TILE = 512;
+let liveFrame = 0;  // counts keyed frames, so each new one is drawn
+async function loadLive() {
+  const method = params.get('method') ?? 'chroma';
+  if (!/^[a-z]+$/.test(method)) throw new Error(`live method ${method}: a module name in web/live/, such as chroma`);
+  const module = await import(`./live/${method}.js`);
+  const video = document.createElement('video');
+  video.muted = video.loop = video.playsInline = true;
+  if (live === 'camera') {
+    if (!navigator.mediaDevices) throw new Error('the camera needs a secure page: open it on localhost or 127.0.0.1, or over https');
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
+  } else {
+    video.crossOrigin = 'anonymous';  // a video from another server must allow it (CORS), or WebGL cannot read it
+    video.src = live;
+  }
+  await video.play();
+  const settings = { ...module.DEFAULTS, ...Object.fromEntries(Object.keys(module.DEFAULTS).filter(k => params.has(k)).map(k => [k, params.get(k)])) };
+  const keyer = module.create(gl, video, settings);
+  gl.useProgram(prog);
+  const T = LIVE_TILE, tex = newTexture(1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, T, T, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.generateMipmap(gl.TEXTURE_2D);  // allocates the 64 px level findFoot reads
+  const fbo = gl.createFramebuffer(), small = gl.createFramebuffer();
+  for (const [f, level] of [[fbo, 0], [small, 3]]) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, level);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  // Until the first alpha is read: a guess, so the object is never drawn with zero pixels per metre.
+  const clip = { tile: { size: T, foot: [T / 2, 0.9 * T], px_per_m: 0.6 * T / 1.7 }, object_height: 1.7 };
+  obj = { name: 'live', dir: null, clip, tex, sheet: { columns: 1, rows: 1, frames: 1, tile: T }, normals: null, normalsNote: '',
+          live: { source: live, method, settings, video, keyer, fbo, small, fresh: true, lastFind: -1e9, found: false, keyMs: [], findLog: [] } };
+  const onFrame = () => { obj.live.fresh = true; video.requestVideoFrameCallback(onFrame); };
+  video.requestVideoFrameCallback(onFrame);
+  gl.uniform2f(u('sheetSize'), T, T);
+  gl.uniform2fv(u('foot'), clip.tile.foot);
+}
+
+function keyLive() {  // the method keys the newest video frame into the tile; the foot is looked for five times a second
+  const L = obj.live, t0 = performance.now();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, L.fbo);
+  gl.viewport(0, 0, LIVE_TILE, LIVE_TILE);
+  L.keyer.frame(LIVE_TILE);
+  gl.useProgram(prog);
+  if (performance.now() - L.lastFind > 200) findFoot();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, bg.clip.width, bg.clip.height);
+  liveFrame++;
+  L.keyMs.push(performance.now() - t0);  // CPU ms, with the foot search when it ran (tools/check_live.mjs)
+  if (L.keyMs.length > 1000) L.keyMs.shift();
+}
+
+// Foot and height from the tile's alpha at 64 px (the mipmap level, a box average): the lowest and highest rows that
+// hold the object (an average alpha over 0.1, so stray pixels do not count), refined by how much of the edge row is
+// covered, and the alpha's centre column; smoothed over time so the object does not jitter.
+function findFoot() {
+  const L = obj.live, n = LIVE_TILE / 8, px = new Uint8Array(n * n * 4);
+  const t0 = performance.now();
+  L.lastFind = t0;
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, obj.tex);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, L.small);
+  gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, px);  // row 0 is the tile's top
+  const rowMax = new Array(n).fill(0);
+  let sum = 0, sumX = 0;
+  for (let k = 0; k < n * n; k++) {
+    const a = px[4 * k + 3] / 255, r = Math.floor(k / n);
+    rowMax[r] = Math.max(rowMax[r], a);
+    sum += a;
+    sumX += a * (k % n + 0.5);
+  }
+  L.findLog.push(performance.now() - t0);
+  if (L.findLog.length > 1000) L.findLog.shift();
+  const top = rowMax.findIndex(a => a > 0.1), bottom = rowMax.findLastIndex(a => a > 0.1);
+  if (top < 0) return;  // nothing keyed: keep the last values
+  const foot = [8 * sumX / sum, 8 * (bottom + rowMax[bottom])], height = foot[1] - 8 * (top + 1 - rowMax[top]);
+  const k = L.found ? 0.3 : 1, T = obj.clip.tile;
+  T.foot = T.foot.map((v, i) => v + k * (foot[i] - v));
+  T.px_per_m += k * (height / obj.clip.object_height - T.px_per_m);
+  L.found = true;
+  gl.uniform2fv(u('foot'), T.foot);
+  setPpm();
+}
+
+window.liveTile = () => {  // keys the live video's current frame and returns the tile's alpha, top row first (tools/check_live.mjs)
+  obj.live.lastFind = -1e9;
+  keyLive();
+  const px = new Uint8Array(LIVE_TILE * LIVE_TILE * 4), alpha = new Uint8Array(LIVE_TILE * LIVE_TILE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, obj.live.fbo);
+  gl.readPixels(0, 0, LIVE_TILE, LIVE_TILE, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  for (let k = 0; k < alpha.length; k++) alpha[k] = px[4 * k + 3];
+  return alpha;
+};
+
+// The studio (a later plan) changes the key settings: parent.postMessage({type: 'live', settings: {t1: 0.06}}, origin).
+addEventListener('message', e => {
+  if (e.origin !== location.origin || e.data?.type !== 'live' || !obj?.live) return;
+  const next = { ...obj.live.settings, ...e.data.settings };
+  try {
+    obj.live.keyer.set(next);
+    obj.live.settings = next;  // only settings the method accepted, so one bad value does not stick
+  } catch (err) {
+    fail(err.message);
+  }
+  gl.useProgram(prog);
+  obj.live.fresh = true;
+});
 
 // The background: its atlas video, camera, sun, walk and shadow darkness. Everything about the scene comes from here.
 let video = null, frameHandle = null, depthTex = null, gbTex = [], litTex = null, litKey = null;
@@ -413,11 +529,12 @@ function setSetup(values) {  // also used by scripts: window.setSetup({...window
   gl.uniform1f(u('f'), setup.f);
   gl.uniform1f(u('cosT'), Math.cos(theta));
   gl.uniform1f(u('sinT'), Math.sin(theta));
-  // A taller object H at the same camera height h: fewer tile pixels per metre.
-  gl.uniform1f(u('ppm'), obj.clip.tile.px_per_m * (obj.clip.object_height / setup.object_height));
+  setPpm();
   setShadow(setup.sun, setup.shadow);
 }
 window.setSetup = setSetup;
+// A taller object H at the same camera height h: fewer tile pixels per metre.
+const setPpm = () => gl.uniform1f(u('ppm'), obj.clip.tile.px_per_m * (obj.clip.object_height / setup.object_height));
 function setShadow([dx, dy, dz], shadow) {
   const sunLen = Math.hypot(dx, dz);
   // p: horizontal unit vector at a right angle to the sun, with positive X so the picture is not mirrored.
@@ -702,7 +819,7 @@ function showInfo() {
   overlay.textContent = `${errorText}object ${obj.name}  background ${bg.name}
 X ${state.x.toFixed(2)}  Z ${state.z.toFixed(2)}  ${(1000 / ms).toFixed(1)} fps
 foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
-${angle}${prepared}${shadowLine}${lightLine}${bgLine}${obj.normalsNote ? '\nnote: ' + obj.normalsNote : ''}
+${angle}${prepared}${shadowLine}${lightLine}${bgLine}${obj.normalsNote ? '\nnote: ' + obj.normalsNote : ''}${obj.live ? `\nlive object: ${obj.live.source}, method ${obj.live.method}, ${obj.live.found ? `height ${(obj.clip.tile.px_per_m * obj.clip.object_height).toFixed(1)} tile px` : 'not found yet'}` : ''}
 horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
 object height ${setup.object_height.toFixed(3)} m  (H / h ${(setup.object_height / bg.clip.camera.h).toFixed(4)})
 ${turn[0] || turn[1] ? `light turned ${turn[0].toFixed(1)} deg, height ${turn[1].toFixed(1)} deg (L resets)  ` : ''}${bg.light?.[0]?.sun ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
@@ -785,10 +902,11 @@ function onRefresh(now) {
   lastRefresh = now;
   if (bench) { if (index !== null && bg.track) Object.assign(state, { x: bg.track[index].x, z: bg.track[index].z }); }
   else move(dt);
+  if (obj?.live?.fresh && setup) { obj.live.fresh = false; keyLive(); }
   if (index === null) return;  // no frame of this background uploaded yet
   // Draw only when the picture would change: the canvas keeps the last one (preserveDrawingBuffer). Drawing on every
   // refresh with nothing new made video frames arrive late in headless runs (plan 016: 95th percentile 50 ms, not 33.4).
-  const drawn = [index, state.x, state.z, turn[0], turn[1], setup, obj, performance.now() < horizonUntil];
+  const drawn = [index, state.x, state.z, turn[0], turn[1], setup, obj, performance.now() < horizonUntil, liveFrame];
   if (lastDrawn && drawn.every((v, k) => v === lastDrawn[k])) return;
   lastDrawn = drawn;
 
@@ -818,6 +936,7 @@ function report() {
                       sun_from: sunFrom(), sun_confidence: bg.clip.sun_confidence ?? null },
     switches: Object.fromEntries(['shadow', 'mask', 'occlusion', 'light', 'bgrelight'].map(k => [k, params.get(k)])),
     occlusion: !!depthTex, occlusion_test: bg?.occlusion ?? null, depth_available: !!bg?.settings?.depth || !!bg?.rowsAvailable, gbuffer: bg?.gbuffer ?? null,
+    live: obj?.live ? { source: obj.live.source, method: obj.live.method, settings: obj.live.settings, found: obj.live.found } : null,
     light: bg?.lightFile?.source === 'estimated' ? (bg.light ? 'estimated' : 'steady') : bg?.light ? 'render' : 'steady',
   }, location.origin);
 }
