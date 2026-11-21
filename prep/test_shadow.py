@@ -1,11 +1,10 @@
-# Checks prep/shadow.py on synthetic pictures: a textured ground with one darker patch of the same tone (a shadow) and
+# Checks prep/shadow/scene.py on synthetic pictures: a textured ground with one darker patch of the same tone (a shadow) and
 # one patch of another colour (soil): only the first is found, with its darkness; and the march casts a box's shadow away
 # from the sun, so the search finds that sun. Run: prep/.venv/bin/python prep/test_shadow.py   (prints ok)
 import numpy as np
 
-from depth import ground_zc
-from shadow import darkness, search, shadow_mask, sun_angles, sun_vector, predict, angle_diff
-from gbuffer import world_points
+from metric_depth import ground_zc, world_points
+from shadow.scene import darkness, search, shadow_mask, sun_angles, sun_vector, predict, angle_diff
 
 rng = np.random.default_rng(0)
 h, w = 240, 320

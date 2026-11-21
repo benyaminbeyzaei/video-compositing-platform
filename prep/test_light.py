@@ -1,4 +1,4 @@
-# Checks prep/light.py on synthetic frames: a brightness ramp is recovered, a steady clip gives constant light,
+# Checks prep/light/ground_ratio.py on synthetic frames: a brightness ramp is recovered, a steady clip gives constant light,
 # and a bright blob moving over the ground does not change the result.
 # Run: prep/.venv/bin/python prep/test_light.py      (prints ok)
 import os, sys
@@ -6,7 +6,7 @@ import os, sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from light import gains, ground_mask, light, smooth
+from light.ground_ratio import gains, ground_mask, light, smooth
 
 rng = np.random.default_rng(0)
 H, W, N = 60, 80, 40

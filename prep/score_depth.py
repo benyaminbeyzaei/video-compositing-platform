@@ -10,9 +10,10 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import binary_erosion, distance_transform_edt, label, median, uniform_filter
 
-from background import ROOT  # also points HF_HOME at data/weights/hf
-from depth import GROUND_TOL, fit, ground_mask, ground_zc, monotone, rows_from_models
-from gbuffer import normals
+from gbuffer.from_depth import normals
+from metric_depth import GROUND_TOL, fit, ground_mask, ground_zc, monotone
+from models import ROOT  # also points HF_HOME at data/weights/hf
+from rows.depth_models import rows_from_models
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from make_depth_png import read_exr
@@ -214,7 +215,7 @@ def score(z, zt, occ, cam, with_normals=True):
 
 # ---- alignment to the ground we know ----
 def align_fit(x, cam):
-    """(i) plan 012's fit: 1/zc = a x + b over the lower ground (prep/depth.py)."""
+    """(i) plan 012's fit: 1/zc = a x + b over the lower ground (prep/metric_depth.py)."""
     a, b, _, _ = fit(x, 1 / ground_zc(cam, *x.shape))
     return 1 / np.maximum(a * x + b, 1e-10)
 
@@ -228,7 +229,7 @@ def column_trend(z, cam):
     return float(np.nanmedian(e[:, 2 * w // 3:]) - np.nanmedian(e[:, :w // 3]))
 
 
-ALIGN = {"fit": align_fit, "monotone": monotone}  # (ii) is prep/depth.py's monotone remap
+ALIGN = {"fit": align_fit, "monotone": monotone}  # (ii) is prep/metric_depth.py's monotone remap
 
 
 # ---- layering by ground contact ----
@@ -508,7 +509,7 @@ def main():
         table(cands)
     if a.table == "rows":
         rows_table()
-    if a.table == "final":  # prep/depth.py's two methods
+    if a.table == "final":  # the depth stage's two methods
         table({"old: dav2-metric-base fit (--method fit)": lambda s, rgb, cam: align_fit(model_inv(s, "dav2-metric-base"), cam),
                "new: mean 1/zc of depthpro, dav2-large, monotone (--method agree)":
                    lambda s, rgb, cam: agree(s, ["depthpro", "dav2-large"], cam)})

@@ -3,7 +3,8 @@
 import contextlib, io, json, os, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import background, pair, shadow
+import assemble, pair
+from shadow import scene as shadow
 
 CAM = {"f": 1000.0, "cx": 640, "cy": 360, "h": 1.6, "theta_deg": 5.0}
 
@@ -22,9 +23,10 @@ def make_pair(root):
     pair.ROOT, pair.PREP = root, os.path.join(root, "prepared")
     for d in ("t-bg/gbuffer", "t-bg/depth", "t-obj", "../web"):
         os.makedirs(os.path.join(pair.PREP, d), exist_ok=True)
-    bg = {"fps": 30, "camera": CAM, "warnings": [], "confidence": "low", "shadow_recipe": shadow.current(CAM)}
-    obj = {"object_height": 0.6, "tile": {"px_per_m": 181.667}}
-    for name, data in (("t-bg/clip.json", bg), ("t-obj/clip.json", obj),
+    for name, data in (("t-bg/plate.json", {"fps": 30}),
+                       ("t-bg/camera.json", {"camera": CAM, "warnings": [], "confidence": "low"}),
+                       ("t-bg/shadow.json", {"shadow_recipe": shadow.current(CAM)}),
+                       ("t-obj/matte.json", {"object_height": 0.6, "tile": {"px_per_m": 181.667}}),
                        ("t-bg/gbuffer/gbuffer.json", {"estimated": {"camera": pair.made_with(CAM), "recipe": pair.recipe()}}),
                        ("t-bg/depth/0000.json", {"camera": pair.made_with(CAM), "recipe": pair.recipe()}),
                        ("t-bg/depth/rows.json", {"recipe": pair.ROWS_RECIPE})):
@@ -87,8 +89,7 @@ def test_new_object_video_drops_saved_size():
         make_pair(root)
         other = f"{root}/other.mp4"
         open(other, "w").write("another object")
-        pair.update_json(f"{pair.PREP}/t-obj/clip.json", lambda c: c.update(input=background.input_record(other)))
-        background.ROOT = root
+        json.dump({"input": pair.input_record(other)}, open(f"{pair.PREP}/t-obj/clip.json", "w"))
         os.makedirs(f"{root}/web/clips")
         open(f"{root}/web/clips/t-bg.json", "w").write('{"objects": {"t-obj": {"object_height": 2}}}')
         real_step = pair.step
@@ -99,7 +100,7 @@ def test_new_object_video_drops_saved_size():
             pair.step = real_step
         assert not os.path.exists(f"{root}/web/clips/t-bg.json")
         assert json.load(open(f"{pair.PREP}/t-bg/clip.json"))["version"] == 2
-        assert json.load(open(f"{pair.PREP}/t-obj/clip.json"))["input"] == background.input_record(f"{root}/obj.mp4")
+        assert json.load(open(f"{pair.PREP}/t-obj/clip.json"))["input"] == pair.input_record(f"{root}/obj.mp4")
 
 
 def test_reused_name_stops_and_force_replaces():
@@ -108,18 +109,41 @@ def test_reused_name_stops_and_force_replaces():
         os.makedirs(folder)
         for v in (video, other):
             open(v, "w").write(v)
-        json.dump({"input": background.input_record(video), "version": 3}, open(f"{folder}/clip.json", "w"))
-        assert background.check_input(folder, video, False) == 3  # the same video: carry on
+        json.dump({"input": pair.input_record(video), "version": 3}, open(f"{folder}/clip.json", "w"))
+        pair.ROOT = root
+        assert pair.check_input(folder, video, False) == 3  # the same video: carry on
         try:
-            background.check_input(folder, other, False)
+            pair.check_input(folder, other, False)
             raise AssertionError("a different video must stop the run")
         except SystemExit as e:
             assert "--force" in str(e) and "a.mp4" in str(e) and "b.mp4" in str(e), e
-        background.ROOT = root
         os.makedirs(f"{root}/web/clips")
         open(f"{root}/web/clips/x-bg.json", "w").write("{}")
-        assert background.check_input(folder, other, True) == 4
+        assert pair.check_input(folder, other, True) == 4
         assert not os.path.exists(f"{root}/web/clips/x-bg.json")
+
+
+def test_split_then_assemble_gives_the_same_clip():
+    """A folder made before the stages: splitting its clip.json and assembling it again changes no value."""
+    bg = {"name": "x-bg", "prepared": True, "source": "a.mp4", "input": {"path": "/a.mp4", "size": 1, "mtime": 2.0},
+          "version": 2, "width": 1280, "height": 720, "fps": 30, "frames": 150, "camera": CAM, "confidence": "low",
+          "horizon_spread_px": 40.0, "occlusion": "off", "camera_motion_px": 4.0, "scale_source": "given",
+          "estimates": {"sky_edge": {"horizon_v": 300.0}}, "warnings": ["camera uncertain", "the camera moves up to 4 px"],
+          "sun": [0.0, 0.6, 0.8], "atlas": {"width": 1280, "height": 1232}, "sun_source": "estimated",
+          "sun_confidence": "high", "shadow": [0.5, 0.5, 0.6], "shadow_source": "estimated", "sun_estimates": {},
+          "shadow_warnings": [], "shadow_recipe": shadow.current(CAM)}
+    obj = {"name": "x-obj", "prepared": True, "source": "o.mp4", "method": "birefnet", "loop": 30, "object_height": 0.6,
+           "height_source": "given", "tile": {"size": 512, "foot": [1, 2], "px_per_m": 10}, "sun": None,
+           "object_sheet": {"columns": 8}, "input": {"path": "/o.mp4"}}
+    with tempfile.TemporaryDirectory() as root:
+        for clip in bg, obj:
+            os.makedirs(f"{root}/{clip['name']}")
+            json.dump(clip, open(f"{root}/{clip['name']}/clip.json", "w"))
+            assemble.split(f"{root}/{clip['name']}")
+        assemble.background(f"{root}/x-bg", 2)
+        assemble.obj(f"{root}/x-obj", obj["input"])
+        assert json.load(open(f"{root}/x-bg/clip.json")) == bg, json.load(open(f"{root}/x-bg/clip.json"))
+        assert json.load(open(f"{root}/x-obj/clip.json")) == obj, json.load(open(f"{root}/x-obj/clip.json"))
 
 
 if __name__ == "__main__":
@@ -128,4 +152,5 @@ if __name__ == "__main__":
     test_older_recipe_remakes_depth_and_gbuffer()
     test_new_object_video_drops_saved_size()
     test_reused_name_stops_and_force_replaces()
+    test_split_then_assemble_gives_the_same_clip()
     print("ok")

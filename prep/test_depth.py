@@ -6,7 +6,8 @@ import os, sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from depth import fit, ground_rows, ground_zc, monotone, rows_from_models
+from metric_depth import fit, ground_zc, monotone
+from rows.depth_models import ground_rows, rows_from_models
 
 CAM = {"f": 1244.44, "cx": 640, "cy": 360, "h": 1.6, "theta_deg": 8}
 

@@ -1,4 +1,4 @@
-# Self-check of prep/normals.py on a disc: inflated, it is a half sphere, so its normals face the camera in the middle and
+# Self-check of prep/normals/ on a disc: inflated, it is a half sphere, so its normals face the camera in the middle and
 # point outwards near the edge; the camera's tilt turns them as expected; the time mean keeps a steady field unchanged.
 # Run: prep/.venv/bin/python prep/test_normals.py
 import os, sys
@@ -6,7 +6,9 @@ import os, sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from normals import from_depth, inflate, smooth_in_time, to_world
+from normals import smooth_in_time, to_world
+from normals.inflate import inflate
+from normals.model import from_depth
 
 yy, xx = np.mgrid[:101, :101]
 DISC = np.where(np.hypot(xx - 50, yy - 50) < 40, 255, 0).astype(np.uint8)

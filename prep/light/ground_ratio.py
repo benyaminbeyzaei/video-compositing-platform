@@ -1,18 +1,18 @@
-# Estimates how the light changes over a prepared background video and freezes it in light.json for the page.
-# Run: prep/.venv/bin/python prep/light.py <prepared name>      -> data/prepared/<name>/light.json
-# Reads only the prepared folder's atlas.mp4, plate.png and clip.json (its camera, for the horizon); no truth file.
+# Light stage, ground_ratio method: how the light changes over a prepared background video, frozen in light.json.
+# inputs: {"plate": <folder with atlas.mp4, plate.png, plate.json>, "camera": <folder with camera.json>}   params: none
+#   -> out/light.json (docs/CONTRACTS.md). The camera is used for the horizon only; no truth file is read.
 # Per frame: the ground's gain per colour channel, relative to frame 0, in linear values (sRGB through a 2.2 power).
 # The ground is the picture below the horizon; each pixel is divided by the clean plate and the median over the region
 # is taken, so things that move (or grass in wind) do not pull it. A centred 5-frame mean smooths it (no lag, a step is
 # spread over 2 frames either side), then it is divided by frame 0's. A curve that stays within STEADY of 1 is written as
 # constant light (no frames).
 # Splitting the gain into sun and sky is left to the page, which knows the shadow darkness the user set (web/README.md).
-import json, os, subprocess, sys
+import json, subprocess
 
 import numpy as np
 from PIL import Image
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VERSION = 1
 STEADY = 0.03     # gains within 3% of 1 in every frame and channel: noise, written as constant light
 WINDOW = 5        # frames in the centred mean
 BELOW = 0.02      # rows this share of the height below the horizon are left out (the horizon is an estimate)
@@ -58,10 +58,11 @@ def light(g):
     return {"source": "estimated", "frames": [{"gain": [round(float(v), 5) for v in row]} for row in g]}
 
 
-def run(folder):
-    clip = json.load(open(f"{folder}/clip.json"))
+def run(inputs, out, params):
+    folder = inputs["plate"]
+    clip = json.load(open(f"{folder}/plate.json"))
     plate = np.asarray(Image.open(f"{folder}/plate.png").convert("RGB"))
-    cam = clip["camera"]
+    cam = json.load(open(f"{inputs['camera']}/camera.json"))["camera"]
     horizon = cam["cy"] - cam["f"] * np.tan(np.radians(cam["theta_deg"]))
     mask = ground_mask(plate, horizon + BELOW * clip["height"])
     g = smooth(gains(atlas_frames(f"{folder}/atlas.mp4", clip), plate, mask)) if mask.any() else np.ones((1, 3))
@@ -71,14 +72,9 @@ def run(folder):
         g = np.ones((1, 3))
     if not mask.any():
         print("warning: no ground below the estimated horizon; light written as constant")
-    out = light(g)
-    json.dump(out, open(f"{folder}/light.json", "w"))
+    result = light(g)
+    json.dump(result, open(f"{out}/light.json", "w"))
     lo, hi = g.min(axis=0), g.max(axis=0)
     print(f"light: {len(g)} frames, ground from row {horizon + BELOW * clip['height']:.0f} ({mask.mean():.0%} of the "
           f"picture); gain r g b from {' '.join(f'{v:.3f}' for v in lo)} to {' '.join(f'{v:.3f}' for v in hi)}; "
-          + ("constant (within 3%)" if out.get("constant") else "changing") + f" -> {folder}/light.json")
-
-
-if __name__ == "__main__":
-    name = sys.argv[1]
-    run(name if os.path.isdir(name) else os.path.join(ROOT, "data", "prepared", name))
+          + ("constant (within 3%)" if result.get("constant") else "changing") + f" -> {out}/light.json")

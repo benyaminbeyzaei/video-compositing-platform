@@ -45,6 +45,14 @@ prep/.venv/bin/python prep/pair.py background.mp4 object.mp4 --name mine --objec
 
 It prints the address to open (the server as above). The first run downloads several GB of model weights into `data/weights/`, needs 9 to 14 GB of memory (plans 010, 017) and took 22 to 39 minutes on this laptop's CPU (plan 013: 1349 to 2311 s); a second run skips every finished step, except that the G-buffer and the depth are made again when the camera changed (a saved set-up). Reusing a `--name` for other videos stops with a message (`--force` replaces it). Then set the horizon, size and field of view with the keys (`web/README.md`, Set-up of a pair).
 
+Underneath, the preparation is cut into stages (plate, camera, light, rows, shadow, gbuffer, depth for the background; matte, normals for the object), each with a fixed output written in [`docs/CONTRACTS.md`](docs/CONTRACTS.md), and each way of doing a stage is one file `prep/<stage>/<method>.py`. One stage alone, checked against its contract:
+
+```bash
+prep/.venv/bin/python prep/stage.py <stage> <method> --in name=path ... --out <folder> [--params '<json>']
+```
+
+The stage table and how to add a method: [`prep/README.md`](prep/README.md).
+
 ## Folders
 
 | Folder | What |

@@ -6,7 +6,7 @@ import os, sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from depth import ground_zc
+from metric_depth import ground_zc
 from score_depth import layer, score
 
 CAM = {"f": 1244.44, "cx": 640, "cy": 360, "h": 1.7, "theta_deg": 10}
