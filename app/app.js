@@ -1,6 +1,7 @@
-// The studio client: Library, Process and Stage views over data/catalog/catalog.json (tools/build_catalog.py).
+// The studio client: Library, Process, Configs, Stage and Compare views over data/catalog/catalog.json (tools/build_catalog.py).
 // Every number shown comes from the catalogue or is quoted from docs/REPORT.md, prep/README.md or render/README.md.
 import { renderStage } from './stage.js';
+import { renderConfigs, renderCompare } from './configs.js';
 
 const main = document.getElementById('main');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -10,33 +11,79 @@ const SHELF = { bg: 'backgrounds', obj: 'objects' };
 const NOUN = { bg: 'background', obj: 'object' };
 
 let catalog = null;
-export const selection = { bg: null, obj: null };  // page names of the chosen versions
+export const getCatalog = () => catalog;
+// Page names of the chosen versions (a run is <config>.<video>, live sources live:<id>) and the chosen config.
+export const selection = { bg: null, obj: null, config: 'default' };
 const shown = {};  // the version a card shows, by shelf and item id, until it is chosen
 
-// Every version by shelf and page name: { item, v }.
+// Every version by shelf and page name: { item, v }. A run a config has not made yet gives { item, v: null }.
 export function find(shelf, name) {
-  for (const item of catalog?.[SHELF[shelf]] ?? []) for (const v of item.versions) if (v.name === name) return { item, v };
+  for (const item of catalog?.[SHELF[shelf]] ?? []) {
+    for (const v of item.versions) if (v.name === name) return { item, v };
+    if (item.video && name?.includes('.') && name.slice(name.indexOf('.') + 1) === item.video) return { item, v: null };
+  }
   return null;
 }
-export const allVersions = shelf => catalog[SHELF[shelf]].flatMap(item => item.versions.map(v => ({ item, v })));
+export const configOf = name => catalog.configs.find(c => c.name === name) ?? catalog.configs[0];
+// The versions shown for a config: rendered and older prepared ones, and this config's run of the item's video.
+export const visible = (item, config = selection.config) => item.versions.filter(v => !v.config || v.config === config);
+export const runName = (item, config = selection.config) => `${config}.${item.video}`;
+// The same item as another config processed it: a run follows the config, any other version stays.
+export function follow(shelf, name, config) {
+  const f = find(shelf, name);
+  return f && (f.v?.config || !f.v) ? runName(f.item, config) : name;
+}
 export const versionLabel = v => v.kind === 'exact' ? 'rendered' : 'from video';
+
+// The command that makes a missing run, with a copy button.
+export function runCommand(config, item, bgVideo) {
+  const bg = item.video.endsWith('-obj') ? `${bgVideo ?? catalog.cost_case.background} --object ${item.video}` : item.video;
+  return `prep/.venv/bin/python prep/run.py --config ${config} --background ${bg}`;
+}
+export const commandBox = cmd => `<div class="command"><code>${esc(cmd)}</code><button type="button" data-copy="${esc(cmd)}">Copy</button></div>`;
+export function missingText(shelf, item, config = selection.config) {
+  const c = configOf(config);
+  if (shelf === 'obj' && c.kind === 'live') return `<p class="small muted">${esc(c.title)} cuts the object out live on the Stage, from a camera or a video: nothing is prepared ahead.</p>`;
+  const bgVideo = find('bg', selection.bg)?.item.video;
+  return `<p class="small muted">Not prepared with “${esc(c.title)}” yet. To make it, run from the repository root:</p>${commandBox(runCommand(config, item, bgVideo))}`;
+}
+addEventListener('click', e => {
+  const b = e.target.closest?.('[data-copy]');
+  if (!b) return;
+  const done = text => { b.textContent = text; setTimeout(() => { b.textContent = 'Copy'; }, 1500); };
+  // The clipboard needs a secure page; elsewhere the command is selected, to copy by hand.
+  navigator.clipboard?.writeText(b.dataset.copy).then(() => done('Copied'), () => fallback()) ?? fallback();
+  function fallback() { getSelection().selectAllChildren(b.previousElementSibling); done('Selected'); }
+});
 
 // Header: what is chosen, and the Compose button.
 function showPick() {
-  const b = find('bg', selection.bg), o = find('obj', selection.obj);
-  const name = x => `${x.item.title}${x.item.versions.length > 1 ? ` (${versionLabel(x.v)})` : ''}`;
-  document.getElementById('pick').textContent = b && o ? `${name(b)} · ${name(o)}`
-    : b ? `${name(b)} · now choose an object` : o ? `${name(o)} · now choose a background` : 'Choose a background and an object';
+  const b = find('bg', selection.bg), o = selection.obj?.startsWith('live:') ? null : find('obj', selection.obj);
+  const live = catalog?.live_sources.find(s => 'live:' + s.id === selection.obj) ?? (selection.obj === 'live:camera' && { title: 'Camera' });
+  const name = x => `${x.item.title}${x.v && visible(x.item).length > 1 ? ` (${versionLabel(x.v)})` : ''}`;
+  const objName = o ? name(o) : live?.title;
+  document.getElementById('pick').textContent = (b && objName ? `${name(b)} · ${objName}`
+    : b ? `${name(b)} · now choose an object` : objName ? `${objName} · now choose a background` : 'Choose a background and an object')
+    + (catalog ? ` · ${configOf(selection.config).title}` : '');
   const compose = document.getElementById('compose');
-  const ready = b && o;
+  const ready = b && objName;
   compose.setAttribute('aria-disabled', ready ? 'false' : 'true');
-  compose.href = ready ? `#stage/${b.v.name}/${o.v.name}` : '#stage';
+  compose.href = ready ? `#stage/${selection.bg}/${selection.obj}/${selection.config}` : '#stage';
   compose.title = ready ? '' : 'Choose a background and an object first';
 }
 export function choose(shelf, name) {
   selection[shelf] = name;
   showPick();
 }
+// A new config: the chosen background and object follow it (Library and Stage).
+export function chooseConfig(name) {
+  selection.config = name;
+  if (selection.bg) selection.bg = follow('bg', selection.bg, name);
+  if (selection.obj && !selection.obj.startsWith('live:')) selection.obj = follow('obj', selection.obj, name);
+  showPick();
+}
+export const configOptions = chosen => catalog.configs.map(c =>
+  `<option value="${esc(c.name)}"${c.name === chosen ? ' selected' : ''}>${esc(c.title)} (${c.kind === 'live' ? 'Live' : 'Prepared'}${c.untested ? ', untested' : ''})</option>`).join('');
 
 // A picture or video that says which file is missing instead of showing a broken icon.
 function missing(el) {
@@ -63,16 +110,19 @@ function tags(shelf, item, v) {
 }
 
 function card(shelf, item) {
-  const chosen = item.versions.find(v => v.name === selection[shelf]);
-  const v = chosen ?? item.versions.find(x => x.name === shown[shelf + item.id]) ?? item.versions[0];
-  const versions = item.versions.length > 1 ? `<div class="versions" role="group" aria-label="Version of ${esc(item.title)}">${
-    item.versions.map(x => `<button type="button" data-version="${esc(x.name)}" aria-pressed="${x === v}">${
+  const list = visible(item);
+  const chosen = list.find(v => v.name === selection[shelf]);
+  const v = chosen ?? list.find(x => x.name === shown[shelf + item.id]) ?? list[0];
+  const missing = item.video && !list.some(x => x.config);
+  const versions = list.length > 1 ? `<div class="versions" role="group" aria-label="Version of ${esc(item.title)}">${
+    list.map(x => `<button type="button" data-version="${esc(x.name)}" aria-pressed="${x === v}">${
       x.kind === 'exact' ? 'Rendered' : 'From video'}</button>`).join('')}</div>` : '';
   return `<li class="card${chosen ? ' selected' : ''}" data-shelf="${shelf}" data-item="${esc(item.id)}">
   <div class="media"><video muted loop playsinline preload="none" poster="${url(v.poster)}" src="${url(v.preview)}" aria-hidden="true"></video></div>
   <button type="button" class="title" aria-pressed="${!!chosen}" aria-describedby="d-${shelf}-${esc(item.id)}">${esc(item.title)}</button>
   <p id="d-${shelf}-${esc(item.id)}">${esc(item.description)}</p>
   <p class="tags">${esc(tags(shelf, item, v))}</p>
+  ${missing ? `<div class="run-missing">${missingText(shelf, item)}</div>` : ''}
   <div class="row"><a href="#process/${shelf}/${esc(v.name)}">How this was made</a>${chosen ? '<span class="tag-selected">Selected</span>' : ''}${versions}</div>
 </li>`;
 }
@@ -97,24 +147,30 @@ function shelfHtml(shelf, heading, lead) {
 }
 
 function renderLibrary() {
+  const c = configOf(selection.config);
   main.innerHTML = `<div class="intro"><h1>Put an object into a video</h1>
   <p class="muted">Choose a background and an object, then press Compose to walk the object around the scene with the keyboard.
-  Each card explains how it was made, and what was measured and what was guessed.</p></div>
+  Each card explains how it was made, and what was measured and what was guessed.</p>
+  <label class="config-pick">Processed by the config<select id="library-config">${configOptions(c.name)}</select></label>
+  <p class="small muted">${esc(c.description)} <a href="#configs/${esc(c.name)}">About this config</a></p></div>
   ${shelfHtml('bg', 'Backgrounds', 'The scene the object walks in.')}
   ${shelfHtml('obj', 'Objects', 'The thing that is put into the scene. Any object works on any background.')}`;
 }
 
+main.addEventListener('change', e => {
+  if (e.target.id === 'library-config') { chooseConfig(e.target.value); renderLibrary(); document.getElementById('library-config').focus(); }
+});
 main.addEventListener('click', e => {
   const c = e.target.closest('.card');
   if (!c) return;
   const shelf = c.dataset.shelf, item = catalog[SHELF[shelf]].find(i => i.id === c.dataset.item);
   const versionButton = e.target.closest('[data-version]');
-  const isChosen = item.versions.some(v => v.name === selection[shelf]);
+  const isChosen = visible(item).some(v => v.name === selection[shelf]);
   if (versionButton) {  // show that version; a chosen card stays chosen, with the other version
     shown[shelf + item.id] = versionButton.dataset.version;
     if (isChosen) choose(shelf, versionButton.dataset.version);
   } else if (e.target.closest('.title')) {
-    choose(shelf, isChosen ? null : item.versions.find(x => x.name === shown[shelf + item.id])?.name ?? item.versions[0].name);
+    choose(shelf, isChosen ? null : visible(item).find(x => x.name === shown[shelf + item.id])?.name ?? visible(item)[0].name);
   } else return;
   const focus = document.activeElement?.dataset.version ?? (document.activeElement?.classList.contains('title') ? 'title' : null);
   c.outerHTML = card(shelf, item);
@@ -198,8 +254,12 @@ const LIMITS = {
   ],
 };
 
+// The other side of the exact / estimated comparison: the render, or the chosen config's run (an older folder without one).
+const twinOf = (item, v) => v.kind === 'estimated' ? item.versions.find(x => x.kind === 'exact')
+  : visible(item).find(x => x.kind === 'estimated');
+
 function processBackground(item, v) {
-  const twin = item.versions.find(x => x !== v);
+  const twin = twinOf(item, v);
   const est = v.kind === 'estimated', c = v.camera, t = v.camera_true;
   const out = [];
   if (est) out.push(step('Clean plate', picture(v.pictures.plate, 'The clean plate: the empty scene'),
@@ -287,7 +347,7 @@ function processBackground(item, v) {
 }
 
 function processObject(item, v) {
-  const twin = item.versions.find(x => x !== v);
+  const twin = twinOf(item, v);
   const est = v.kind === 'estimated', out = [];
   out.push(step('Cut-out', picture(v.pictures.cutout, 'The object cut out, on a checkerboard', 'square'), est
     ? p('BiRefNet, an image segmentation model, separates the object from its backdrop in every frame. It takes about 17 s per frame on this laptop’s processor.') +
@@ -313,43 +373,52 @@ function processObject(item, v) {
 
 function renderProcess(shelf, name) {
   const found = find(shelf, name);
-  if (!found) { main.innerHTML = `<div class="empty"><h1>Not in the catalogue</h1><p>No ${NOUN[shelf]} named <code>${esc(name)}</code>. <a href="#library">Back to the library</a></p></div>`; return; }
+  if (!found?.v) { main.innerHTML = `<div class="empty"><h1>Not in the catalogue</h1><p>No ${NOUN[shelf]} named <code>${esc(name)}</code>. <a href="#library">Back to the library</a></p></div>`; return; }
   const { item, v } = found, est = v.kind === 'estimated';
   stepNo = 0;
-  const toggle = item.versions.length > 1 ? `<div class="versions" role="group" aria-label="Version">${item.versions.map(x =>
+  const list = visible(item).includes(v) ? visible(item) : [...visible(item), v];
+  const toggle = list.length > 1 ? `<div class="versions" role="group" aria-label="Version">${list.map(x =>
     `<a class="button" href="#process/${shelf}/${esc(x.name)}"${x === v ? ' aria-current="page"' : ''}>${x.kind === 'exact' ? 'Rendered (exact)' : 'From video (estimated)'}</a>`).join('')}</div>` : '';
   const lead = est
     ? (shelf === 'bg' ? 'Prepared from nothing but a video file. Everything the page needs is estimated from the pictures, step by step below.'
       : 'Cut out from a plain video with nothing else known: no mask, no size, no light.')
     : (shelf === 'bg' ? 'Rendered in Blender. The camera, depth and light come from the engine, not from estimation: they are the truth the plain-video version is measured against.'
       : 'Rendered in Blender on its own, so the cut-out, its transparency and its size are exact.');
+  const by = v.config ? ` Processed by the config <a href="#configs/${esc(v.config)}">${esc(configOf(v.config).title)}</a>.` : '';
   const original = shelf === 'bg'
     ? (est ? `<code>${esc(v.source)}</code>: ${v.frames} frames at ${v.fps} fps.` : `${v.frames} frames at ${v.fps} fps, ${v.width} × ${v.height} pixels.`)
     : (est ? `<code>${esc(v.source)}</code>. The object is filmed on its own, in front of a plain backdrop.` : `The rendered object on grey, a ${v.loop}-frame loop.`);
   const selected = selection[shelf] === v.name;
   main.innerHTML = `<a class="back" href="#library">Back to the library</a>
   <div class="head"><div><p class="muted small">${NOUN[shelf][0].toUpperCase() + NOUN[shelf].slice(1)} · ${est ? 'from a plain video (estimated)' : 'rendered in Blender (exact)'}</p>
-    <h1>${esc(item.title)}</h1><p class="lead muted">${lead}</p></div>
+    <h1>${esc(item.title)}</h1><p class="lead muted">${lead}${by}</p></div>
     <div class="buttons">${toggle}<button type="button" id="use" aria-pressed="${selected}">${selected ? 'Selected' : `Use this ${NOUN[shelf]}`}</button></div></div>
   <section class="step"><figure><video src="${url(v.original)}" poster="${url(v.poster)}" controls muted loop playsinline ${reduceMotion ? '' : 'autoplay'}></video></figure>
     <div class="text"><p class="num">Input</p><h3>${est ? 'The original video' : 'The render'}</h3><p>${original}</p></div></section>
   ${shelf === 'bg' ? processBackground(item, v) : processObject(item, v)}
   <section class="limits"><h2>What can go wrong here</h2><ul>${LIMITS[`${shelf}-${v.kind}`].map(l => `<li>${l}</li>`).join('')}</ul></section>`;
-  document.getElementById('use').addEventListener('click', () => { choose(shelf, v.name); renderProcess(shelf, name); document.getElementById('use').focus(); });
+  document.getElementById('use').addEventListener('click', () => {
+    if (v.config && v.config !== selection.config) chooseConfig(v.config);
+    choose(shelf, v.name); renderProcess(shelf, name); document.getElementById('use').focus(); });
 }
 
 // ---- Routing ----
 
 function route() {
   const [view, a, b, c] = (location.hash.slice(1) || 'library').split('/').map(decodeURIComponent);
-  const current = view === 'stage' ? 'stage' : 'library';
+  const current = ['stage', 'configs', 'compare'].includes(view) ? view : 'library';
   document.querySelectorAll('nav a').forEach(n => n.dataset.view === current ? n.setAttribute('aria-current', 'page') : n.removeAttribute('aria-current'));
   if (!catalog) return;
   if (view === 'process') renderProcess(a, b);
-  else if (view === 'stage') {
-    if (a && b) { selection.bg = a; selection.obj = b; showPick(); }
+  else if (view === 'configs') renderConfigs(main, a);
+  else if (view === 'compare') renderCompare(main);
+  else if (view === 'stage') {  // #stage/<background>/<object>/<config>
+    if (c && catalog.configs.some(x => x.name === c)) selection.config = c;
+    if (a && b) { selection.bg = a; selection.obj = b; }
+    showPick();
     renderStage(main, catalog);
   } else renderLibrary();
+  if (view === 'configs' && a) return;  // renderConfigs scrolls to the opened card
   scrollTo(0, 0);
   main.focus({ preventScroll: true });
 }

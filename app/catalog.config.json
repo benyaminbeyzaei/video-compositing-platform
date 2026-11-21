@@ -1,40 +1,56 @@
 {
+  "bench": "v1",
+  "cost_case": {
+    "background": "park-v1",
+    "object": "park-v1-obj"
+  },
+  "live_sources": [
+    {
+      "id": "test",
+      "title": "Test video: the block figure on green",
+      "path": "data/live-test/lawn-v1/green.mp4"
+    }
+  ],
   "backgrounds": [
     {
       "id": "lawn",
       "title": "Empty lawn",
       "description": "A generated lawn under a plain sky in steady sun. Nothing to walk behind: the easiest case.",
       "versions": ["lawn-v1"],
-      "reference_object": "lawn-v1"
+      "reference_object": "lawn-v1",
+      "video": "lawn-v1"
     },
     {
       "id": "meadow",
       "title": "Open meadow",
       "description": "Photographed grass lit by a real sky. Flat and open, with nothing in the way.",
-      "versions": ["meadow-v1", "eval-meadow-bg"],
-      "reference_object": "meadow-v1"
+      "versions": ["meadow-v1"],
+      "reference_object": "meadow-v1",
+      "video": "meadow-v1"
     },
     {
       "id": "park",
       "title": "Park with a tree and a bench",
       "description": "The meadow plus a tree trunk and a bench, so the object can pass behind things.",
-      "versions": ["park-v1", "eval-park-bg"],
-      "reference_object": "park-v1"
+      "versions": ["park-v1"],
+      "reference_object": "park-v1",
+      "video": "park-v1"
     },
     {
       "id": "cloud",
       "title": "Lawn as a cloud passes",
       "description": "The empty lawn while the sun dims to a quarter and comes back over five seconds.",
-      "versions": ["lawn-cloud-v1", "p019-cloud-truecam-bg"],
-      "camera_copied": ["p019-cloud-truecam-bg"],
-      "reference_object": "lawn-v1"
+      "versions": ["lawn-cloud-v1"],
+      "reference_object": "lawn-v1",
+      "video": "lawn-cloud-v1"
     },
     {
       "id": "sunmove",
       "title": "Lawn as the sun turns",
       "description": "The empty lawn while the sun swings 60° round. A stress test for the shadow's direction.",
       "versions": ["lawn-sunmove-v1"],
-      "reference_object": "lawn-v1"
+      "reference_object": "lawn-v1",
+      "video": "lawn-sunmove-v1"
     },
     {
       "id": "garden",
@@ -62,13 +78,15 @@
       "id": "fox-away",
       "title": "Fox walking away",
       "description": "A low-poly fox walking away from the camera and to the right.",
-      "versions": ["meadow-v1", "eval-meadow-obj"]
+      "versions": ["meadow-v1"],
+      "video": "meadow-v1-obj"
     },
     {
       "id": "fox-towards",
       "title": "Fox walking towards you",
       "description": "The same fox walking towards the camera and slightly to the right.",
-      "versions": ["park-v1", "eval-park-obj"]
+      "versions": ["park-v1"],
+      "video": "park-v1-obj"
     },
     {
       "id": "person",

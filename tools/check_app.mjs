@@ -1,6 +1,7 @@
 // Checks the studio client (app/) in Chrome. The server must already run (web/README.md), the catalogue be built.
 // Usage: node tools/check_app.mjs [--port 8000] [--shots data/out/app-shots]
-// Without --shots: keyboard use of the Library, the Stage's controls and switches, and no console errors or failed
+// Without --shots: keyboard use of the Library, the Configs and Compare views, the Stage's controls and switches, switching
+// configs on the Stage, the live stage with the test video and without camera permission, and no console errors or failed
 // requests on any view; exits with 1 when a check fails. --shots: screenshots of every view, both widths, both themes.
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
@@ -37,8 +38,10 @@ const pixels = page => page.frames()[1].evaluate(async () => {
   return g.getImageData(0, 0, v.width, v.height).data.reduce((a, b) => a + b, 0);
 });
 
-const VIEWS = ['library', 'process/bg/eval-park-bg', 'process/obj/plain-obj', 'process/bg/park-v1', 'process/obj/park-v1',
-               'process/obj/eval-park-obj', 'process/bg/p017-garden', 'stage/park-v1/park-v1'];
+const VIEWS = ['library', 'process/bg/default.park-v1', 'process/obj/plain-obj', 'process/bg/park-v1', 'process/obj/park-v1',
+               'process/obj/default.park-v1-obj', 'process/bg/p017-garden', 'configs', 'compare', 'stage/park-v1/park-v1/default',
+               'stage/live-chroma.park-v1/live:test/live-chroma'];
+const STEPS = VIEWS.filter(v => v.startsWith('process'));
 
 if (opt.shots) {
   mkdirSync(opt.shots, { recursive: true });
@@ -46,7 +49,7 @@ if (opt.shots) {
     const page = await open('#' + view, { width, height, scheme });
     if (view.startsWith('stage')) { await stageReady(page); await page.waitForTimeout(800); }
     else await page.waitForTimeout(600);
-    await page.screenshot({ path: `${opt.shots}/${view.replaceAll('/', '_')}-${width}-${scheme}.png`, fullPage: !view.startsWith('stage') || width < 600 });
+    await page.screenshot({ path: `${opt.shots}/${view.replaceAll(/[/:]/g, '_')}-${width}-${scheme}.png`, fullPage: !view.startsWith('stage') || width < 600 });
     await page.close();
   }
   console.log(`screenshots in ${opt.shots}/`);
@@ -68,9 +71,48 @@ if (opt.shots) {
   await page.keyboard.press('Enter');
   await page.focus('.card[data-shelf="obj"][data-item="fox-towards"] .title');
   await page.keyboard.press('Enter');
-  check(await page.$eval('#compose', a => a.getAttribute('aria-disabled') === 'false' && a.getAttribute('href') === '#stage/park-v1/park-v1'),
+  check(await page.$eval('#compose', a => a.getAttribute('aria-disabled') === 'false' && a.getAttribute('href') === '#stage/park-v1/park-v1/default'),
     'Enter selects a background and an object; Compose is enabled');
-  for (const view of VIEWS.slice(1, -1)) { await page.goto(base + '#' + view); await page.waitForSelector('.step'); await page.waitForTimeout(300); }
+  for (const view of STEPS) { await page.goto(base + '#' + view); await page.waitForSelector('.step'); await page.waitForTimeout(300); }
+  // The Library follows the config chosen at the top: the park card shows that config's run, or the command to make it.
+  await page.goto(base + '#library');
+  await page.selectOption('#library-config', 'depth-fit');
+  check(await page.$eval('.card[data-shelf="bg"][data-item="park"]', c => c.querySelector('[data-version="depth-fit.park-v1"]') !== null),
+    'the Library shows the chosen config’s run of the park');
+  await page.selectOption('#library-config', 'camera-moge2');
+  check((await page.textContent('.card[data-shelf="bg"][data-item="park"] .run-missing')).includes('--config camera-moge2 --background park-v1'),
+    'a missing run shows the command to make it');
+  await page.selectOption('#library-config', 'default');
+
+  // Configs: every config is a card with its type, methods, cost and verdict; untested ones say so.
+  await page.goto(base + '#configs');
+  await page.waitForSelector('.config');
+  const configs = await page.$$eval('.config', cs => cs.map(c => ({ id: c.id, badge: c.querySelector('.badge').textContent,
+    methods: c.querySelectorAll('.methods li').length, verdict: c.querySelector('.verdict').textContent, text: c.textContent })));
+  check(configs.length >= 7 && configs.every(c => ['Prepared', 'Live'].includes(c.badge) && c.methods >= 7 && c.verdict),
+    `${configs.length} config cards, each with a type, its methods and a verdict`);
+  const card = id => configs.find(c => c.id === 'config-' + id);
+  check(card('default').verdict.startsWith('Real time on Intel') && card('default').verdict.includes('cut-out needs'), `default: "${card('default').verdict}"`);
+  check(card('live-chroma').badge === 'Live' && card('live-chroma').verdict.includes('page needs'), `live-chroma: "${card('live-chroma').verdict}"`);
+  check(card('depth-fit').text.includes('Depth for hiding fit changed'), 'depth-fit marks its changed stage');
+  check(card('camera-moge2').text.includes('Untested') && card('camera-moge2').verdict.includes('never run') && card('camera-moge2').text.includes('prep/run.py --config camera-moge2'),
+    'an untested config says so and shows the command to run it');
+  await page.click('#config-default summary');
+  check(await page.$$eval('#config-default table.stages tbody tr', rs => rs.length) === 9, 'opening a card shows the table of its nine stages');
+
+  // Compare: default against depth-fit, same camera rows, different depth rows, the better side the right way round.
+  await page.goto(base + '#compare');
+  await page.waitForSelector('.compare-table');
+  const row = key => page.$$eval('.compare-table tbody tr', (rs, key) => [...(rs.find(r => r.querySelector('th code')?.textContent === key)
+    ?.querySelectorAll('td') ?? [])].map(t => t.textContent), key);
+  const col = (await page.$$eval('.compare-table thead th', hs => hs.map(h => h.textContent))).findIndex(t => t.startsWith('Depth by scale fit')) - 1;
+  const [horizon, order, edge] = [await row('camera.horizon_px'), await row('depth.order_pct'), await row('depth.edge_px')];
+  check(horizon[col].includes('same'), `camera.horizon_px: depth-fit "${horizon[col]}"`);
+  check(order[col].includes('worse') && parseFloat(order[col]) < parseFloat(order[0]), `depth.order_pct (higher is better): default ${order[0]}, depth-fit "${order[col]}"`);
+  check(edge[col].includes('worse') && parseFloat(edge[col]) > parseFloat(edge[0]), `depth.edge_px (lower is better): default ${edge[0]}, depth-fit "${edge[col]}"`);
+  await page.click(`.compare-table tbody tr:has(code:text-is("depth.order_pct")) td:nth-of-type(${col + 1}) a`);
+  await stageReady(page);
+  check(await page.frames()[1].evaluate(() => window.bg?.name === 'depth-fit.park-v1'), 'a Compare cell opens its case with that config on the Stage');
 
   // Stage: Compose shows the object; pad and keys move it; switches change the picture; light; status; switching; reference.
   await page.goto(base + '#library');
@@ -128,12 +170,47 @@ if (opt.shots) {
   await page.frames()[1].waitForFunction(() => window.bg?.name === 'park-v1', null, { timeout: 30000 });
   await page.waitForTimeout(500);
   check((await page.$eval('#estimated', e => e.textContent)).startsWith('Nothing estimated'), 'status for park-v1 on park-v1: nothing estimated');
-  await page.selectOption('#pick-bg', 'eval-park-bg');
+  await page.selectOption('#pick-bg', 'default.park-v1');
   await page.waitForFunction(() => document.getElementById('estimated').textContent.includes('camera (low confidence'), null, { timeout: 30000 });
   check(true, `switching the background on the stage: "${await page.$eval('#estimated', e => e.textContent)}"`);
-  await page.selectOption('#pick-obj', 'plain-obj');
-  await page.waitForFunction(() => document.querySelector('iframe').contentWindow.obj?.name === 'plain-obj', null, { timeout: 30000 });
+  await page.selectOption('#pick-obj', 'default.park-v1-obj');
+  await page.waitForFunction(() => document.querySelector('iframe').contentWindow.obj?.name === 'default.park-v1-obj', null, { timeout: 30000 });
   check(true, 'switching the object on the stage');
+  // Two prepared configs on the same spot: the object keeps its place.
+  await page.click('[data-press="KeyL"]');
+  await page.locator('body').click({ position: { x: 5, y: 300 } });
+  await page.keyboard.down('KeyA'); await page.waitForTimeout(400); await page.keyboard.up('KeyA');
+  await page.waitForTimeout(300);
+  const before = await frameState(page);
+  await page.selectOption('#pick-config', 'depth-fit');
+  await page.frames()[1].waitForFunction(() => window.bg?.name === 'depth-fit.park-v1' && window.obj?.name === 'depth-fit.park-v1-obj', null, { timeout: 30000 });
+  const after = await frameState(page);
+  check(Math.abs(after.x - before.x) < 0.01 && Math.abs(after.z - before.z) < 0.01,
+    `switching default -> depth-fit keeps the object's place: (${before.x.toFixed(2)}, ${before.z.toFixed(2)}) -> (${after.x.toFixed(2)}, ${after.z.toFixed(2)})`);
+  check((await page.textContent('#cost')).includes('Real time on'), `the cost line: "${(await page.textContent('#cost')).trim()}"`);
+  // A config with no run of this background: the command, not a blank frame.
+  await page.selectOption('#pick-config', 'camera-moge2');
+  check(await page.$eval('#notice', n => !n.hidden && n.textContent.includes('prep/run.py --config camera-moge2 --background park-v1')),
+    'a config without a run shows the command to make it over the stage');
+  // The live config with the test video: the keyed object on the park, in the same place; a threshold changes the cut-out.
+  await page.selectOption('#pick-config', 'live-chroma');
+  await page.frames().at(-1).waitForFunction(() => window.obj?.name === 'live' && window.bg?.name === 'live-chroma.park-v1', null, { timeout: 30000 });
+  await page.waitForFunction(() => !document.getElementById('live-panel').hidden && document.querySelector('[data-live="t1"]').value === '0.05', null, { timeout: 15000 });
+  const lf = () => page.frames().find(f => f.url().includes('live='));
+  await lf().waitForFunction(() => window.obj.live.found, null, { timeout: 15000 });
+  const placed = await lf().evaluate(() => ({ x: window.state.x, z: window.state.z }));
+  check(Math.abs(placed.x - after.x) < 0.01 && Math.abs(placed.z - after.z) < 0.01, `the live stage keeps the object's place: (${placed.x.toFixed(2)}, ${placed.z.toFixed(2)})`);
+  await page.locator('body').click({ position: { x: 5, y: 300 } });
+  await page.keyboard.down('KeyD'); await page.waitForTimeout(500); await page.keyboard.up('KeyD');
+  const walked = await lf().evaluate(() => window.state.x);
+  check(walked > placed.x + 0.5, `the keyed object walks on the park: X ${placed.x.toFixed(2)} -> ${walked.toFixed(2)}`);
+  const alpha = () => lf().evaluate(() => { window.obj.live.video.pause(); return window.liveTile().reduce((a, b) => a + b, 0); });
+  const a0 = await alpha();
+  await page.$eval('[data-live="t2"]', el => { el.value = '0.1'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await lf().waitForFunction(() => window.obj.live.settings.t2 === 0.1, null, { timeout: 5000 });
+  const a1 = await alpha();
+  check(a1 > a0, `moving the "Fully object above" slider changes the cut-out: alpha sum ${a0} -> ${a1}`);
+  await lf().evaluate(() => window.obj.live.video.play());
   check(await page.$eval('#reference', e => e.disabled), 'no reference for a background from a plain video');
   await page.selectOption('#pick-bg', 'park-v1');
   await page.selectOption('#pick-obj', 'park-v1');
@@ -142,6 +219,12 @@ if (opt.shots) {
   await page.waitForFunction(() => { const v = document.querySelector('#ref video'); return !document.getElementById('ref').hidden && v.readyState >= 2 && v.src.endsWith('data/clips/park-v1/reference.mp4'); }, null, { timeout: 15000 });
   check(true, 'the Reference toggle shows data/clips/park-v1/reference.mp4 beside the stage');
   await page.close();
+  // The camera without permission: the Stage says so over the picture instead of showing a blank frame.
+  const cam = await open('#stage/live-chroma.park-v1/live:camera/live-chroma');
+  await cam.waitForFunction(() => !document.getElementById('notice').hidden, null, { timeout: 20000 });
+  const said = (await cam.textContent('#notice')).trim();
+  check(/camera/i.test(said), `without camera permission the Stage says: "${said}"`);
+  await cam.close();
   // A missing catalogue says what to run (the file is hidden from this page only; nothing on disk changes).
   const empty = await browser.newPage();
   await empty.route('**/data/catalog/catalog.json', r => r.fulfill({ status: 404, body: 'not found' }));
