@@ -5,7 +5,8 @@
 #          camera.json, or a rendered clip's clip.json>}
 # params: {"depth_method": "agree" | "fit" (metric_depth.estimate's), "exact": false (true: a rendered clip's exact
 #          depth, <plate folder>/depth/0000.exr, for comparison), "page": <page name for a saved set-up's f and theta_deg,
-#          default the out folder's name>, "cache": <default out/cache>}
+#          default the out folder's name>, "setup": <{f, theta_deg} given by prep/run.py; then page is not read>,
+#          "cache": <default out/cache>}
 #   -> out/gbuffer/depth.png, normal.png (alpha: how dark the picture is, write_normals) and gbuffer.json (with the
 #      camera and recipe it was made with; exact: depth_exact.png, normal_exact.png) (docs/CONTRACTS.md)
 # Depth: metric_depth's estimate, written in the depth PNG format (tools/make_depth_png.py). Normals: world space (X right, Y up, Z forward) as n * 0.5 + 0.5, from
@@ -25,6 +26,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 from make_depth_png import depth_png, read_exr
 
 VERSION = 1
+PARAMS = {"depth_method": METHOD, "exact": False}  # the settings a config may give, with their defaults (prep/run.py)
 FAR = 12.0          # metres: beyond, monocular depth is too squeezed to light from (park-v1's backdrop comes out at 13 m)
 
 
@@ -70,7 +72,7 @@ def write_normals(n, bright, path):
 def run(inputs, out, params):
     method, exact = params.get("depth_method", METHOD), params.get("exact", False)
     folder = inputs["plate"]
-    cam = camera(inputs["camera"], params.get("page") or os.path.basename(os.path.abspath(out)))
+    cam = camera(inputs["camera"], params.get("page") or os.path.basename(os.path.abspath(out)), params.get("setup"))
     picture = f"{folder}/plate.png" if os.path.exists(f"{folder}/plate.png") else f"{folder}/background/0000.png"
     rgb = np.asarray(Image.open(picture).convert("RGB"))
     if exact:
@@ -89,7 +91,7 @@ def run(inputs, out, params):
     info_path = f"{out}/gbuffer.json"
     info = json.load(open(info_path)) if os.path.exists(info_path) else {}
     info[kind] = {"inv_zc_max": inv_max, "depth": f"depth{suffix}.png", "normal": f"normal{suffix}.png",
-                  "camera": made_with(cam), **({} if exact else {"recipe": recipe(method)})}  # prep/pair.py makes it again when either changes
+                  "camera": made_with(cam), **({} if exact else {"recipe": recipe(method)})}
     json.dump(info, open(info_path, "w"), indent=1)
     ground = np.all(n == [0, 1, 0], -1).mean()
     print(f"{out}: {kind}; ground {100 * ground:.1f} %, no normal {100 * (~np.any(n != 0, -1)).mean():.1f} %, "

@@ -57,7 +57,7 @@ def foot_and_height(a):
 def write(inputs, out, params, method, alpha):
     """Cuts the object out with alpha(frames) (N x H x W, 0..1) and writes the stage's files."""
     frames = read_video(inputs["video"])
-    assert frames.shape[1] == frames.shape[2], "the object video must be square (prep/pair.py pads it)"
+    assert frames.shape[1] == frames.shape[2], "the object video must be square (prep/run.py pads it)"
     a = alpha(frames)
     a8 = np.round(a * 255).astype(np.uint8)
     color = foreground(frames, a8 / 255.0)

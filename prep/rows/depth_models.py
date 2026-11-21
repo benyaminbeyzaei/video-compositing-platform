@@ -14,7 +14,7 @@ from models import DAV2_LARGE, dav2_cached, depthpro_cached
 VERSION = 1
 # A point's ground row is the image row at which the flat ground is as far away as the point. Farther ground is higher in
 # the picture, so the models' values are tied to rows instead of metres: the page compares an object's foot row with it.
-ROWS_RECIPE = {"method": "rows", "version": 1}
+ROWS_RECIPE = {"method": "rows", "version": 1}  # recorded in rows.json; the store follows VERSION
 ROWS_SCALE = 16          # stored value = row * ROWS_SCALE + 1; 0 = beyond the found ground (sky, far backdrop)
 ROWS_MAX_ERR = 6         # rows: a larger median leftover on the ground means the ground is not flat or not found
 ROWS_MIN_GROUND = 0.1    # share of the picture that must be found ground

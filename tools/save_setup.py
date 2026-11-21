@@ -1,4 +1,6 @@
-"""Merges the set-up text the page shows on P into web/clips/<bg>.json.
+"""Merges the set-up text the page shows on P into web/clips/<bg>.json. For a run of prep/run.py (<config>.<video>) the
+"setup" also goes into data/inputs/<video>.json, the video's own settings, so the next prep/run.py makes the stages that
+use the camera again.
 Usage: .venv/bin/python tools/save_setup.py <bg> < setup.json   (or paste the text, then Ctrl+D)"""
 import json
 import sys
@@ -17,10 +19,18 @@ def merge(old, new):
 
 if __name__ == "__main__":
     lists = [Path("web/clips.json"), Path("web/clips.local.json")]
-    names = [e if isinstance(e, str) else e["name"] for f in lists if f.exists() for e in json.loads(f.read_text())]
-    if sys.argv[1] not in names:
+    entries = {e if isinstance(e, str) else e["name"]: e for f in lists if f.exists() for e in json.loads(f.read_text())}
+    if sys.argv[1] not in entries:
         sys.exit(f"{sys.argv[1]} is not in web/clips.json or web/clips.local.json")
     path = Path("web/clips") / f"{sys.argv[1]}.json"
     old = json.loads(path.read_text()) if path.exists() else {}
-    path.write_text(json.dumps(merge(old, json.load(sys.stdin))) + "\n")
+    new = json.load(sys.stdin)
+    path.write_text(json.dumps(merge(old, new)) + "\n")
     print(f"wrote {path}")
+    folder = Path(entries[sys.argv[1]]["path"]) if isinstance(entries[sys.argv[1]], dict) else None
+    if folder and folder.parts[:2] == ("data", "runs"):
+        video = Path("data/inputs") / f"{folder.name}.json"
+        video.parent.mkdir(parents=True, exist_ok=True)
+        settings = json.loads(video.read_text()) if video.exists() else {}
+        video.write_text(json.dumps({**settings, "setup": new["setup"]}, indent=1) + "\n")
+        print(f"wrote {video}: run prep/run.py again so the stages that use the camera follow the set-up")

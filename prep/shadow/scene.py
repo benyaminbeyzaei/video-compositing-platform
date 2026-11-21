@@ -3,7 +3,7 @@
 # Shadow stage, scene method.
 # inputs: {"plate": <folder with plate.png>, "camera": <folder with camera.json>, "rows": <folder with depth/rows.png>}
 # params: {"page": <the background's page name, for a saved set-up's f and theta_deg; default the out folder's name>,
-#          "cache": <folder for the models' outputs, default out/cache>}
+#          "setup": <{f, theta_deg} of the saved set-up, given by prep/run.py; then page is not read>, "cache": <folder for the models' outputs, default out/cache>}
 #   -> out/shadow.json ("sun", "sun_source", "sun_confidence", ["sun_reason"], "shadow", "shadow_source",
 #      "sun_estimates", "shadow_warnings", "shadow_recipe"; prep/assemble.py copies them into clip.json) and
 #      out/depth/shadow_mask.png (docs/CONTRACTS.md)
@@ -19,7 +19,7 @@ from scipy.ndimage import binary_dilation, binary_erosion, binary_fill_holes, bi
 from metric_depth import camera, estimate, ground_mask, ground_zc, made_with, world_points
 
 VERSION = 1
-RECIPE = {"method": "shadow", "version": 1}  # one more whenever the output changes, so prep/pair.py makes it again
+RECIPE = {"method": "shadow", "version": 1}  # recorded in shadow.json; the store follows VERSION
 DARK = 0.15        # log units, about 14 %: a shadow is at least this much darker than the lit ground in every channel
 TONE = 0.6         # log units: the channels' darkening may differ by at most this (blue sky light), more is another material
 MIN_REGION = 5e-4  # share of the picture: smaller dark spots are texture
@@ -297,14 +297,6 @@ def analyse(rgb, rows, zc, cam):
     return fields, mask
 
 
-def stored(folder):
-    """The recipe and camera the shadow was made with (None before any), for prep/pair.py."""
-    path = f"{folder}/shadow.json"
-    return json.load(open(path)).get("shadow_recipe") if os.path.exists(path) else None
-
-
-def current(cam):
-    return {**RECIPE, "camera": made_with(cam)}
 
 
 def run(inputs, out, params):
@@ -312,12 +304,12 @@ def run(inputs, out, params):
     regions found."""
     page = params.get("page") or os.path.basename(os.path.abspath(out))
     rgb = np.asarray(Image.open(f"{inputs['plate']}/plate.png").convert("RGB")).astype(float)
-    cam = camera(inputs["camera"], page)
+    cam = camera(inputs["camera"], page, params.get("setup"))
     zc = estimate(rgb.astype(np.uint8), cam, params.get("cache") or f"{out}/cache")
     fields, mask = analyse(rgb, read_rows(inputs["rows"]), zc, cam)
     os.makedirs(f"{out}/depth", exist_ok=True)
     Image.fromarray(mask).save(f"{out}/depth/shadow_mask.png")
-    fields["shadow_recipe"] = current(cam)
+    fields["shadow_recipe"] = {**RECIPE, "camera": made_with(cam)}
     json.dump(fields, open(f"{out}/shadow.json", "w"), indent=2)
     print(f"shadow: direction {fields['sun_source']}" + (f" ({fields['sun_reason']})" if fields["sun"] is None else
           " compass %.1f deg, height %.1f deg, confidence %s" % (*sun_angles(fields["sun"]), fields["sun_confidence"]))

@@ -1,0 +1,16 @@
+{
+  "title": "Default",
+  "description": "Every step as the project does it today: the camera from depth models and the sky, hiding behind things by ground rows, the shadow from the scene's own, the object cut out with BiRefNet.",
+  "kind": "prepared",
+  "stages": {
+    "plate": {"method": "median", "params": {}},
+    "camera": {"method": "sky_and_depth", "params": {}},
+    "light": {"method": "ground_ratio", "params": {}},
+    "rows": {"method": "depth_models", "params": {}},
+    "shadow": {"method": "scene", "params": {}},
+    "gbuffer": {"method": "from_depth", "params": {"depth_method": "agree", "exact": false}},
+    "depth": {"method": "agree", "params": {}},
+    "matte": {"method": "birefnet", "params": {}},
+    "normals": {"method": "model", "params": {"smooth": true}}
+  }
+}

@@ -8,6 +8,7 @@ from models import THREADS
 from normals import INSIDE, flicker, inflated_height, normals_from_height, read_frames, smooth_in_time, write
 
 VERSION = 1
+PARAMS = {"smooth": True}  # the settings a config may give, with their defaults (prep/run.py)
 DAV2_SMALL = "depth-anything/Depth-Anything-V2-Small-hf"  # relative depth, Apache 2.0
 
 

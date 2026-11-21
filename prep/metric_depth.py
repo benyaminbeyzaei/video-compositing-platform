@@ -5,7 +5,7 @@
 # prep/score_depth.py, prep/README.md): Apple DepthPro (the camera stage has already run it on the plate) and Depth Anything
 # V2 Large (relative), each mapped to 1/zc by a monotone curve through the ground's rows, then their mean 1/zc. Method
 # "fit" (plan 012): Depth Anything V2 Metric Outdoor Base, 1/zc = a / d + b over the lower 40 % of the picture. The camera
-# is camera.json's, with f and theta_deg from "setup" in web/clips/<page name>.json.
+# is camera.json's, with f and theta_deg from the saved set-up (prep/run.py passes the video's, else web/clips/<page name>.json).
 import json, os
 
 import numpy as np
@@ -25,14 +25,15 @@ def ground_zc(cam, h, w):
     return np.broadcast_to(np.where(down > 0, cam["h"] / np.maximum(down, 1e-12), np.inf), (h, w))
 
 
-def camera(folder, page_name):
-    """camera.json's camera (a rendered clip: clip.json's), with f and theta_deg from "setup" in web/clips/<page_name>.json
-    when saved: the page's correction wins."""
+def camera(folder, page_name, setup=None):
+    """camera.json's camera (a rendered clip: clip.json's), with f and theta_deg from the saved set-up: setup when given
+    (prep/run.py, from data/inputs/<video>.json), else "setup" in web/clips/<page_name>.json. The page's correction wins."""
     path = f"{folder}/camera.json" if os.path.exists(f"{folder}/camera.json") else f"{folder}/clip.json"
     cam = json.load(open(path))["camera"]
     settings = os.path.join(ROOT, "web", "clips", f"{page_name}.json")
-    if os.path.exists(settings):
-        cam.update({k: v for k, v in json.load(open(settings)).get("setup", {}).items() if k in ("f", "theta_deg")})
+    if setup is None and os.path.exists(settings):
+        setup = json.load(open(settings)).get("setup", {})
+    cam.update({k: v for k, v in (setup or {}).items() if k in ("f", "theta_deg")})
     return cam
 
 
@@ -51,16 +52,16 @@ def ground_mask(zc, cam):
 
 
 METHOD = "agree"  # the default method
-VERSION = 1       # one more each time a method's output changes, so prep/pair.py remakes depths made by an older recipe
+VERSION = 1       # one more each time a method's output changes: recorded beside the output, part of the store key
 
 
 def recipe(method=METHOD):
-    """The method and version an output was made with, stored beside it (prep/pair.py compares it with recipe())."""
+    """The method and version an output was made with, stored beside it."""
     return {"method": method, "version": VERSION}
 
 
 def made_with(cam):
-    """The camera values an output depends on, stored beside it so prep/pair.py can tell when it is out of date."""
+    """The camera values an output was made with, stored beside it."""
     return {k: cam[k] for k in ("f", "theta_deg", "h")}
 
 
