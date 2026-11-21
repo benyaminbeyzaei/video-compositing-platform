@@ -38,14 +38,16 @@ Frames are `0000.png`, `0001.png`, ... with the same size and count in both fold
 
 ## The results table
 
-`evaluate.py` captures every page variant of every rendered clip (bare background, the plain composite, each feature off, ours, and ours from plain videos for meadow-v1 and park-v1) and writes `docs/results.md` and `docs/results.json`. Server running; captures and their numbers in `data/out/eval/` are reused unless `--force` (a full run with `--force` took 36.0 min on this laptop, plan 020):
+`evaluate.py --config <name>` scores one config on the frozen benchmark `bench/v1.json` and writes
+`results/<name>.v1.json`; `--compare <a> <b>` prints two side by side with the better side marked, and `--table` writes
+`docs/results.md` from the result files. Server running; captures are kept in `data/out/p029-eval/` and reused. What
+every score means, the real-time verdict, and how to add a case: `docs/EVALUATION.md`.
 
 ```bash
-.venv/bin/python tools/evaluate.py --prepare      # once: makes the pairs eval-meadow and eval-park (41 min, plan 020)
-.venv/bin/python tools/evaluate.py --port 8000
+.venv/bin/python tools/evaluate.py --config default --port 8000
+.venv/bin/python tools/evaluate.py --compare default depth-fit
+.venv/bin/python tools/evaluate.py --table
 ```
-
-`--prepare` encodes `data/clips/<clip>/background/` as `data/inputs/<clip>.mp4` (unless it exists there or in `data/prepared/inputs/`; the command in `prep/README.md`), copies `data/clips/<clip>/object_backdrop.mp4` to `data/inputs/<clip>-obj.mp4` with `{"object_height": 0.6}` in `data/inputs/<clip>-obj.json`, and runs `prep/run.py --config default --background <clip> --object <clip>-obj` (outputs already in the store are reused). Without the runs `default.<clip>` and `default.<clip>-obj` the table stops with the command to run.
 
 ## Demo videos
 

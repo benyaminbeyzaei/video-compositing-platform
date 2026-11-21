@@ -4,7 +4,8 @@
 // The clip folder comes from tools/make_green.py: green.mp4 and alpha/NNNN.png. Per frame: the frame is keyed when the
 // playing video presents it, and the tile's alpha compared with the true alpha: mean absolute error over the tile, inside the
 // object's box, and in a band of 3 px around the true edge (alpha 0.5). Then ?bench=1 runs with and without the live
-// source for the frame times. --camera: the page with ?live=camera must find the object. Writes <clip>/check_live.json.
+// source for the frame times. --camera: the page with ?live=camera must find the object. Writes <clip>/check_live.json,
+// or the file --out names.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ const { values: opt } = parseArgs({ options: {
   clip: { type: 'string', default: 'data/live-test/lawn-v1' }, bg: { type: 'string', default: 'park-v1' },
   frames: { type: 'string', default: '0,5,10,15,20,25' }, port: { type: 'string', default: '8000' },
   camera: { type: 'boolean', default: false }, query: { type: 'string', default: '' },
-  'skip-bench': { type: 'boolean', default: false } } });
+  'skip-bench': { type: 'boolean', default: false }, out: { type: 'string' } } });
 const url = q => `http://127.0.0.1:${opt.port}/web/?${q}`;
 // --query: more page values, such as key settings ("t1=0.04&t2=0.2"), for the live page and its benchmark.
 const live = `live=${encodeURIComponent(`../${opt.clip}/green.mp4`)}${opt.query ? '&' + opt.query : ''}`;
@@ -147,4 +148,4 @@ if (!opt['skip-bench']) for (const [name, query] of [['live', `bg=${opt.bg}&${li
   await p.close();
 }
 await browser.close();
-if (!opt['skip-bench']) writeFileSync(`${opt.clip}/check_live.json`, JSON.stringify(result, null, 2));
+if (!opt['skip-bench']) writeFileSync(opt.out ?? `${opt.clip}/check_live.json`, JSON.stringify(result, null, 2));
