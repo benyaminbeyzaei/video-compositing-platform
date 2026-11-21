@@ -1,0 +1,7 @@
+{
+  "title": "Camera from MoGe-2",
+  "description": "The default, but the camera's field of view, tilt and height come from Microsoft's MoGe-2 (metric depth and field of view from one model, a ground plane fit) in DepthPro's place. Untested: runs on the cluster only.",
+  "kind": "prepared",
+  "untested": true,
+  "stages": {"camera": {"method": "moge2", "runtime": "cluster"}}
+}

@@ -4,7 +4,7 @@
 import numpy as np
 from PIL import Image
 
-from models import THREADS
+from models import THREADS, device
 from normals import INSIDE, flicker, inflated_height, normals_from_height, read_frames, smooth_in_time, write
 
 VERSION = 1
@@ -18,12 +18,12 @@ def depth_model():
     from transformers import AutoImageProcessor, AutoModelForDepthEstimation
     torch.set_num_threads(THREADS)
     proc = AutoImageProcessor.from_pretrained(DAV2_SMALL)
-    model = AutoModelForDepthEstimation.from_pretrained(DAV2_SMALL).eval()
+    model = AutoModelForDepthEstimation.from_pretrained(DAV2_SMALL).eval().to(device())
 
     def depth(rgb):
         with torch.no_grad():
-            out = model(**proc(images=Image.fromarray(rgb), return_tensors="pt"))
-        return proc.post_process_depth_estimation(out, target_sizes=[rgb.shape[:2]])[0]["predicted_depth"].numpy()
+            out = model(**proc(images=Image.fromarray(rgb), return_tensors="pt").to(device()))
+        return proc.post_process_depth_estimation(out, target_sizes=[rgb.shape[:2]])[0]["predicted_depth"].cpu().numpy()
     return depth
 
 

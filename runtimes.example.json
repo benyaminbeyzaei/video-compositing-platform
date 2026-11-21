@@ -1,0 +1,11 @@
+{
+  "cluster": {
+    "helper": "../../.ai/bin/cluster.sh",
+    "setup": "source ~/vc/envs/prep/bin/activate && export HF_HOME=~/.cache/huggingface TORCH_HOME=~/.cache/torch",
+    "time": "01:00:00",
+    "mem": "32G",
+    "cpus": 8,
+    "gpus": 1,
+    "poll_s": 60
+  }
+}

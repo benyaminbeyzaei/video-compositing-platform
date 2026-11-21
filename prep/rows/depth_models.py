@@ -54,9 +54,10 @@ def ground_rows(x):
     return g, ground, float(np.median(err[ground]))
 
 
-def estimate_rows(rgb, cache):
-    """The ground row per pixel (nan: beyond the ground) from DepthPro and Depth Anything V2 Large (rows_from_models)."""
-    pro = depthpro_cached(rgb, cache)[0]
+def estimate_rows(rgb, cache, metric=depthpro_cached):
+    """The ground row per pixel (nan: beyond the ground) from DepthPro (or metric(rgb, cache)'s depth) and Depth Anything
+    V2 Large (rows_from_models)."""
+    pro = metric(rgb, cache)[0]
     da = dav2_cached(rgb, cache, DAV2_LARGE)
     return rows_from_models(1 / np.maximum(pro, 1e-6), da - da.min() + 1e-3 * np.ptp(da))  # made positive, as in metric_depth.estimate()
 
@@ -80,10 +81,11 @@ def rows_from_models(*xs):
                "leftover_rows": err, "ground_share": round(share, 3)}
 
 
-def run(inputs, out, params):
-    """depth/rows.png (16 bits, high byte red, low byte green: row * ROWS_SCALE + 1, 0 beyond) and depth/rows.json."""
+def run(inputs, out, params, metric=depthpro_cached):
+    """depth/rows.png (16 bits, high byte red, low byte green: row * ROWS_SCALE + 1, 0 beyond) and depth/rows.json.
+    metric: another metric depth model in DepthPro's place (rows/depthpro2.py)."""
     plate = np.asarray(Image.open(f"{inputs['plate']}/plate.png").convert("RGB"))
-    g, record = estimate_rows(plate, params.get("cache") or f"{out}/cache")
+    g, record = estimate_rows(plate, params.get("cache") or f"{out}/cache", metric)
     v = np.where(np.isnan(g), 0, np.clip(np.round(np.nan_to_num(g) * ROWS_SCALE) + 1, 1, 65535)).astype(np.uint32)
     os.makedirs(f"{out}/depth", exist_ok=True)
     Image.fromarray(np.stack([v >> 8, v & 255, np.zeros_like(v)], -1).astype(np.uint8)).save(f"{out}/depth/rows.png")

@@ -5,16 +5,16 @@
 | Side | Stage | What it makes | Methods |
 |---|---|---|---|
 | background | `plate` | clean plate, atlas video with frame code, size, frame rate, frame count, camera motion | `median` |
-| background | `camera` | focal length, principal point, height, tilt, confidence, the single estimates, warnings | `sky_and_depth` |
+| background | `camera` | focal length, principal point, height, tilt, confidence, the single estimates, warnings | `sky_and_depth`; `moge2`, `geocalib`, `depthpro2` (untested, cluster only: Cluster methods, below) |
 | background | `light` | gain per frame and channel | `ground_ratio` |
-| background | `rows` | ground row per pixel, for going behind things without a camera | `depth_models` |
+| background | `rows` | ground row per pixel, for going behind things without a camera | `depth_models`; `depthpro2` (untested, cluster only: Cluster methods, below) |
 | background | `shadow` | sun direction, shadow darkness per channel, shadow mask | `scene` |
 | background | `gbuffer` | depth and normals for relighting the background | `from_depth` |
-| background | `depth` | metric depth picture (used only where the ground rows are not) | `agree`, `fit` |
+| background | `depth` | metric depth picture (used only where the ground rows are not) | `agree`, `fit`; `depthpro2` (untested, cluster only: Cluster methods, below) |
 | object | `matte` | frames with alpha, the picture sheet, foot point and height | `key`, `birefnet` |
 | object | `normals` | sheet of surface directions | `inflate`, `model` |
 
-Shared code: `prep/models.py` (DepthPro, Depth Anything V2 and their cache), `prep/metric_depth.py` (the metric depth tied to the camera's ground, used by shadow, gbuffer and depth), `prep/contract.py` (helpers for the checks). `prep/assemble.py` builds the folder the page reads: links to the stages' files and `clip.json`, the only file no stage owns, made from the stages' JSON files; nothing else writes it.
+Shared code: `prep/models.py` (DepthPro, Depth Anything V2, Depth Pro 2, MoGe-2 and their cache; each on the GPU when there is one), `prep/cluster.py` (the cluster runtime: Runtimes, below), `prep/metric_depth.py` (the metric depth tied to the camera's ground, used by shadow, gbuffer and depth), `prep/contract.py` (helpers for the checks). `prep/assemble.py` builds the folder the page reads: links to the stages' files and `clip.json`, the only file no stage owns, made from the stages' JSON files; nothing else writes it.
 
 **One stage.** `prep/stage.py` runs one method and checks its output against the contract (it stops with the file and what is wrong):
 
@@ -42,13 +42,13 @@ A **config** is one JSON file `configs/<name>.json` (committed) that says which 
 }
 ```
 
-A stage a config does not name, or names with the default's method, takes the default's entry; params left out take the method's `PARAMS` defaults; `runtime` is `local` (the only one so far: any other is refused until the cluster plan). An unknown key, stage, method or param is an error, not ignored. `kind` is `prepared` or `live`: a live config has the background stages and, in place of `matte` and `normals`, `"live": {"method": "chroma", "params": {...}}`, a method in `web/live/`; `run.py` prints the page address with `&live=camera&method=chroma` and the params (`web/README.md`, Live object). **To add a config**, copy `configs/depth-fit.json`, change the stages, then run it; `prep/test_run.py` loads every stage of the default.
+A stage a config does not name, or names with the default's method, takes the default's entry; params left out take the method's `PARAMS` defaults; `runtime` is `local` or a runtime named in `runtimes.local.json` (Runtimes, below); any other is refused with what to create. `"untested": true` marks a config whose methods have never run: `--list` and the run say so. An unknown key, stage, method or param is an error, not ignored. `kind` is `prepared` or `live`: a live config has the background stages and, in place of `matte` and `normals`, `"live": {"method": "chroma", "params": {...}}`, a method in `web/live/`; `run.py` prints the page address with `&live=camera&method=chroma` and the params (`web/README.md`, Live object). **To add a config**, copy `configs/depth-fit.json`, change the stages, then run it; `prep/test_run.py` loads every stage of the default.
 
 **Videos.** Input videos are files in `data/inputs/` (or the older `data/prepared/inputs/`), each known by its file name without the ending (`park-v1`, `park-v1-obj`). What belongs to a video and not to a config lives beside it in `data/inputs/<name>.json`: `object_height` (m, the object's real height; default 1.0), `camera_height` (m; replaces the estimate in `camera.json`) and `setup` (a set-up saved from the page by `tools/save_setup.py`; its `f` and `theta_deg` are used by the shadow, gbuffer and depth stages). Any other key is an error. A replaced video keeps the saved values of its name (here and in the browser), so give a new video a new name.
 
 **The store.** Each stage's output goes to `data/store/<stage>/<key>/`. The key is a hash of the stage, the method, its `VERSION`, its params (defaults filled in), the keys of the stages it reads, the content hash of the input video (plate and matte) and the video settings that stage reads (the camera: `camera_height`; shadow, gbuffer, depth: the set-up's `f` and `theta_deg`; matte: `object_height` and the background's frame rate the object video is converted to). Same key, same output: the stage is skipped. So two configs share every output they agree on, a changed param or setting makes that stage and the stages that read it again and nothing else, and a new `VERSION` of a method remakes its outputs. The depth models' outputs on a plate are kept once in `data/store/models/<model>-<hash of the plate's pixels>.npz` (the `cache` param of the camera, rows, shadow, gbuffer and depth stages). A stage runs into `<key>.tmp` and is renamed only after its contract check passed, so a failed run leaves nothing behind.
 
-**The record.** Next to each output, `stage.json` holds the stage, method, version, params, the keys of its inputs (a video: its file name), the video settings it read, the runtime, the start time, `seconds` of wall time, `peak_mb` (the stage process's peak memory), the `device` (`cpu`: the local methods never move a model to a GPU) and the `machine` (`cpu` model, `cores`, `memory_mb`, `gpu` or null); for the frame-by-frame stages (`light`, `matte`, `normals`) also `frames` and `seconds_per_frame`.
+**The record.** Next to each output, `stage.json` holds the stage, method, version, params, the keys of its inputs (a video: its file name), the video settings it read, the runtime, the start time, `seconds` of wall time, `peak_mb` (the stage process's peak memory), the `device` (`cuda` when the stage's machine has a GPU torch can use, which the models then use, else `cpu`) and the `machine` (`cpu` model, `cores`, `memory_mb`, `gpu` or null); for the frame-by-frame stages (`light`, `matte`, `normals`) also `frames` and `seconds_per_frame`.
 
 **A run** is `data/runs/<config>/<video>/`, the folder the page reads, listed as `<config>.<video>` in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). It holds relative links into `data/store/` (never into a checkout) for every file of its stages, `clip.json` (`prep/assemble.py`) and `run.json`: the config as resolved, the key of every stage, and the cost table (every record, the summed `seconds` and the largest `peak_mb`). Comparing the `keys` of two `run.json` files shows which outputs two configs share. A background run also writes the depth's scale and the video's saved set-up into `web/clips/<config>.<video>.json` (git-ignored), where the page reads them. A background run folder:
 
@@ -63,6 +63,58 @@ A stage a config does not name, or names with the default's method, takes the de
 | `run.json` | the resolved config, the stage keys and the cost table |
 
 The older folders in `data/prepared/<name>/` have the same files (made by the removed `prep/pair.py`, with the model outputs in `cache/`); they are kept as they are. `prep/run.py --import-caches` copied their `cache/*.npz` into `data/store/models/` once, so the default config did not run the models again.
+
+## Runtimes
+
+A stage's **runtime** is where its command runs. `local` runs `prep/stage.py` here. Any other name is a runtime set up in `runtimes.local.json` at the repository root (git-ignored; copy `runtimes.example.json`):
+
+```json
+{"cluster": {"helper": "../../.ai/bin/cluster.sh",
+             "setup": "source ~/vc/envs/prep/bin/activate && export HF_HOME=~/.cache/huggingface TORCH_HOME=~/.cache/torch",
+             "time": "01:00:00", "mem": "32G", "cpus": 8, "gpus": 1, "poll_s": 60}}
+```
+
+`helper` is a script, relative to the repository root (from a worktree `../../../.ai/bin/cluster.sh`); `setup` is the shell line the job runs first (activate the environment, point the model caches at the downloaded weights); `time`, `mem`, `cpus`, `gpus` are the job's limits (the defaults shown); `poll_s` how often to look whether the job is done. Partition, account, quality of service and GPU type are the helper's business. With no settings file, a config that names a runtime stops with what to create.
+
+**What the cluster runtime does** (`prep/cluster.py`). All the cluster stages of one `prep/run.py` call that can share a job go into one job, in stage order, so the queue is waited in once: a stage joins when each of its inputs is in the store or made earlier in the same job. Local stages run before the job when they can and after it when they read its outputs (`default-gpu`: plate here; camera, rows, matte, normals in one job; then light, shadow, gbuffer, depth here). For a job it makes the **run's copy** in `data/out/<runtime>/<name>/`: `prep/`, `tools/`, `render/`, the inputs the job does not make itself at the same paths under `data/`, and `jobs/<name>.json` (the stages) and `jobs/<name>.sbatch` (the job script: the limits, `--output`, the setup line, then `python prep/run.py --job jobs/<name>.json`, which runs each stage as a local run does and writes its record on the GPU node, so `device` and `machine` are the cluster's). It then calls the helper: `sync` the copy up, `submit` the script, `fetch` `jobs/<name>.done` (the job's exit status, written at its end) until it comes, then `fetch` each output and `data/store/models/` (the model outputs, so later local stages do not run a model again). Each output is renamed into `data/store/<stage>/<key>/` only after the job succeeded; a failed job prints its log's end and stores nothing. The record names the runtime (`"runtime": "cluster"`). The runtime is not part of the store key: a stage made on the cluster is shared with a local config that agrees on it, and the other way round (so `default-gpu` finds the default's outputs in the store; give `--force` to time them on the GPU).
+
+**A helper** is any executable taking four commands; another cluster needs only another small script:
+
+| command | does |
+|---|---|
+| `check` | the login works (prints something, exit 0) |
+| `sync <name> <folder>` | copies the folder to the run `<name>` on the cluster (replacing what was there) |
+| `submit <name> <script>` | submits the script (a path inside the run) from its folder and prints the job id |
+| `fetch <name> <path> <dest>` | copies the file or folder `<path>` of the run into the local folder `<dest>`; fails when it does not exist |
+
+`.ai/bin/cluster.sh` in the project root (outside this repository) is the helper for the MLP cluster. `tools/test_cluster_helper.sh` is a fake one for tests: the "cluster" is a local folder and `submit` runs the script with bash, on the CPU.
+
+**Dry run.** `--dry-run [folder]` prints for every stage where it would run (`local`, the runtime's name, or `in store`), writes each job's `jobs/<name>.sbatch`, `jobs/<name>.json` and `jobs/<name>.commands.txt` (the copies and the helper calls) into the folder (default `data/out/dry/`), and runs and contacts nothing:
+
+```bash
+prep/.venv/bin/python prep/run.py --config default-gpu --background park-v1 --object park-v1-obj --force plate --force matte --dry-run
+```
+
+**The cluster's environment** is made once by `tools/cluster_env.sh`, run on the cluster's head node from a synced copy: a venv from `prep/requirements.txt` with the CUDA builds of the same versions, plus `prep/requirements-cluster.txt` (onnxruntime-gpu, GeoCalib, MoGe, Depth Pro 2), and the weights downloaded into `~/.cache/huggingface` and `~/.cache/torch` (GPU nodes may have no internet). It has not been run yet (plan 030).
+
+Tests: `prep/test_cluster.py` runs the light stage of park-v1 here and through the runtime with the fake helper and compares the outputs; it also checks which stages share a job and the job script.
+
+## Cluster methods (untested)
+
+These methods cannot be installed on this laptop, so they are written from each project's published instructions and run only on the cluster. Their model calls have **never run**; `prep/test_cluster_methods.py` checks only what each does with the model's output (made-up outputs of a flat ground seen by a known camera give that camera back and pass the contract). Their configs carry `"untested": true`.
+
+| config | stages and methods | model, source (read 2026-11-21) | licence | weights |
+|---|---|---|---|---|
+| `camera-moge2` | camera `moge2`: `sky_and_depth` with MoGe-2's metric depth and focal length (`intrinsics[0, 0]` is in image widths) in DepthPro's place | Microsoft MoGe-2, `Ruicheng/moge-2-vitl` (param `model`; also `-vitl-normal`, `-vitb-normal`, `-vits-normal`), `github.com/microsoft/MoGe` README and `moge/model/v2.py` | code MIT (DINOv2 part Apache 2.0); weights MIT (model cards) | 1.31 GB (`model.pt`; vitb 419 MB, vits 141 MB) |
+| `camera-geocalib` | camera `geocalib`: focal length and gravity from one picture; tilt and roll from gravity, height not measured (1.6 m); confidence high when the gravity uncertainty is at most 1 deg and the focal length's at most 10 % (guessed limits) | GeoCalib `pinhole` weights (param `weights`: `pinhole` or `distorted`), `github.com/cvg/GeoCalib` README and `geocalib/extractor.py`, `gravity.py`, `camera.py`, tag v1.0 | code Apache-2.0; weights CC-BY-4.0 | 116 MB (`geocalib-pinhole.tar`, the release's Content-Length) |
+| `depthpro2` | camera, rows and depth `depthpro2`: `sky_and_depth`, `depth_models` and `agree` with Depth Pro 2 in DepthPro's place (shadow and gbuffer keep DepthPro) | Apple Depth Pro 2, size `depthpro2-l` (param `size`; `-s` 97 MB, `-b` 386 MB, `-h` 3.5 GB), `github.com/apple-aiml-research/ml-depth-pro-2` README, HF card `apple/DepthPro2`, arXiv 2611.26603 (released 2026-11-19) | code: the repository's `LICENSE` (Apple, personal non-exclusive licence); weights: Apple Machine Learning Research Model licence, research only, non-commercial (fits this university project) | 1.3 GB + 94 MB field-of-view estimator |
+
+Notes from the sources, to check on the first run:
+
+- **MoGe-2** comes in the whole MoGe package (version 3, with git-pinned helpers, `gradio` and FlexGEMM, which may need the CUDA toolkit to build: `export PATH=/opt/cuda-12.8.0/bin:$PATH` on the head node). Its depth is camera z; invalid pixels (sky) come out infinite and are clipped to 10 km (`models.FAR_M`).
+- **GeoCalib**'s gravity is a unit vector in camera coordinates; that it points up with y down and z forward (so tilt = `atan2(-z, -y)`) is read from `gravity.py`'s `from_rp`, not documented: check the first result's tilt against `sky_and_depth`'s on park-v1.
+- **Depth Pro 2**'s README shows `infer(...)["depth"]` (camera z in metres, sky infinite or kilometres away, clipped to 10 km like MoGe-2's) and names `focallength_px`, but does not show it as a key of `infer`'s result: if it is missing, the camera method fails on its first run. Its example says `create_model_and_transforms` puts the model on the GPU itself (Depth Pro 1's took a `device` that defaulted to the CPU): check the first run's time. It has video and streaming modes (16-frame windows, frame-to-frame stable depth); we prepare a background from one still, so they are not used now, but they are there for backgrounds with a moving camera later.
+- `prep/requirements-cluster.txt` pins GeoCalib to v1.0 but MoGe and Depth Pro 2 to nothing (no release tags): pin both to the commit installed on the first run.
 
 ## Models and licences
 
@@ -88,6 +140,8 @@ uv pip install --python prep/.venv/bin/python --index-strategy unsafe-best-match
 prep/.venv/bin/python prep/test_background.py        # prints ok
 prep/.venv/bin/python prep/test_run.py               # prints ok
 prep/.venv/bin/python prep/test_stage.py             # prints ok
+prep/.venv/bin/python prep/test_cluster.py           # prints ok (the cluster runtime with a fake helper)
+prep/.venv/bin/python prep/test_cluster_methods.py   # prints ok
 ```
 
 Model weights (about 2.2 GB) download into `data/weights/hf/` on the first run.

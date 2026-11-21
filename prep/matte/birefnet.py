@@ -1,4 +1,5 @@
-# Matte stage, birefnet method: alpha per frame from the BiRefNet model (general, MIT; ONNX export on the CPU).
+# Matte stage, birefnet method: alpha per frame from the BiRefNet model (general, MIT; ONNX export, on the GPU when
+# onnxruntime-gpu sees one, else the CPU).
 import numpy as np
 from PIL import Image
 
@@ -10,12 +11,13 @@ BIREFNET = ("onnx-community/BiRefNet-ONNX", "onnx/model.onnx")  # BiRefNet gener
 
 
 def birefnet_alpha(frames):
-    """Alpha per frame from the BiRefNet model (ONNX export, onnxruntime on the CPU) at its 1024 x 1024 input size."""
+    """Alpha per frame from the BiRefNet model (ONNX export, onnxruntime) at its 1024 x 1024 input size."""
     import onnxruntime
     from huggingface_hub import hf_hub_download
     opts = onnxruntime.SessionOptions()
     opts.intra_op_num_threads = THREADS
-    model = onnxruntime.InferenceSession(hf_hub_download(*BIREFNET), opts, providers=["CPUExecutionProvider"])
+    providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in onnxruntime.get_available_providers()]
+    model = onnxruntime.InferenceSession(hf_hub_download(*BIREFNET), opts, providers=providers)
     mean, std = np.array([0.485, 0.456, 0.406]), np.array([0.229, 0.224, 0.225])
     h, w = frames.shape[1:3]
     out = []
