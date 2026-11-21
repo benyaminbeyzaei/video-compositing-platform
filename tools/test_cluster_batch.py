@@ -1,0 +1,29 @@
+# tools/cluster_batch.py without a cluster: the order of the runs, and collect never replacing an output.
+import json
+import os
+
+from cluster_batch import collect, in_order
+
+
+def test_a_failed_first_run_skips_the_rest_of_its_config_only():
+    manifest = [["a", "a1", "n1"], ["b", "b1", "n2"], ["a", "a2", "n3"], ["b", "b2", "n4"], ["b", "b3", "n5"]]
+    calls = []
+    results = in_order(manifest, lambda c, spec, name: calls.append(spec) or spec not in ("a1", "b2"))
+    assert calls == ["a1", "b1", "b2"]  # first runs first; a's rest skipped; b stops after its failed b2
+    assert results == {"a": False, "b": False}
+    assert in_order(manifest, lambda *m: True) == {"a": True, "b": True}
+
+
+def test_collect_moves_only_finished_new_outputs(tmp_path):
+    src, store = tmp_path / "fetched", tmp_path / "store"
+    for folder in ("camera/new", "camera/old", "camera/half.tmp", "camera/norecord", "models"):
+        (src / folder).mkdir(parents=True)
+    for folder in ("camera/new", "camera/old", "camera/half.tmp"):
+        (src / folder / "stage.json").write_text("{}")
+    (src / "models" / "m.npz").write_text("gpu")
+    (store / "camera" / "old").mkdir(parents=True)
+    (store / "camera" / "old" / "stage.json").write_text(json.dumps({"laptop": True}))
+    collect(str(src), str(store))
+    assert sorted(os.listdir(store / "camera")) == ["new", "old"]
+    assert json.loads((store / "camera" / "old" / "stage.json").read_text()) == {"laptop": True}
+    assert (store / "models" / "m.npz").read_text() == "gpu"

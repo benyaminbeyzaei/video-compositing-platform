@@ -1,7 +1,6 @@
 {
   "title": "Camera from GeoCalib",
-  "description": "The default, but the camera's field of view and tilt come from GeoCalib (gravity and field of view from one picture); the height is not measured (1.6 m). Untested: runs on the cluster only.",
+  "description": "The default, but the camera's field of view and tilt come from GeoCalib (gravity and field of view from one picture); the height is not measured (1.6 m). Runs on the cluster only.",
   "kind": "prepared",
-  "untested": true,
   "stages": {"camera": {"method": "geocalib", "runtime": "cluster"}}
 }

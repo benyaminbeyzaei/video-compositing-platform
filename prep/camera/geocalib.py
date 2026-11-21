@@ -1,7 +1,7 @@
 # Camera stage, geocalib method: the field of view and the direction of gravity from one picture with GeoCalib
 # (github.com/cvg/GeoCalib, README: GeoCalib(weights).calibrate(image)). Tilt and roll come from gravity; the height is
-# not measured (1.6 m, set the object size by hand). Untested: GeoCalib is not installed on this laptop; it runs on the
-# cluster (prep/README.md, Cluster methods).
+# not measured (1.6 m, set the object size by hand). GeoCalib is not installed on this laptop; it runs on the cluster
+# (prep/README.md, Cluster methods; first run in plan 034).
 # inputs: {"plate": <folder with plate.png>}   params: {"weights": "pinhole" or "distorted"}
 #   -> out/camera.json (docs/CONTRACTS.md)
 import json, math
@@ -12,7 +12,7 @@ from PIL import Image
 from camera.sky_and_depth import FOV_DEFAULT, FOV_RANGE, fov_deg
 from models import device
 
-VERSION = 1
+VERSION = 2  # 2: a horizon below the picture falls back to a level camera (plan 034)
 PARAMS = {"weights": "pinhole"}
 # shortcut: guessed limits for a high confidence, not tuned on any clip; tune them on the benchmark clips after the first run.
 SURE_DEG, SURE_F = 1.0, 0.1   # gravity uncertainty in degrees, focal uncertainty as a share of f
@@ -44,9 +44,12 @@ def camera(g, w, h):
         f = w / 2 / math.tan(math.radians(FOV_DEFAULT) / 2)
     if abs(roll) > 1:
         warnings.append(f"estimated roll {roll:.2f} deg; the page assumes none")
+    est = {"geocalib": {**g, "theta_deg": math.degrees(theta), "roll_deg": roll, "horizon_v": h / 2 - f * math.tan(theta)}}
+    if est["geocalib"]["horizon_v"] >= h:  # seen on lawns (no vertical lines): it put the camera 33 deg up (plan 034)
+        warnings.append(f"estimated tilt {math.degrees(theta):.1f} deg puts the horizon below the picture, so no ground "
+                        "would be in view: using a level camera (0 deg)")
+        theta = 0.0
     cam = {"f": f, "cx": w / 2, "cy": h / 2, "h": 1.6, "theta_deg": math.degrees(theta)}
-    est = {"geocalib": {**g, "theta_deg": cam["theta_deg"], "roll_deg": roll,
-                        "horizon_v": h / 2 - f * math.tan(theta)}}
     # rows the horizon moves for one gravity uncertainty either way
     return {"camera": cam, "confidence": "high" if high else "low",
             "horizon_spread_px": 2 * f * math.tan(g["gravity_uncertainty"]), "scale_source": "default 1.6 m (not measured)",

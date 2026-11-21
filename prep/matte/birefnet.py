@@ -17,7 +17,10 @@ def birefnet_alpha(frames):
     opts = onnxruntime.SessionOptions()
     opts.intra_op_num_threads = THREADS
     providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in onnxruntime.get_available_providers()]
+    if "CUDAExecutionProvider" in providers:
+        onnxruntime.preload_dlls()  # the CUDA and cuDNN libraries of torch's pip packages; else ORT falls back to the CPU
     model = onnxruntime.InferenceSession(hf_hub_download(*BIREFNET), opts, providers=providers)
+    print("  birefnet on", model.get_providers()[0])
     mean, std = np.array([0.485, 0.456, 0.406]), np.array([0.229, 0.224, 0.225])
     h, w = frames.shape[1:3]
     out = []

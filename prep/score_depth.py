@@ -476,7 +476,9 @@ METHOD_ON_STILLS = {"agree": lambda s, cam: agree(s, ["depthpro", "dav2-large"],
 
 def stage_scores(depth_method):
     """Per test scene: ordering (share) and edge (px) of the depth method, and ordering of the ground rows (the rows
-    stage, depth_models); for tools/evaluate.py."""
+    stage, depth_models); for tools/evaluate.py. None for a method with no recipe on the stills here."""
+    if depth_method not in METHOD_ON_STILLS:
+        return None
     out = {}
     for s in scenes():
         rgb, cam, zt, occ = load_scene(s)
