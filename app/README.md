@@ -23,7 +23,7 @@ A background prepared from a plain video has a **Ground rows** step (plan 024): 
 
 ## Add an item
 
-1. Make sure the page can open it: it must be listed in `web/clips.json` or the git-ignored `web/clips.local.json` (`prep/pair.py` does this). The script warns otherwise.
+1. Make sure the page can open it: it must be listed in `web/clips.json` or the git-ignored `web/clips.local.json` (`prep/run.py` lists its runs there, but `build_catalog.py` reads items only from `data/clips/` and `data/prepared/` so far). The script warns otherwise.
 2. Add it to `app/catalog.config.json`, under `backgrounds` or `objects`: an `id`, a `title` in plain words, a one-line `description`, and `versions`, the page names. Two versions of one scene (a render and the same scene prepared from its video) go in one entry, the render first. Optional: `tags` (for example `["handheld"]`), `reference_object` (the object whose reference render matches this background), `camera_copied` (versions whose camera was copied from the render).
 3. Run `tools/build_catalog.py` again and reload the page.
 

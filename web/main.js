@@ -31,7 +31,7 @@ async function getBlob(url) {
   return r.blob();
 }
 
-// web/clips.json, written by hand, then web/clips.local.json (git-ignored, written by prep/pair.py; same name wins).
+// web/clips.json, written by hand, then web/clips.local.json (git-ignored, written by prep/run.py; same name wins).
 // A name means data/clips/<name>/; {"name", "path", "kind"} names another folder; kind is "clip" (default), "background" or "object".
 const LIST = [...await getJson('clips.json'), ...(await getOptionalJson('clips.local.json') ?? [])];
 const ENTRIES = Object.values(Object.fromEntries(LIST.map(e => typeof e === 'string' ? { name: e } : e)
@@ -300,7 +300,7 @@ async function loadObject(name) {
   // ?normals= set but this object has no such sheet: shade it without normals (one gain per channel) and say so.
   const normalsNote = !normals && params.has('normals') ? `${name} has no ${NORMALS_FILE}: shaded without normals (run prep/normals.py)` : '';
   if (normalsNote) overlay.hidden = false;
-  // shortcut: the whole loop is one texture (prep/pair.py caps it at 300 frames of 384 px); a video texture when longer objects matter.
+  // shortcut: the whole loop is one texture (prep/run.py caps it at 300 frames of 384 px); a video texture when longer objects matter.
   const tex = textureFrom(bitmap, 1);
   if (obj) for (const t of [obj.tex, obj.normals]) if (t) gl.deleteTexture(t);
   obj = { name, dir, clip, tex, sheet: clip.object_sheet, normals, normalsNote };
@@ -502,7 +502,7 @@ async function loadBackground(name) {
 // Estimate < web/clips/<bg>.json ("setup", "objects") < localStorage (written by P).
 const DEFAULT_SUN = [-0.5, Math.SQRT1_2, -0.5];  // 45 deg high, from the upper left behind the camera
 const DEFAULT_SHADOW = [0.65, 0.65, 0.65];
-// A prepared background replaced by another video (prep/pair.py --force) has a new version: older saved values do not apply.
+// A prepared background whose clip.json version is above 1 was made again from another video: older saved values do not apply.
 const storageKey = () => `setup:${bg.name}` + (bg.clip.version > 1 ? `:v${bg.clip.version}` : '');
 function readStorage() {
   try { return JSON.parse(localStorage.getItem(storageKey())); } catch { return null; }

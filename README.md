@@ -41,13 +41,14 @@ The object can also come live from a camera or a video in front of a green backd
 
 ## From two video files
 
-A background video (fixed camera, flat ground) and an object video (the object in front of a plain backdrop):
+A background video (fixed camera, flat ground) and an object video (the object in front of a plain backdrop), put into `data/inputs/` as `mybg.mp4` and `myobj.mp4`, with the object's real height in `data/inputs/myobj.json` (`{"object_height": 1.75}`):
 
 ```bash
-prep/.venv/bin/python prep/pair.py background.mp4 object.mp4 --name mine --object-height 1.75
+prep/.venv/bin/python prep/run.py --config default --background mybg --object myobj
+prep/.venv/bin/python prep/run.py --list        # configs, videos and the runs that exist
 ```
 
-It prints the address to open (the server as above). The first run downloads several GB of model weights into `data/weights/`, needs 9 to 14 GB of memory (plans 010, 017) and took 22 to 39 minutes on this laptop's CPU (plan 013: 1349 to 2311 s); a second run skips every finished step, except that the G-buffer and the depth are made again when the camera changed (a saved set-up). Reusing a `--name` for other videos stops with a message (`--force` replaces it). Then set the horizon, size and field of view with the keys (`web/README.md`, Set-up of a pair).
+It prints the address to open (the server as above). The first run downloads several GB of model weights into `data/weights/`, needs 9 to 14 GB of memory (plans 010, 017) and took 22 to 39 minutes on this laptop's CPU (plan 013: 1349 to 2311 s). A **config** (`configs/<name>.json`) says which method, params and runtime each stage uses; `configs/default.json` is today's choice and another config lists only what differs (`configs/depth-fit.json`). Every stage output is kept in `data/store/<stage>/<key>/` under a key of everything that produced it, with a record of its time, peak memory, device and machine, so a second run, or another config that agrees on a stage, reuses it, and a changed setting reruns only what depends on it. The page reads the run `data/runs/<config>/<video>/`, listed as `<config>.<video>`. Then set the horizon, size and field of view with the keys (`web/README.md`, Set-up of a pair). How configs, the store and the record work, and how to add a config: `prep/README.md`, Configs and the store.
 
 Underneath, the preparation is cut into stages (plate, camera, light, rows, shadow, gbuffer, depth for the background; matte, normals for the object), each with a fixed output written in [`docs/CONTRACTS.md`](docs/CONTRACTS.md), and each way of doing a stage is one file `prep/<stage>/<method>.py`. One stage alone, checked against its contract:
 

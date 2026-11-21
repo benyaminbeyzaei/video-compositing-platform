@@ -45,7 +45,7 @@ Frames are `0000.png`, `0001.png`, ... with the same size and count in both fold
 .venv/bin/python tools/evaluate.py --port 8000
 ```
 
-`--prepare` encodes `data/clips/<clip>/background/` as `data/prepared/inputs/<clip>.mp4` (unless it exists; the command in `prep/README.md`) and runs `prep/pair.py <that video> data/clips/<clip>/object_backdrop.mp4 --name eval-<meadow|park> --object-height 0.6`. Without those pairs the table stops with the command to run.
+`--prepare` encodes `data/clips/<clip>/background/` as `data/inputs/<clip>.mp4` (unless it exists there or in `data/prepared/inputs/`; the command in `prep/README.md`), copies `data/clips/<clip>/object_backdrop.mp4` to `data/inputs/<clip>-obj.mp4` with `{"object_height": 0.6}` in `data/inputs/<clip>-obj.json`, and runs `prep/run.py --config default --background <clip> --object <clip>-obj` (outputs already in the store are reused). Without the runs `default.<clip>` and `default.<clip>-obj` the table stops with the command to run.
 
 ## Demo videos
 
