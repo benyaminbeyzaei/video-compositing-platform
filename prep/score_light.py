@@ -5,6 +5,7 @@
 # (the shift of the estimate that best matches the truth; positive: the estimate is late).
 # With capture folders (tools/capture.mjs output) it also prints, per folder, the object-box error against the clip's
 # reference over all frames and over frames 60 to 90, and the extra flicker (tools/measure.py's definitions).
+# score(light.json, clip) returns the numbers (tools/evaluate.py scores a run with it).
 # Run: prep/.venv/bin/python prep/score_light.py <prepared name> <clip> [capture folder ...]
 import json, os, sys
 
@@ -26,16 +27,26 @@ def lag(est, true, most=10):
     return min(err, key=err.get)
 
 
-if __name__ == "__main__":
-    name, clip = sys.argv[1:3]
-    est = json.load(open(f"{ROOT}/data/prepared/{name}/light.json"))
-    true = np.array([f["sun_strength"] for f in json.load(open(f"{ROOT}/data/clips/{clip}/light.json"))["frames"]])
+def score(path, clip):
+    """A light.json against rendered clip's truth: the sun strengths k and true, and their differences."""
+    est = json.load(open(path))
+    truth = f"{ROOT}/data/clips/{clip}/light.json"  # none: the clip's light is fixed, sun strength 1 on every frame
+    true = (np.array([f["sun_strength"] for f in json.load(open(truth))["frames"]]) if os.path.exists(truth)
+            else np.ones(json.load(open(f"{ROOT}/data/clips/{clip}/clip.json"))["frames"]))
     gain = [f["gain"] for f in est["frames"]] or np.ones((len(true), 3))
     k = sun_strength(gain, json.load(open(f"{ROOT}/web/clips/{clip}.json"))["shadow"])
     d = np.abs(k - true)
-    print(f"{name} against {clip}: largest difference {d.max():.4f} at frame {d.argmax()} (estimated {k[d.argmax()]:.4f}, "
-          f"true {true[d.argmax()]:.4f}); mean {d.mean():.4f}; lag {lag(k, true) if true.std() > 0 else 'n/a'} frames"
-          + ("; constant" if est.get("constant") else ""))
+    return {"k": k, "true": true, "max": float(d.max()), "at": int(d.argmax()), "mean": float(d.mean()),
+            "lag": int(lag(k, true)) if true.std() > 0 else None, "constant": bool(est.get("constant"))}
+
+
+if __name__ == "__main__":
+    name, clip = sys.argv[1:3]
+    s = score(f"{ROOT}/data/prepared/{name}/light.json", clip)
+    k, true, i = s["k"], s["true"], s["at"]
+    print(f"{name} against {clip}: largest difference {s['max']:.4f} at frame {i} (estimated {k[i]:.4f}, "
+          f"true {true[i]:.4f}); mean {s['mean']:.4f}; lag {s['lag'] if s['lag'] is not None else 'n/a'} frames"
+          + ("; constant" if s["constant"] else ""))
     ref = load_frames(f"{ROOT}/data/clips/{clip}/reference") if sys.argv[3:] else None
     boxes = object_boxes(f"{ROOT}/data/clips/{clip}/track.json", *ref.shape[:3]) if sys.argv[3:] else None
     for folder in sys.argv[3:]:

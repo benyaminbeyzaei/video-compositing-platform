@@ -70,7 +70,7 @@ for (const [name, demo] of Object.entries(DEMOS).filter(([n]) => wanted(n))) {
 await browser.close();
 
 if (wanted('side-by-side')) {  // plain composite left, ours right, the same walk; each half 640 x 360 on a 1280 x 720 frame
-  const [a, b] = ['plain', 'ours'].map(v => `data/out/eval/park-v1/${v}/%04d.png`);
+  const [a, b] = ['plain', 'ours'].map(v => `data/out/p029-eval/exact/park-v1/${v}/%04d.png`);
   const label = t => `drawtext=text='${t}':x=12:y=12:fontsize=24:fontcolor=white:box=1:boxcolor=black@0.6`;
   encode(['-i', a, '-framerate', '30', '-i', b], 30, `${OUT}/side-by-side.mp4`, ['-filter_complex',
     `[0]scale=640:360,${label('plain composite')}[l];[1]scale=640:360,${label('ours')}[r];[l][r]hstack,pad=1280:720:0:180`]);

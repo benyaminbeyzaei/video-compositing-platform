@@ -103,6 +103,8 @@ prep/.venv/bin/python prep/assemble.py data/prepared/<name>        # clip.json f
 prep/.venv/bin/python prep/score_background.py <name>   # only for our rendered clips, one line per name (below)
 ```
 
+Every stage scorer (`score_background.py`, `score_depth.py`, `score_object.py`, `score_light.py`, `score_shadow.py`) also returns its numbers through `prep/score.py`, which `tools/evaluate.py` runs to score a whole config on the benchmark (`docs/EVALUATION.md`).
+
 A rendered clip's input video, if `preview/background.mp4` is not the full clip:
 
 ```bash

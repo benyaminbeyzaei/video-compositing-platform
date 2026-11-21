@@ -4,6 +4,7 @@
 #                                                                   data/prepared/p021-depth-test/<scene>/<model>.npz
 #      prep/.venv/bin/python prep/score_depth.py --table models|align|layer|edge|band|final|rows [--models a,b,c]
 #                                       the tables of prep/README.md (--models: the best models, best first)
+# stage_scores(method) returns the depth and ground-row numbers per scene (tools/evaluate.py).
 import argparse, json, os, resource, sys, time
 
 import numpy as np
@@ -466,6 +467,23 @@ def spread(s, models, cam):
     """How far the models' aligned depths disagree per pixel: largest over smallest zc, minus 1."""
     z = [aligned(s, m, cam) for m in models]
     return np.max(z, 0) / np.min(z, 0) - 1
+
+
+# The depth stage's methods (prep/depth/) as the --table final computes them on the stills' cached model outputs.
+METHOD_ON_STILLS = {"agree": lambda s, cam: agree(s, ["depthpro", "dav2-large"], cam),
+                    "fit": lambda s, cam: align_fit(model_inv(s, "dav2-metric-base"), cam)}
+
+
+def stage_scores(depth_method):
+    """Per test scene: ordering (share) and edge (px) of the depth method, and ordering of the ground rows (the rows
+    stage, depth_models); for tools/evaluate.py."""
+    out = {}
+    for s in scenes():
+        rgb, cam, zt, occ = load_scene(s)
+        r = score(METHOD_ON_STILLS[depth_method](s, cam), zt, occ, cam, with_normals=False)
+        g, _ = rows_from_models(*[model_inv(s, m) for m in ROWS_MODELS])
+        out[s] = {"order": r["order"], "edge": r["edge"], "rows_order": order_rows(g, zt, occ, cam)}
+    return out
 
 
 def main():

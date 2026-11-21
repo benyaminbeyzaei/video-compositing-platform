@@ -1,0 +1,143 @@
+# Evaluation
+
+One command scores one config (`configs/<name>.json`, `prep/README.md`, Configs and the store) on a frozen benchmark
+and writes one result file, `results/<config>.<bench>.json`. Two result files compare line by line. The results table
+`docs/results.md` is written from the result files.
+
+## Run and compare
+
+A page server from the repository root on a free port, then:
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1 &
+.venv/bin/python tools/evaluate.py --config default --port 8000         # results/default.v1.json
+.venv/bin/python tools/evaluate.py --compare default depth-fit          # side by side, better side marked
+.venv/bin/python tools/evaluate.py --table                              # docs/results.md from results/*.v1.json
+```
+
+`--bench v1` is the default. The command prepares what is missing with `prep/run.py` (the runs
+`data/runs/<config>/<video>/`; outputs another config already made are reused from the store), captures the page
+headless, runs every score and writes the result. Captures and their numbers are kept in `data/out/p029-eval/` and
+reused: the exact clips' under `exact/`, a prepared pair's under `runs/<hash of its runs' store keys>/`, so two configs
+with the same outputs share them, and a changed stage gives a new folder. To measure again, delete the folder.
+
+A first run of the default config, with every stage output already in the store, took about 40 minutes on this laptop,
+nearly all of it captures; a run whose captures exist takes a few minutes (the shadow stills, about 10 minutes, are
+also kept per method). A config with a new method runs that stage first (times in `prep/README.md`).
+
+The page benchmark runs without waiting for an idle machine (`tools/bench.mjs --no-wait`), so a busy machine gives
+slower page times; the result keeps the load beside them.
+
+## The benchmark
+
+`bench/v1.json` lists the cases. Once merged it never changes: a better set is `v2`, and results of two bench versions
+are not compared. Each case names its inputs, its truth folder, the walk where there is one, the page variants and
+which scores apply:
+
+| inputs | cases in v1 | what is scored |
+|---|---|---|
+| `exact` | lawn-v1, meadow-v1, park-v1, lawn-cloud-v1, lawn-sunmove-v1 | the rendered clip itself on the page, in the seven variants (bare background, plain composite, each feature off, ours); the same for every config, kept as the page's reference |
+| `videos` | park-v1 and meadow-v1 from two videos; lawn-v1, lawn-cloud-v1, lawn-sunmove-v1 from a background video | the config's runs of the clip's background frames encoded as a video (and its `object_backdrop.mp4` with the true height 0.6 m): camera, light, shadow, cut-out, final picture, cost |
+| `stills` | the five depth-test scenes; the five park-sunturn stills and four depth-test scenes | the config's depth method and ground rows on still pictures with exact depth; the shadow method on stills with a known sun |
+| `live` | the green-screen test clip `data/live-test/lawn-v1` on park-v1 | only for a `live` config: the live cut-out against the known alpha, and the page's frame time with it |
+
+A `live` config has no prepared object, so its `videos` cases get the background scores only.
+
+## The result file
+
+Top level: `config` and `resolved` (the config with every stage filled in), `bench`, `versions` (each stage method's
+`VERSION`), `date`, `machine` (CPU, cores, memory, GPU of the machine that ran the scores). Then `cases` (per case:
+`stages`, `end_to_end`, `cost`, and the `runs` used), `summary` (one number per score below, over the cases) and
+`real_time`.
+
+## The scores
+
+Lower is better unless the table says higher. This table is `BETTER` in `tools/evaluate.py`, which `--compare` reads.
+
+| score | better | what it means |
+|---|---|---|
+| `camera.horizon_px` | lower | how many pixels the estimated horizon row is off the true one (mean of absolute values over the five clips) |
+| `camera.tilt_deg` | lower | how many degrees the estimated downward tilt of the camera is off |
+| `camera.f_pct` | lower | how many percent the estimated focal length is off; the field of view follows from it (a longer focal length is a narrower view) |
+| `camera.walk_px` | lower | how far, in pixels, the true walk lands from the true foot pixel when projected with the estimated camera (scale by the estimated over the true camera height, which a video cannot show) |
+| `depth.order_pct` | higher | for an object placed every 0.25 m from 3 to 15 m, the share of occluder pixels the depth puts on the correct side (in front or behind); the number that matters most for hiding behind things |
+| `depth.edge_px` | lower | mean distance in pixels between the outline of what the depth hides and the outline the exact depth hides |
+| `rows.order_pct` | higher | the same ordering for the ground rows the page uses on a prepared background (an occluder pixel is in front when its ground row is below the object's foot row) |
+| `cutout.alpha` | lower | mean absolute alpha error of the cut-out tile, 0 to 255 |
+| `cutout.alpha_edge` | lower | the same in the band around the true edge (where the true alpha is between 0 and 255, widened 3 px; the live key: 3 px around alpha 0.5) |
+| `cutout.alpha_flicker` | lower | how much the alpha error changes from one frame to the next: an unsteady edge (not measured for the live key) |
+| `light.max_diff`, `light.mean_diff` | lower | the sun strength the estimated light gives (through the page's rule, with the clip's measured shadow darkness) against the true one per frame: largest and mean difference (1.0 = the sun of frame 0) |
+| `shadow.stills_compass_deg`, `shadow.stills_height_deg` | lower | how many degrees the estimated sun's compass direction and height are off, on the nine stills with a known sun |
+| `shadow.stills_darkness` | lower | how far the estimated shadow darkness (shadow over lit, per colour channel, mean) is from the measured one, on the park still |
+| `shadow.video_*` | lower | the same three on the park background prepared from its video by the config |
+| `end_to_end.box` | lower | mean colour difference (0 to 255) in a box around the object between the page's frames and the rendered reference, on the cases from videos; each case also has the plain composite (`plain`, the baseline: no shadow, hard mask, no hiding, no light) on the same runs |
+| `end_to_end.flicker` | lower | how far the object box's change from frame to frame is from the reference's, as an absolute value: above 0 flickers, below 0 is stiller than the truth (a frozen or missing object) |
+| `end_to_end.overlap` | lower | the colour difference where the object box overlaps the trees and bench of park-v1 |
+| `end_to_end.occlusion_share_error` | lower | walking the object past the trunk and bench (four passes, `tools/occlusion_pass.mjs`), the mean difference between the visible share of the object on the page and the true visible share |
+| `end_to_end.occlusion_flips_off` | lower | the summed difference between the page's and the truth's number of visibility flips (a pass behind something gives 2) |
+| `cost.object_seconds_per_frame` | lower | seconds per frame of the object stages of a prepared config (the cut-out and the normals), from the run's records |
+| `cost.page_frame_ms_p95` | lower | 95th percentile of the time between new video frames on the page, headless Chrome on the graphics chip (`?bench=1`) |
+
+Each case keeps more than the summary: every stage scorer's full output (walk max, colour errors of the cut-out, the
+light's lag, per-scene depth, per-still shadow), the worst frame of the box and flicker, the detail ratio, every variant,
+every pass. Cost per stage: seconds, seconds per frame for the frame-by-frame stages, peak memory, device and machine,
+copied from the runs' records; for the page, median and 95th percentile of the video-frame and screen-refresh times.
+
+## Real time
+
+The budget is one frame of the video, 1 / frame rate (33.3 ms at 30 fps).
+
+- Each frame-by-frame stage on the object side gets the frames per second it reached and `fast_enough` when its seconds
+  per frame are under the budget. For a prepared config these are the cut-out and the normals (mean seconds per frame
+  from the run's record); for a live config the live method on the page (95th percentile of its key pass).
+- The page is `fast_enough` when the 95th percentile of its video-frame time is within the budget plus 1 ms: a frame
+  presented on time reads 33.4 ms against 33.3 (`docs/REPORT.md`, Frame rate).
+- A config is `real time: yes` only when it is `live` and the live method and the page are both fast enough. A `prepared`
+  config is `real time: no (prepared ahead)`, with the numbers that show how far each stage is from the budget
+  (`times_over_budget`).
+- Background stages are prepared once per video and do not count against real time.
+- The verdict holds for the machine named in the result only.
+
+## Adding a case: a new bench version
+
+Copy `bench/v1.json` to `bench/v2.json`, change `name`, add or change cases, and run `tools/evaluate.py --bench v2`.
+A rendered case needs a truth folder in `data/clips/<clip>/` as the Blender scripts write it (`render/README.md`):
+
+| score | files the truth folder needs |
+|---|---|
+| final picture | `atlas.mp4` and `clip.json` (the page plays them), `reference/NNNN.png` (the object really in the scene), `track.json` (the walk and the true foot and head pixels); `occluders/0000.png` adds the overlap error |
+| from videos | `background/NNNN.png` (encoded into the background video) and `object_backdrop.mp4` (the object in front of a plain backdrop); `object/` (exact RGBA tiles) for the cut-out score |
+| camera | `clip.json` `camera` and `object_height`, `track.json` |
+| light | `light.json` (true sun strength per frame) and the measured darkness in `web/clips/<clip>.json` |
+| shadow | `clip.json` `sun`; the darkness in `web/clips/<clip>.json` |
+| depth, rows, hiding | `depth/0000.exr` (exact depth) and `occluders/0000.png`; for the stills also the models' outputs, `prep/score_depth.py --run <model>` |
+| occlusion passes | the passes in metres under `passes` in the bench file, and exact depth |
+
+A case's `scores` names only the scores whose truth exists.
+
+## Real footage later: cheap hand marks
+
+There is no real footage yet; this is only a proposal. A real video has no rendered truth, but a person can mark three
+things on one frame in a few minutes, enough for coarse versions of the camera, depth and light scores:
+
+- **a horizon line**: two points on the horizon (or on the vanishing line of the flat ground). Scores the horizon row and
+  the tilt, as `camera.horizon_px`.
+- **"A is in front of B" pairs**: a few point pairs, each a point on a thing and a point on another thing or the ground,
+  and which is nearer. Scores the depth and the ground rows as the share of pairs in the right order, as `depth.order_pct`.
+- **a light direction**: a point at the base of a thing and the point where its shadow's tip lies, or "overcast". Scores
+  the shadow's compass direction, as `shadow.video_compass_deg`.
+
+Proposed file, `data/clips/<video>/marks.json` beside the video, pixels of frame `frame`:
+
+```json
+{
+  "frame": 0,
+  "horizon": [[12, 241], [1268, 236]],
+  "in_front": [{"near": [655, 402], "far": [700, 300]}, {"near": [210, 520], "far": [230, 380]}],
+  "light": {"base": [655, 470], "shadow_tip": [890, 520]},
+  "marked_by": "initials", "date": "YYYY-MM-DD"
+}
+```
+
+A bench case would then say `"truth": "data/clips/<video>"` with `"marks": true` and only the scores marks can give.
+Two people marking the same frame show how far marks themselves disagree; a difference smaller than that says nothing.

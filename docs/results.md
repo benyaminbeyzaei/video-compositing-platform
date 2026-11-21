@@ -1,7 +1,9 @@
 # Results
 
-Written by `tools/evaluate.py`. Every row is the live page captured frame by frame with `tools/capture.mjs` along the clip's scripted walk and measured against the
-clip's `reference/` with `tools/measure.py`; all numbers are also in `docs/results.json`, with each row's page address.
+Written by `tools/evaluate.py --table` from the result files `results/<config>.v1.json` (`docs/EVALUATION.md` says what
+every score means and how to run it). The table below is the default config on bench v1: every row is the live page
+captured frame by frame with `tools/capture.mjs` along the clip's scripted walk and measured against the clip's
+`reference/` with `tools/measure.py`; each row's page address is in the result file.
 
 - **object box**: mean absolute colour difference (0-255) in a box around the object, mean and worst frame.
 - **extra flicker**: how much more the object box changes from frame to frame than in the reference (0-255); negative
@@ -10,9 +12,9 @@ clip's `reference/` with `tools/measure.py`; all numbers are also in `docs/resul
 - **detail**: mean brightness-gradient strength inside the object (the reference's object mask, shrunk 2 px) in the
   page's frames divided by the reference's; 1.0 is as sharp as the truth, below 1 blurrier. Valid only where the
   reference's object has the outline of the flat picture the page draws (`docs/REPORT.md`, Resolution and detail).
-- **ours from plain videos**: background and object prepared by `prep/` from two videos with only the object's height
-  given; the walk is scaled by the estimated camera height over the true one. Where the estimated camera puts the
-  object far from the true box, the box error mostly measures background (`docs/REPORT.md`).
+- **ours from plain videos**: background and object prepared by `prep/` with the default config from two videos with
+  only the object's height given; the walk is scaled by the estimated camera height over the true one. Where the
+  estimated camera puts the object far from the true box, the box error mostly measures background (`docs/REPORT.md`).
 
 | clip | variant | object box mean / max | extra flicker mean / max | overlap region mean / max | detail |
 |---|---|---|---|---|---|
@@ -53,6 +55,42 @@ clip's `reference/` with `tools/measure.py`; all numbers are also in `docs/resul
 | lawn-sunmove-v1 | ours, no occlusion | 3.715 / 4.553 | 0.476 / 1.512 | - | 0.829 |
 | lawn-sunmove-v1 | ours, no relighting | 4.670 / 6.382 | 0.726 / 2.210 | - | 0.946 |
 | lawn-sunmove-v1 | ours | 3.715 / 4.553 | 0.476 / 1.512 | - | 0.829 |
+
+## Every config on bench v1
+
+One column per result file: the summary scores (`docs/EVALUATION.md`, The scores, says which way is better for each) and
+the real-time verdict, which holds only for the machine named in the file. Compare two with
+`.venv/bin/python tools/evaluate.py --compare <config> <config>`.
+
+| score | better | default | depth-fit | live-chroma |
+|---|---|---|---|---|
+| kind | | prepared | prepared | live |
+| camera.horizon_px | lower | 3.4602 | 3.4602 | 3.4602 |
+| camera.tilt_deg | lower | 0.8430 | 0.8430 | 0.8430 |
+| camera.f_pct | lower | 18.8641 | 18.8641 | 18.8641 |
+| camera.walk_px | lower | 62.5275 | 62.5275 | 62.5275 |
+| depth.order_pct | higher | 94.1483 | 90.5075 | 94.1483 |
+| depth.edge_px | lower | 4.3737 | 23.4803 | 4.3737 |
+| rows.order_pct | higher | 94.4184 | 94.4184 | 94.4184 |
+| cutout.alpha | lower | 0.2082 | 0.2082 | 0.3264 |
+| cutout.alpha_edge | lower | 12.7322 | 12.7322 | 15.0144 |
+| cutout.alpha_flicker | lower | 0.1914 | 0.1914 | - |
+| light.max_diff | lower | 0.1062 | 0.1062 | 0.1062 |
+| light.mean_diff | lower | 0.0384 | 0.0384 | 0.0384 |
+| shadow.stills_compass_deg | lower | 18.4228 | 18.4228 | 18.4228 |
+| shadow.stills_height_deg | lower | 6.1237 | 6.1237 | 6.1237 |
+| shadow.stills_darkness | lower | 0.0793 | 0.0793 | 0.0793 |
+| shadow.video_compass_deg | lower | 19.7610 | 19.7610 | 19.7610 |
+| shadow.video_height_deg | lower | 0.5773 | 0.5773 | 0.5773 |
+| shadow.video_darkness | lower | 0.0713 | 0.0713 | 0.0713 |
+| end_to_end.box | lower | 7.8679 | 7.8679 | - |
+| end_to_end.flicker | lower | 3.2510 | 3.2510 | - |
+| end_to_end.overlap | lower | 4.4288 | 4.4288 | - |
+| end_to_end.occlusion_share_error | lower | 0.0027 | 0.0027 | - |
+| end_to_end.occlusion_flips_off | lower | 0.0000 | 0.0000 | - |
+| cost.object_seconds_per_frame | lower | 18.7930 | 18.7930 | - |
+| cost.page_frame_ms_p95 | lower | 33.4000 | 33.4000 | 50.0000 |
+| **real time** | | no (prepared ahead) | no (prepared ahead) | no |
 
 ## Light estimated from a plain video (plan 019)
 

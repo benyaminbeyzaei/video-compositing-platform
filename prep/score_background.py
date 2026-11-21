@@ -1,5 +1,6 @@
 # Scores the estimated camera in data/prepared/<name>/clip.json against the truth in data/clips/<clip>/, where <clip> is
 # the name of the prepared video without its extension (data/prepared/inputs/lawn-v1.mp4 -> lawn-v1). One line per name.
+# score(folder, clip) scores any folder with a clip.json (tools/evaluate.py scores a run with it).
 # Run: prep/.venv/bin/python prep/score_background.py <name> [<name> ...]
 # Absolute scale cannot be seen in a video, so h is scored as the ratio h_est / h_true, and the true ground
 # positions and object height are multiplied by that ratio before projecting with the estimated camera.
@@ -21,10 +22,14 @@ def horizon(cam):
     return cam["cy"] - cam["f"] * math.tan(math.radians(cam["theta_deg"]))
 
 
-def score(name):
-    est = json.load(open(f"{ROOT}/data/prepared/{name}/clip.json"))
-    clip = os.path.splitext(est["source"])[0]
-    clip = clip if os.path.isdir(f"{ROOT}/data/clips/{clip}") else name
+def truth_of(name):
+    """The rendered clip a prepared folder's video came from, else the prepared name."""
+    clip = os.path.splitext(json.load(open(f"{ROOT}/data/prepared/{name}/clip.json"))["source"])[0]
+    return clip if os.path.isdir(f"{ROOT}/data/clips/{clip}") else name
+
+
+def score(folder, clip):
+    est = json.load(open(f"{folder}/clip.json"))
     true = json.load(open(f"{ROOT}/data/clips/{clip}/clip.json"))
     track = json.load(open(f"{ROOT}/data/clips/{clip}/track.json"))["frames"]
     assert (est["width"], est["height"]) == (true["width"], true["height"]), "prepared size differs from the truth"
@@ -52,7 +57,7 @@ def main():
     # walk: how far the projected walk lands from the true foot pixel (plan 013's foot error), mean and max over the frames
     print(f"{'name':24s} {'horizon':>8s} {'f':>7s} {'theta':>7s} {'h ratio':>7s} {'height':>7s} {'walk mean/max':>14s}  confidence")
     for name in sys.argv[1:]:
-        s = score(name)
+        s = score(f"{ROOT}/data/prepared/{name}", truth_of(name))
         print(f"{name:24s} {s['horizon_px']:+7.1f}px {s['f_pct']:+6.1f}% {s['theta_deg']:+6.2f}d {s['h_ratio']:7.3f} "
               f"{s['height_mean_pct']:6.1f}% {s['foot_mean_px']:6.1f}/{s['foot_max_px']:5.1f}px  {s['confidence']}")
 

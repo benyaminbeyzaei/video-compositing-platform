@@ -1,7 +1,8 @@
 // Benchmarks the live page on an idle machine. The server must already run (web/README.md).
 // Usage: node tools/bench.mjs [--window headless|visible] [--query "obj=park-v1&bg=park-v1"] [--runs 3] [--port 8000]
 //                              [--args=--ozone-platform=wayland]   (extra Chrome switches)
-// Before every run it waits (up to 30 min) until no Blender or prep/ process runs and the 1-minute load is under 1.5,
+// Before every run it waits (up to 30 min) until no Blender or prep/ process runs and the 1-minute load is under 1.5
+// (--no-wait: not; the load is still printed),
 // then measures an empty requestAnimationFrame loop for 10 s in the same window, then ?bench=1.
 // Prints one JSON line per run: window, load, empty-loop interval median and share of missed refreshes, bench numbers.
 // Windows: visible = Chrome started by Playwright (which adds --disable-backgrounding-occluded-windows,
@@ -16,7 +17,8 @@ import { parseArgs } from 'node:util';
 
 const { values: opt } = parseArgs({ options: {
   window: { type: 'string', default: 'visible' }, query: { type: 'string', default: 'obj=park-v1&bg=park-v1' },
-  runs: { type: 'string', default: '3' }, port: { type: 'string', default: '8000' }, args: { type: 'string', default: '' } } });
+  runs: { type: 'string', default: '3' }, port: { type: 'string', default: '8000' }, args: { type: 'string', default: '' },
+  'no-wait': { type: 'boolean', default: false } } });
 if (!['headless', 'visible'].includes(opt.window)) throw new Error(`--window ${opt.window}: use headless or visible`);
 const extra = opt.args.split(' ').filter(Boolean);
 const GPU = ['--enable-gpu', '--use-angle=vulkan', '--enable-features=Vulkan'];  // headless otherwise draws in software
@@ -65,7 +67,7 @@ async function benchPage(page) {
 }
 
 for (let run = 0; run < +opt.runs; run++) {
-  const load = await waitIdle();
+  const load = opt['no-wait'] ? loadavg()[0] : await waitIdle();
   const { page, close } = await open();
   try {
     await page.goto('about:blank');
