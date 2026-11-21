@@ -178,6 +178,53 @@ details[open] summary { margin-bottom: 12px; }
 .empty { max-width: 60ch; display: grid; gap: 12px; }
 code { font: 0.92em ui-monospace, "SF Mono", Menlo, monospace; background: var(--media); padding: 1px 5px; border-radius: 4px; }
 
+/* Commands to copy, missing runs, notices */
+.command { display: flex; gap: 8px; align-items: start; margin-top: 6px; }
+.command code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 6px 8px; font-size: var(--small); }
+.command button { flex: none; }
+.run-missing { position: relative; z-index: 1; display: grid; gap: 4px; }
+.config-pick { display: flex; flex-direction: column; gap: 2px; font-size: var(--small); color: var(--muted); max-width: 420px; margin-top: 16px; }
+.config-pick + p { margin-top: 6px; }
+.notice { position: absolute; inset: 0; display: grid; align-content: center; gap: 8px; padding: 16px 24px; background: var(--surface); color: var(--text); overflow: auto; }
+.notice p { font-size: var(--body); color: var(--text); }
+.cost { color: var(--muted); margin: 0 0 12px; max-width: 90ch; }
+.cost b { color: var(--text); }
+.slider { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: var(--small); align-items: center; }
+.slider input { grid-column: 1 / -1; grid-row: 2; width: 100%; accent-color: var(--accent); margin: 0; }
+.slider input[type="color"] { width: 48px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; }
+.slider output { grid-column: 2; grid-row: 1; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* Configs */
+.configs { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 24px var(--gap); }
+.config { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.config h3 { margin-top: 8px; font-size: var(--small); color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.config-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.config-head h2 { margin-right: auto; }
+.badge { font-size: var(--small); font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--text); border: 1px solid var(--accent); }
+.badge.quiet { background: none; border-color: var(--line); color: var(--muted); font-weight: 400; }
+.methods { list-style: none; padding: 0; display: grid; gap: 2px; font-size: var(--small); }
+.changed { font-size: var(--small); color: var(--accent); }
+.changed::before { content: "● "; }
+.facts dt[title] { text-decoration: underline dotted; cursor: help; }
+.verdict { border-left: 3px solid var(--accent); padding: 4px 0 4px 10px; font-weight: 600; margin-top: 4px; }
+.config details { padding-top: 12px; margin-top: 4px; }
+.table-wrap { overflow-x: auto; max-width: 100%; }
+table { border-collapse: collapse; font-size: var(--small); font-variant-numeric: tabular-nums; }
+caption { text-align: left; color: var(--muted); padding-bottom: 6px; }
+th, td { text-align: left; vertical-align: top; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); }
+thead th { font-weight: 600; white-space: nowrap; }
+.stages code { font-size: 12px; overflow-wrap: anywhere; }
+
+/* Compare */
+.compare-table { width: 100%; }
+.compare-table th[scope="row"] { font-weight: 400; min-width: 260px; max-width: 420px; }
+.compare-table th[scope="row"] span { display: block; }
+.compare-table td { min-width: 120px; }
+.compare-table .group th { font-weight: 600; font-size: var(--body); padding-top: 20px; }
+.mark { font-weight: 600; }
+.mark.better { color: var(--accent); }
+.mark.worse { color: var(--muted); }
+
 @media (max-width: 960px) {
   .stage { grid-template-columns: 1fr; }
   .step { grid-template-columns: 1fr; gap: 16px; }
@@ -188,6 +235,8 @@ code { font: 0.92em ui-monospace, "SF Mono", Menlo, monospace; background: var(-
   .bar { gap: 8px 12px; }
   .bar .primary { margin-left: auto; }
   .screens.two { grid-template-columns: 1fr; }
+  .compare-table th[scope="row"] { min-width: 170px; }
+  .compare-table td { min-width: 96px; }
 }
 @media (max-width: 480px) {
   .brand { display: none; }

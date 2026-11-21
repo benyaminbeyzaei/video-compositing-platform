@@ -1,8 +1,13 @@
 // The Stage: the existing live page (web/, ?embed=1) in a frame, with labelled controls. The controls send the page's
-// own keys into the frame (same origin) and read back the `state` messages the page posts.
-import { esc, url, find, allVersions, versionLabel, selection, choose } from './app.js';
+// own keys into the frame (same origin) and read back the `state` messages the page posts. A live config takes the object
+// from a camera or a test video (web/README.md, Live object): the frame is loaded with ?live= and the key's settings are
+// sent as `live` messages.
+import { esc, url, find, selection, choose, chooseConfig, configOf, configOptions, visible, runName, versionLabel, missingText,
+  getCatalog } from './app.js';
+import { costLine } from './configs.js';
 
 let frame = null, state = {}, beforePlain = { shadow: null, mask: null, occlusion: null, light: null };  // beforePlain: the four switches as they were before Plain composite
+let loadedKey = null, keepPlace = null, liveSynced = false;  // what the frame was loaded with; the place to restore after a reload
 const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Semicolon', 'Quote', 'Digit9', 'Digit0', 'KeyL',
   'BracketLeft', 'BracketRight', 'Minus', 'Equal', 'Comma', 'Period', 'Digit7', 'Digit8', 'KeyP', 'KeyR']);
 
@@ -12,9 +17,40 @@ function key(type, code, shiftKey = false) {
 }
 const press = code => { key('keydown', code); key('keyup', code); };
 
-const options = (shelf, chosen) => allVersions(shelf).map(({ item, v }) =>
-  `<option value="${esc(v.name)}"${v.name === chosen ? ' selected' : ''}>${esc(item.title)}${item.versions.length > 1 ? ` (${versionLabel(v)})` : ''}</option>`).join('');
+const isLive = name => !!name?.startsWith('live:');
+const SECURE = 'The camera needs a secure page: open the studio on localhost or 127.0.0.1 (through an SSH tunnel from another machine), not on a network address over plain http.';
+function liveAddress(name) {
+  const id = name.slice(5);
+  return id === 'camera' ? 'camera' : url(getCatalog().live_sources.find(s => s.id === id).path);
+}
+const frameObj = () => isLive(selection.obj) ? 'live' : selection.obj;
+const frameKey = () => isLive(selection.obj) ? `${liveAddress(selection.obj)}|${configOf(selection.config).live?.method ?? 'chroma'}` : 'prepared';
 
+// Options for a config: rendered and older versions, the config's run of each video (or a note that it is missing),
+// and for a live config the live sources instead of prepared objects.
+function options(shelf, chosen) {
+  const catalog = getCatalog(), live = configOf(selection.config).kind === 'live';
+  const opt = (value, label) => `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}>${esc(label)}</option>`;
+  const html = catalog[shelf === 'bg' ? 'backgrounds' : 'objects'].flatMap(item => {
+    const list = visible(item), several = list.length > 1 || item.video;
+    const rows = list.map(v => opt(v.name, `${item.title}${several ? ` (${versionLabel(v)})` : ''}`));
+    if (item.video && !list.some(v => v.config) && !(shelf === 'obj' && live)) rows.push(opt(runName(item), `${item.title} (from video, not prepared yet)`));
+    return rows;
+  }).join('');
+  return shelf === 'bg' || !live ? html : `<optgroup label="Live: cut out on every frame">${opt('live:camera', 'Camera')}${
+    catalog.live_sources.map(s => opt('live:' + s.id, s.title)).join('')}</optgroup><optgroup label="Prepared objects">${html}</optgroup>`;
+}
+
+// The object must suit the config: a live config gets a live source in place of a prepared run, a prepared one a prepared object.
+function normalize() {
+  const catalog = getCatalog(), live = configOf(selection.config).kind === 'live';
+  selection.bg ??= catalog.backgrounds[0].versions[0].name;
+  const o = isLive(selection.obj) ? null : find('obj', selection.obj);
+  if (live && !isLive(selection.obj) && (!o?.v || o.v.config)) selection.obj = 'live:' + catalog.live_sources[0].id;
+  if (!live && (isLive(selection.obj) || !o)) selection.obj = catalog.objects[0].versions[0].name;
+  choose('obj', selection.obj);
+}
+const writeHash = () => history.replaceState(null, '', `#stage/${selection.bg}/${selection.obj}/${selection.config}`);
 const SWITCHES = [  // [id, label, hint, hint when the switch cannot act on this pair]
   ['shadow', 'Shadow', '', ''],
   ['occlusion', 'Hide behind things', 'From the depth picture.', 'This background has no depth for hiding.'],
@@ -32,23 +68,25 @@ const SETUP = [  // [label, key down, label down, key up, label up]
 
 function referenceFor(bgName, objName) {
   const b = find('bg', bgName);
-  return b?.v.reference && b.item.reference_object === objName ? b.v.reference : null;
+  return b?.v?.reference && b.item.reference_object === objName ? b.v.reference : null;
 }
 
-export function renderStage(main, catalog) {
-  selection.bg ??= catalog.backgrounds[0].versions[0].name;
-  selection.obj ??= catalog.objects[0].versions[0].name;
+export function renderStage(main) {
+  normalize();
   choose('bg', selection.bg);
-  history.replaceState(null, '', `#stage/${selection.bg}/${selection.obj}`);
+  writeHash();
   state = {};
+  loadedKey = null;
   main.innerHTML = `<h1 class="sr-only">Stage</h1><div class="stage"><div>
   <div class="pickers">
+    <label>Config<select id="pick-config">${configOptions(selection.config)}</select></label>
     <label>Background<select id="pick-bg">${options('bg', selection.bg)}</select></label>
     <label>Object<select id="pick-obj">${options('obj', selection.obj)}</select></label>
   </div>
+  <p class="small cost" id="cost"></p>
   <div class="screens" id="screens">
-    <figure class="screen"><iframe id="frame" title="The object on the background, live"
-      src="../web/?embed=1&normals=model&bg=${encodeURIComponent(selection.bg)}&obj=${encodeURIComponent(selection.obj)}"></iframe></figure>
+    <figure class="screen"><iframe id="frame" title="The object on the background, live"></iframe>
+      <div class="notice" id="notice" role="status" hidden></div></figure>
     <figure class="screen" id="ref" hidden><video muted loop playsinline aria-label="Reference render"></video>
       <figcaption>Reference: Blender’s render, on its own walk</figcaption></figure>
   </div>
@@ -71,6 +109,13 @@ export function renderStage(main, catalog) {
     </div>
     <p><span id="turn">The scene’s own light.</span> <button type="button" data-press="KeyL">Reset (L)</button></p>
   </fieldset>
+  <fieldset id="live-panel" hidden><legend>Live key</legend>
+    <label class="slider">Backdrop colour<input type="color" data-live="key" value="#00b140"><output></output></label>
+    <label class="slider">See-through below<input type="range" data-live="t1" min="0" max="0.5" step="0.01"><output></output></label>
+    <label class="slider">Fully object above<input type="range" data-live="t2" min="0" max="1" step="0.01"><output></output></label>
+    <label class="slider">Green spill removed<input type="range" data-live="spill" min="0" max="1" step="0.05"><output></output></label>
+    <p>Each pixel’s colour distance to the backdrop decides how see-through it is: raise the first for an uneven backdrop, lower the second if the object turns see-through.</p>
+  </fieldset>
   <fieldset id="show"><legend>Show</legend>
     ${SWITCHES.map(([id, label, hint]) => `<label class="switch"><input type="checkbox" data-switch="${id}"> ${label}<span>${hint}</span></label>`).join('')}
     <label class="switch"><input type="checkbox" id="reference"> Reference beside it<span id="ref-hint"></span></label>
@@ -86,10 +131,16 @@ export function renderStage(main, catalog) {
   </details>
 </div></div>`;
   frame = document.getElementById('frame');
-  showReference();
+  apply();
 
-  main.querySelector('#pick-bg').addEventListener('change', e => pick('bg', e.target.value));
-  main.querySelector('#pick-obj').addEventListener('change', e => pick('obj', e.target.value));
+  main.querySelector('#pick-config').addEventListener('change', e => { chooseConfig(e.target.value); apply(); });
+  main.querySelector('#pick-bg').addEventListener('change', e => { choose('bg', e.target.value); apply(); });
+  main.querySelector('#pick-obj').addEventListener('change', e => { choose('obj', e.target.value); apply(); });
+  main.querySelector('#live-panel').addEventListener('input', e => {
+    const name = e.target.dataset.live, value = name === 'key' ? e.target.value.slice(1) : +e.target.value;
+    e.target.nextElementSibling.textContent = name === 'key' ? e.target.value : value;
+    frame.contentWindow.postMessage({ type: 'live', settings: { [name]: value } }, location.origin);
+  });
   main.querySelectorAll('[data-press]').forEach(b => b.addEventListener('click', () => press(b.dataset.press)));
   main.querySelectorAll('[data-hold]').forEach(b => {  // held: keydown until the pointer lets go; a keyboard click moves a short step
     const up = () => key('keyup', b.dataset.hold);
@@ -116,12 +167,40 @@ export function renderStage(main, catalog) {
   });
 }
 
-function pick(shelf, name) {
-  choose(shelf, name);
-  history.replaceState(null, '', `#stage/${selection.bg}/${selection.obj}`);
+// After any pick: the lists, the cost line and the live panel follow; the frame switches in place, or reloads (keeping the
+// object's place) when the live source changes; a missing run or an insecure page for the camera shows a notice instead.
+function apply() {
+  normalize();
+  writeHash();
   document.getElementById('saved').hidden = true;
-  frame.contentWindow.switchTo?.(selection.obj, selection.bg);
+  for (const shelf of ['bg', 'obj']) document.getElementById(`pick-${shelf}`).innerHTML = options(shelf, selection[shelf]);
+  document.getElementById('pick-config').value = selection.config;
+  const c = configOf(selection.config);
+  document.getElementById('cost').innerHTML = `<b>${esc(c.title)}</b> (${c.kind === 'live' ? 'Live' : 'Prepared'}): ${esc(costLine(c))} <a href="#configs/${esc(c.name)}">Details</a>`;
+  document.getElementById('live-panel').hidden = !isLive(selection.obj);
   showReference();
+  const b = find('bg', selection.bg), o = isLive(selection.obj) ? null : find('obj', selection.obj);
+  const notice = document.getElementById('notice');
+  notice.hidden = false;
+  if (b && !b.v) return void (notice.innerHTML = missingText('bg', b.item));
+  if (o && !o.v) return void (notice.innerHTML = missingText('obj', o.item));
+  if (selection.obj === 'live:camera' && !isSecureContext) return void (notice.innerHTML = `<p>${SECURE}</p>`);
+  notice.hidden = true;
+  if (frameKey() === loadedKey) return frame.contentWindow.switchTo?.(frameObj(), selection.bg);
+  if (state.x !== undefined) keepPlace = { x: state.x, z: state.z };
+  state = {};
+  liveSynced = false;
+  loadedKey = frameKey();
+  const live = isLive(selection.obj) ? `&live=${encodeURIComponent(liveAddress(selection.obj))}&method=${encodeURIComponent(c.live?.method ?? 'chroma')}`
+    : `&obj=${encodeURIComponent(selection.obj)}`;
+  frame.src = `../web/?embed=1&normals=model&bg=${encodeURIComponent(selection.bg)}${live}`;
+}
+
+function liveProblem(error) {  // the camera's refusals in plain words
+  if (/NotAllowed|Permission|denied/i.test(error)) return 'The camera was refused. Allow it for this site in the browser (the icon in the address bar), then choose Camera again, or choose the test video.';
+  if (/NotFound|NotReadable|Could not start/i.test(error)) return 'No camera was found, or another program is using it. Choose the test video instead.';
+  if (/secure page/.test(error)) return SECURE;
+  return `The live object could not start: ${error}`;
 }
 
 function showReference() {
@@ -139,7 +218,7 @@ function showReference() {
 }
 
 function estimatedText(s) {
-  const b = find('bg', s.bg)?.v, o = find('obj', s.obj)?.v;
+  const b = find('bg', s.bg)?.v, o = s.obj === 'live' ? { kind: 'live' } : find('obj', s.obj)?.v;
   if (!b || !o) return '';
   const parts = [];
   if (b.kind === 'estimated') {
@@ -153,6 +232,7 @@ function estimatedText(s) {
   else if (s.setup?.sun_default) parts.push('the sun’s direction (a default until you turn the light)');
   if (s.setup?.shadow_default) parts.push('the shadow’s darkness (a default)');
   if (o.kind === 'estimated') parts.push('the object’s cut-out and foot point');
+  if (o.kind === 'live') parts.push('the object’s cut-out and foot point, keyed live on every frame');
   return parts.length ? `Estimated in this pair: ${parts.join(', ')}.` : 'Nothing estimated: camera, depth, light and cut-out all come from the render.';
 }
 
@@ -162,13 +242,31 @@ function update(s) {
   if (!pos) return;
   error.hidden = !state.error;
   error.textContent = state.error ? `The page reports: ${state.error}` : '';
-  if (state.x === undefined || !find('bg', state.bg) || !find('obj', state.obj)) return;
-  if (state.bg !== selection.bg || state.obj !== selection.obj) {  // a failed switch fell back to the pair on screen
-    selection.bg = state.bg; selection.obj = state.obj;
-    choose('obj', state.obj);
-    document.getElementById('pick-bg').value = state.bg;
-    document.getElementById('pick-obj').value = state.obj;
-    history.replaceState(null, '', `#stage/${selection.bg}/${selection.obj}`);
+  const notice = document.getElementById('notice');
+  if (isLive(selection.obj) && state.error && state.obj !== 'live') {  // the live source never started: say why over the picture
+    notice.innerHTML = `<p>${esc(liveProblem(state.error))}</p>`;
+    notice.hidden = false;
+  }
+  if (state.x === undefined || !find('bg', state.bg)?.v || !(state.obj === 'live' || find('obj', state.obj)?.v)) return;
+  if (keepPlace && state.bg === selection.bg) {  // after a reload: back to where the object stood
+    Object.assign(frame.contentWindow.state, keepPlace);
+    keepPlace = null;
+  }
+  if (state.live && !liveSynced) {  // the key's settings as the page has them
+    liveSynced = true;
+    for (const input of document.querySelectorAll('[data-live]')) {
+      const v = state.live.settings[input.dataset.live];
+      input.value = input.type === 'color' ? '#' + v : v;
+      input.nextElementSibling.textContent = input.value;
+    }
+  }
+  if (notice.hidden && (state.bg !== selection.bg || state.obj !== frameObj())) {  // a failed switch fell back to the pair on screen
+    selection.bg = state.bg;
+    if (state.obj !== 'live') selection.obj = state.obj;
+    choose('obj', selection.obj);
+    document.getElementById('pick-bg').value = selection.bg;
+    document.getElementById('pick-obj').value = selection.obj;
+    writeHash();
     showReference();
   }
   pos.textContent = `Position: ${state.x.toFixed(2)} m ${state.x < 0 ? 'left' : 'right'}, ${state.z.toFixed(2)} m away · ` +
@@ -205,7 +303,7 @@ addEventListener('message', e => { if (frame && e.source === frame.contentWindow
 // The page's keys work anywhere on the Stage view, not only with the frame focused.
 for (const type of ['keydown', 'keyup']) addEventListener(type, e => {
   if (!frame?.isConnected || !KEYS.has(e.code) || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (type === 'keydown' && e.target.closest?.('select, textarea, input[type="range"]')) return;
+  if (type === 'keydown' && e.target.closest?.('select, textarea, input[type="range"], input[type="color"]')) return;
   e.preventDefault();
   if (type === 'keydown' && e.code === 'KeyP') return document.getElementById('save').click();
   key(type, e.code, e.shiftKey);

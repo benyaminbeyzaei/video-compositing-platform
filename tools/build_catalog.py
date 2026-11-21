@@ -1,19 +1,28 @@
 """Writes data/catalog/catalog.json and the small media the studio client (app/) shows.
 
-What to list, titles, descriptions and which items are two versions of one scene come from app/catalog.config.json;
-the facts (sizes, frame counts, camera, confidence, warnings, light) are read from each item's folder in data/.
-Reads only data/clips and data/prepared; writes only data/catalog. Safe to rerun: media newer than their inputs are kept.
+What to list, titles, descriptions, each item's input video and older versions come from app/catalog.config.json;
+the facts (sizes, frame counts, camera, confidence, warnings, light) are read from each version's folder in data/: a
+rendered clip, an older prepared folder, or a run of a config (data/runs/<config>/<video>/, prep/run.py). Also gathers
+every config in configs/ with its stages, the cost of its runs, its result file (results/<config>.<bench>.json) and the
+scores' explanations from docs/EVALUATION.md. Reads data/clips, data/prepared and data/runs; writes data/catalog, and
+lists every run for the live page in web/clips.local.json and web/clips/<run>.json as prep/run.py does (both
+git-ignored), so runs made in another checkout open here too. Safe to rerun: media newer than their inputs are kept.
 
     .venv/bin/python tools/build_catalog.py
 """
+import fnmatch
 import json
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).parent))
+from evaluate import BETTER  # noqa: E402  which way is better for every score
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / 'data'
@@ -25,7 +34,13 @@ ACCENT = (64, 132, 255)
 made = 0
 
 
-def folder(name):  # a page name: data/clips/<name> if it exists, else data/prepared/<name>
+RUNS = DATA / 'runs'
+
+
+def folder(name):  # a page name: a run <config>.<video> is data/runs/<config>/<video>; else data/clips/<name>, else data/prepared/<name>
+    config, _, video = name.partition('.')
+    if video and (RUNS / config / video).is_dir():
+        return RUNS / config / video
     d = DATA / 'clips' / name
     return d if d.is_dir() else DATA / 'prepared' / name
 
@@ -370,33 +385,141 @@ def obj(name, item, box):
     return v
 
 
+def list_runs():
+    """Every run in data/runs/ as {(config, video): page name}; lists them for the live page like prep/run.py's make_run."""
+    runs, entries = {}, []
+    for f in sorted(RUNS.glob('*/*/run.json')):
+        r = json.loads(f.read_text())
+        name, d = f'{r["config"]}.{r["video"]}', f.parent
+        runs[r['config'], r['video']] = name
+        entries.append({'name': name, 'path': rel(d), 'kind': 'object' if (d / 'object_sheet.png').exists() else 'background'})
+        depth = d / 'depth' / '0000.json'
+        scale = json.loads(depth.read_text()).get('inv_zc_max') if depth.exists() else None
+        inputs = DATA / 'inputs' / f'{r["video"]}.json'
+        setup = json.loads(inputs.read_text()).get('setup') if inputs.exists() else None
+        page = {**({'depth': {'inv_zc_max': scale}} if scale else {}), **({'setup': setup} if setup else {})}
+        settings = ROOT / 'web' / 'clips' / f'{name}.json'
+        old = json.loads(settings.read_text()) if settings.exists() else {}
+        if page and {**old, **page} != old:
+            settings.write_text(json.dumps({**old, **page}))
+    local = ROOT / 'web' / 'clips.local.json'
+    listed = json.loads(local.read_text()) if local.exists() else []
+    names = {e['name'] for e in entries}
+    merged = [e for e in listed if e['name'] not in names] + entries
+    if merged != listed:
+        local.write_text(json.dumps(merged, indent=1))
+    return runs
+
+
+def score_texts():
+    """{score: one line} from the table under "The scores" in docs/EVALUATION.md; a cell may name several scores or use *."""
+    texts = {}
+    for line in (ROOT / 'docs' / 'EVALUATION.md').read_text().splitlines():
+        cells = [c.strip() for c in line.strip().strip('|').split('|')]
+        if len(cells) != 3 or not cells[0].startswith('`'):
+            continue
+        for k in BETTER:
+            if any(fnmatch.fnmatch(k, pattern) for pattern in re.findall(r'`([^`]+)`', cells[0])):
+                texts.setdefault(k, cells[2].replace('`', ''))
+    return texts
+
+
+def resolve(config, default):
+    """The stages of a config with no run or result yet, as prep/run.py resolves them (without its checks and the methods'
+    default params): the default's entry for a stage it does not name or names with the default's method."""
+    stages = {}
+    for s, base in default.items():
+        if config.get('kind') == 'live' and s in ('matte', 'normals'):  # a live object is cut out by the page
+            continue
+        e = config.get('stages', {}).get(s, {})
+        base = base if e.get('method', base['method']) == base['method'] else {}
+        stages[s] = {'method': e.get('method', base.get('method')), 'params': {**base.get('params', {}), **e.get('params', {})},
+                     'runtime': e.get('runtime', base.get('runtime', 'local'))}
+    return stages
+
+
+def machine_name(m):
+    cpu = re.sub(r'\((R|TM)\)', '', m['cpu']).replace('  ', ' ').strip()
+    return f'{cpu}, {m["gpu"]}' if m.get('gpu') else f'{cpu}, no GPU'
+
+
+def configs(runs, settings):
+    """Every configs/<name>.json, the default first: its stages (marked where they differ from the default), its runs by
+    video, the cost of its runs of the cost case and its result."""
+    files = sorted((ROOT / 'configs').glob('*.json'), key=lambda f: (f.stem != 'default', f.stem))
+    default = None
+    out = []
+    for f in files:
+        raw = json.loads(f.read_text())
+        result_file = ROOT / 'results' / f'{f.stem}.{settings["bench"]}.json'
+        result = json.loads(result_file.read_text()) if result_file.exists() else None
+        run_files = sorted(RUNS.glob(f'{f.stem}/*/run.json'))
+        resolved = (result or {}).get('resolved') or (json.loads(run_files[0].read_text())['resolved'] if run_files else None)
+        stages = (resolved or {}).get('stages') or resolve(raw, default or {s: {**e, 'runtime': 'local'} for s, e in raw['stages'].items()})
+        if default is None:
+            default = stages
+        given = raw.get('stages', {})
+        rows = [{'stage': s, **e, 'differs': s in given and (e['method'] != default[s]['method'] or e['runtime'] != default[s]['runtime']
+                                                            or any(e['params'].get(k) != default[s]['params'].get(k) for k in given[s].get('params', {})))}
+                for s, e in stages.items()]
+        records = []
+        for video in settings['cost_case'].values():
+            run = RUNS / f.stem / video / 'run.json'
+            if run.exists():
+                records += json.loads(run.read_text())['cost']['stages']
+        cost = None
+        if records:
+            slow = max(records, key=lambda r: r['seconds'])
+            cost = {'seconds': round(sum(r['seconds'] for r in records), 2), 'peak_mb': max(r['peak_mb'] for r in records),
+                    'slowest': {'stage': slow['stage'], 'seconds': slow['seconds']},
+                    'devices': sorted({r['device'] for r in records}),
+                    'machines': sorted({machine_name(r['machine']) for r in records}),
+                    'stages': [{k: r.get(k) for k in ('stage', 'method', 'params', 'runtime', 'seconds', 'seconds_per_frame',
+                                                      'peak_mb', 'device')} | {'machine': machine_name(r['machine'])} for r in records]}
+        out.append({'name': f.stem, 'title': raw.get('title', f.stem), 'description': raw.get('description', ''),
+                    'kind': raw.get('kind', 'prepared'), 'untested': bool(raw.get('untested')), 'stages': rows,
+                    'live': raw.get('live'), 'runs': {v: n for (c, v), n in runs.items() if c == f.stem}, 'cost': cost,
+                    'result': result and {'bench': result['bench'], 'date': result['date'], 'machine': machine_name(result['machine']),
+                                          'summary': result['summary'], 'real_time': result['real_time']}})
+    return out
+
+
 def main():
     config = json.loads(CONFIG.read_text())
+    runs = list_runs()
     pages = {e if isinstance(e, str) else e['name'] for f in ['web/clips.json', 'web/clips.local.json']
              if (ROOT / f).exists() for e in json.loads((ROOT / f).read_text())}
     catalog = {'backgrounds': [], 'objects': []}
     for shelf, make in [('backgrounds', background), ('objects', obj)]:
         for item in config[shelf]:
             versions = []
+            # the older versions named in the config, then this item's video as each config's run processed it
+            names = item.get('versions', []) + [n for (c, v), n in runs.items() if v == item.get('video')]
             if shelf == 'objects':
-                box = object_box([n for n in item['versions'] if (folder(n) / 'clip.json').exists()])
-            for name in item['versions']:
+                box = object_box([n for n in names if (folder(n) / 'clip.json').exists()])
+            for name in names:
                 if not (folder(name) / 'clip.json').exists():
                     print(f'skipped {name}: no {rel(folder(name))}/clip.json', file=sys.stderr)
                     continue
                 if name not in pages:
                     print(f'warning: {name} is not in web/clips.json or web/clips.local.json, the stage cannot open it',
                           file=sys.stderr)
-                versions.append(make(name, item) if shelf == 'backgrounds' else make(name, item, box))
+                v = make(name, item) if shelf == 'backgrounds' else make(name, item, box)
+                if folder(name).parent.parent == RUNS:
+                    v['config'] = name.split('.')[0]
+                versions.append(v)
             if versions:
                 catalog[shelf].append({**{k: item[k] for k in ['id', 'title', 'description']},
-                                       'tags': item.get('tags', []),
+                                       'video': item.get('video'), 'tags': item.get('tags', []),
                                        'reference_object': item.get('reference_object'), 'versions': versions})
+    texts = score_texts()
+    catalog.update(configs=configs(runs, config), live_sources=config['live_sources'], bench=config['bench'], cost_case=config['cost_case'],
+                   scores={k: {'better': way, 'text': texts.get(k, '')} for k, way in BETTER.items()})
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / 'catalog.json').write_text(json.dumps(catalog, indent=1))
     n = sum(len(i['versions']) for s in ('backgrounds', 'objects') for i in catalog[s])
     print(f'{rel(OUT / "catalog.json")}: {len(catalog["backgrounds"])} backgrounds, {len(catalog["objects"])} objects, '
-          f'{n} versions; {made} media files made')
+          f'{n} versions, {len(catalog["configs"])} configs, {len(runs)} runs; {made} media files made')
 
 
 if __name__ == '__main__':
