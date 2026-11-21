@@ -4,6 +4,7 @@
 # predicts, zc_ground = h / (q cos theta + sin theta) (render/README.md). Method "agree" (the default, chosen by
 # prep/score_depth.py, prep/README.md): Apple DepthPro (the camera stage has already run it on the plate) and Depth Anything
 # V2 Large (relative), each mapped to 1/zc by a monotone curve through the ground's rows, then their mean 1/zc. Method
+# "agree2" (plan 030, untested): "agree" with Apple's Depth Pro 2 in DepthPro's place. Method
 # "fit" (plan 012): Depth Anything V2 Metric Outdoor Base, 1/zc = a / d + b over the lower 40 % of the picture. The camera
 # is camera.json's, with f and theta_deg from the saved set-up (prep/run.py passes the video's, else web/clips/<page name>.json).
 import json, os
@@ -12,7 +13,7 @@ import numpy as np
 from scipy.ndimage import median_filter
 from scipy.optimize import isotonic_regression
 
-from models import DAV2_LARGE, ROOT, dav2_cached, depthpro_cached
+from models import DAV2_LARGE, DEPTHPRO2, ROOT, dav2_cached, depthpro2_cached, depthpro_cached
 
 GROUND = 0.4      # the lower 40% of the picture is taken as ground
 
@@ -101,22 +102,23 @@ def monotone(x, cam):
     return 1 / np.maximum(y, 1e-10)  # 1/zc <= 0: infinitely far
 
 
-def estimate(rgb, cam, cache, method=METHOD):
-    """zc of the picture by the method; prints the ground's leftover error. cache: the folder for the model's output."""
+def estimate(rgb, cam, cache, method=METHOD, size=DEPTHPRO2):
+    """zc of the picture by the method; prints the ground's leftover error. cache: the folder for the model's output.
+    size: Depth Pro 2's, for method agree2."""
     if method == "fit":
         x = 1 / np.maximum(dav2_cached(rgb, cache), 1e-6)
         a, b, err, share = fit(x, 1 / ground_zc(cam, *rgb.shape[:2]))
         print(f"fit 1/zc = {a:.5g} / d + {b:.5g} on {100 * share:.1f} % of the picture; "
               f"ground zc median error after the fit {100 * err:.2f} %")
         return 1 / np.maximum(a * x + b, 1e-10)  # 1/zc <= 0: infinitely far (sky beyond the fitted range)
-    pro = depthpro_cached(rgb, cache)[0]  # the file the camera stage wrote
+    pro = (depthpro2_cached(rgb, cache, size) if method == "agree2" else depthpro_cached(rgb, cache))[0]  # the camera stage's
     da = dav2_cached(rgb, cache, DAV2_LARGE)
     inv = [1 / monotone(1 / np.maximum(pro, 1e-6), cam),
            1 / monotone(da - da.min() + 1e-3 * np.ptp(da), cam)]  # made positive (the sky is negative); offset absorbed
     zc = 1 / np.maximum(np.mean(inv, 0), 1e-10)
     zg = ground_zc(cam, *zc.shape)
     g = ground_mask(zc, cam)
-    print(f"DepthPro and Depth Anything V2 Large, monotone remap, mean 1/zc; ground ({100 * g.mean():.1f} % of the "
+    print(f"{'Depth Pro 2' if method == 'agree2' else 'DepthPro'} and Depth Anything V2 Large, monotone remap, mean 1/zc; ground ({100 * g.mean():.1f} % of the "
           f"picture) zc median error {100 * np.median(np.abs(zc[g] / zg[g] - 1)):.2f} %")
     return zc
 

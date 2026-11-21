@@ -19,8 +19,10 @@ def error(config):
 
 def test_bad_names_are_refused():
     assert "unknown stage 'dept'" in error({"stages": {"dept": {"method": "fit"}}})
-    assert "stage depth: no method 'fitt'; methods: agree, fit" in error({"stages": {"depth": {"method": "fitt"}}})
-    assert "stage depth: runtime 'cluster' is not available" in error({"stages": {"depth": {"runtime": "cluster"}}})
+    assert "stage depth: no method 'fitt'; methods: agree, depthpro2, fit" in error({"stages": {"depth": {"method": "fitt"}}})
+    run.cluster.SETTINGS = "/nonexistent/runtimes.local.json"
+    assert "stage depth: runtime 'cluster' is not set up: copy runtimes.example.json" in error(
+        {"stages": {"depth": {"runtime": "cluster"}}})
     assert "unknown key colour" in error({"colour": 1})
     assert "stage normals: method model has no param smoth" in error({"stages": {"normals": {"params": {"smoth": 1}}}})
     assert "needs a \"live\" entry" in error({"kind": "live"})
@@ -82,6 +84,20 @@ def test_keys_are_shared_and_follow_what_changed():
     assert changed(default, newer) == ["shadow", "gbuffer", "depth"], changed(default, newer)
 
 
+def test_every_config_loads_and_the_runtime_is_not_in_the_key():
+    with tempfile.TemporaryDirectory() as tmp:
+        run.cluster.SETTINGS = f"{tmp}/runtimes.json"
+        json.dump({"cluster": {"helper": "tools/test_cluster_helper.sh"}}, open(run.cluster.SETTINGS, "w"))
+        for name in run.configs():
+            run.load_config(name)
+        assert "runtimes.local.json has no runtime 'gpu'" in error({"stages": {"depth": {"runtime": "gpu"}}})
+        gpu = run.load_config("default-gpu")
+        assert all(run.load_config(n)["untested"] for n in ("camera-moge2", "camera-geocalib", "depthpro2"))
+    assert [s for s, e in gpu["stages"].items() if e["runtime"] == "cluster"] == ["camera", "rows", "matte", "normals"]
+    assert run.keys(gpu, VIDEOS, SETTINGS) == run.keys(run.load_config("default"), VIDEOS, SETTINGS)
+    assert not gpu["untested"]
+
+
 def test_links_are_relative_and_leave_the_record_out():
     with tempfile.TemporaryDirectory() as root:
         src = f"{root}/store/rows/k1"
@@ -99,5 +115,6 @@ if __name__ == "__main__":
     test_bad_names_are_refused()
     test_defaults_are_filled_in()
     test_keys_are_shared_and_follow_what_changed()
+    test_every_config_loads_and_the_runtime_is_not_in_the_key()
     test_links_are_relative_and_leave_the_record_out()
     print("ok")

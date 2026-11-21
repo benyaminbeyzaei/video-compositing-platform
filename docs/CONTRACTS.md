@@ -39,7 +39,10 @@ Check: every key, `plate.png` of `width` x `height`, `atlas.mp4` of `atlas.width
 
 ### camera
 
-Method: `sky_and_depth`. Inputs: `plate`. Params: `cache` (default `<out>/cache`).
+Methods: `sky_and_depth`; `moge2`, `depthpro2` (the same with MoGe-2 or Depth Pro 2 in DepthPro's place: their
+estimates are keyed `moge2_plane`, `moge2_line` or `depthpro2_plane`, `depthpro2_line`; params `model` or `size`) and
+`geocalib` (estimates: `geocalib` `{f, up, gravity_uncertainty, focal_uncertainty, theta_deg, roll_deg, horizon_v}`;
+param `weights`), the last three untested (cluster only). Inputs: `plate`. Params: `cache` (default `<out>/cache`).
 
 | Output | Format |
 |---|---|
@@ -66,7 +69,8 @@ gains each in 0..100.
 
 ### rows
 
-Method: `depth_models`. Inputs: `plate`. Params: `cache`.
+Methods: `depth_models`; `depthpro2` (Depth Pro 2 in DepthPro's place, param `size`; untested, cluster only). Inputs:
+`plate`. Params: `cache`.
 
 | Output | Format |
 |---|---|
@@ -110,12 +114,13 @@ same size.
 
 ### depth
 
-Methods: `agree`, `fit`. Inputs: `plate`, `camera`. Params: `setup` or `page` (as shadow), `cache`.
+Methods: `agree`, `fit`; `depthpro2` (agree with Depth Pro 2 in DepthPro's place, recipe `agree2`, param `size`;
+untested, cluster only). Inputs: `plate`, `camera`. Params: `setup` or `page` (as shadow), `cache`.
 
 | Output | Format |
 |---|---|
 | `depth/0000.png` | the depth PNG (as `gbuffer/depth.png`), the plate's size |
-| `depth/0000.json` | `camera` (`{f, theta_deg, h}` it was made with), `recipe` (`{"method": "agree" or "fit", "version": 1}`), `inv_zc_max` (the picture's scale, 1/m; `prep/run.py` merges it as `depth: {"inv_zc_max"}` into `web/clips/<page>.json`, where the page reads it) |
+| `depth/0000.json` | `camera` (`{f, theta_deg, h}` it was made with), `recipe` (`{"method": "agree", "agree2" or "fit", "version": 1}`), `inv_zc_max` (the picture's scale, 1/m; `prep/run.py` merges it as `depth: {"inv_zc_max"}` into `web/clips/<page>.json`, where the page reads it) |
 
 Read by: the page (the metric depth test), `prep/run.py` (`inv_zc_max`), `tools/build_catalog.py`.
 Check: the picture RGB, every key, the camera plausible, a known method, `inv_zc_max` positive.

@@ -81,14 +81,15 @@ def sky_edge(plate):
     return {"horizon_v": r + 1.0, "strength_ratio": float(g[r] / max(rest.max(), 1e-9)), "span": float(span[r])}
 
 
-def estimate(plate, cache):
+def estimate(plate, cache, metric=depthpro_cached, name="depthpro"):
     """Every single estimate, keyed by method. Angles in degrees, rows in pixels (continuous, v down).
-    The depth models' outputs are kept in the folder cache, under a hash of the plate."""
+    The depth models' outputs are kept in the folder cache, under a hash of the plate. metric(plate, cache) gives the
+    metric depth and focal length (default DepthPro), keyed name_plane and name_line."""
     h, w = plate.shape[:2]
     cx, cy = w / 2, h / 2
     est = {}
 
-    depth, f = depthpro_cached(plate, cache)
+    depth, f = metric(plate, cache)
     f = float(f)
     # Point map in camera coordinates (x right, y down, z forward) for the ground rows, plane fit.
     rows = ground_rows(h)
@@ -100,10 +101,10 @@ def estimate(plate, cache):
     if n[1] > 0:  # make n point up: up has negative y in camera coordinates (y down)
         n, d = -n, -d
     theta = math.atan2(-n[2], -n[1])  # up is (0, -cos theta, -sin theta) in camera coordinates
-    est["depthpro_plane"] = {"f": f, "theta_deg": math.degrees(theta), "roll_deg": math.degrees(math.atan2(n[0], -n[1])),
+    est[f"{name}_plane"] = {"f": f, "theta_deg": math.degrees(theta), "roll_deg": math.degrees(math.atan2(n[0], -n[1])),
                              "h": abs(d), "horizon_v": cy - f * math.tan(theta), "inlier_share": float(share)}
     vh, slope = line_fit(depth)
-    est["depthpro_line"] = {"horizon_v": vh, "slope": slope}
+    est[f"{name}_line"] = {"horizon_v": vh, "slope": slope}
     est["dav2_line"] = {"horizon_v": line_fit(dav2_cached(plate, cache))[0]}
     est["sky_edge"] = sky_edge(plate)
     return est
@@ -113,7 +114,7 @@ def fov_deg(f, w):
     return math.degrees(2 * math.atan(w / 2 / f))
 
 
-def combine(est, w, h):
+def combine(est, w, h, name="depthpro"):
     """Confidence is high when a clear sky edge has a depth-based row within AGREE_PX of it, or the depth-based rows
     agree within AGREE_PX. High: f is the median of the f estimates (the default field of view when outside the usual
     range); the horizon is the sky edge when it is clear, else the median of the depth-based rows; h is the metric plane
@@ -147,24 +148,25 @@ def combine(est, w, h):
         vh = float(np.median(depth_rows))
     if high and max(rows) - min(rows) > WARN_PX:
         warnings.append(f"horizon estimates differ by {max(rows) - min(rows):.1f} px: check the horizon by hand")
-    roll = est["depthpro_plane"]["roll_deg"]
+    roll = est[f"{name}_plane"]["roll_deg"]
     if abs(roll) > 1:
         warnings.append(f"estimated roll {roll:.2f} deg; the page assumes none")
-    cam_h, scale_source = est["depthpro_plane"]["h"], "depthpro plane fit (metric depth model)"
+    cam_h, scale_source = est[f"{name}_plane"]["h"], f"{name} plane fit (metric depth model)"
     if not high:
         cam_h, scale_source = 1.6, "default 1.6 m (camera uncertain)"
     elif not 0.2 <= cam_h <= 50:
-        cam_h, scale_source = 1.6, f"default 1.6 m (depthpro gave an implausible {cam_h:.3g} m)"
+        cam_h, scale_source = 1.6, f"default 1.6 m ({name} gave an implausible {cam_h:.3g} m)"
         warnings.append("camera height not measured: set the object size by hand")
     cam = {"f": f, "cx": cx, "cy": cy, "h": cam_h, "theta_deg": math.degrees(math.atan2(cy - vh, f))}
     return cam, warnings, scale_source, fields
 
 
-def run(inputs, out, params):
+def run(inputs, out, params, metric=depthpro_cached, name="depthpro"):
+    """metric, name: another metric depth model in DepthPro's place (camera/depthpro2.py, camera/moge2.py)."""
     plate = np.asarray(Image.open(f"{inputs['plate']}/plate.png").convert("RGB"))
     h, w = plate.shape[:2]
-    est = estimate(plate, params.get("cache") or f"{out}/cache")
-    cam, warnings, scale_source, fields = combine(est, w, h)
+    est = estimate(plate, params.get("cache") or f"{out}/cache", metric, name)
+    cam, warnings, scale_source, fields = combine(est, w, h, name)
     for k, e in est.items():
         print(f"  {k:15s} " + "  ".join(f"{q}={x:.4g}" for q, x in e.items()))
     print("  camera          " + "  ".join(f"{q}={x:.4g}" for q, x in cam.items()) + f"  confidence={fields['confidence']}")
