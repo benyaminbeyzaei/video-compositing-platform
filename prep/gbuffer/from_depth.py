@@ -1,37 +1,31 @@
 # The background's surface data (G-buffer) for relighting it on the page (web/README.md, The user's light): per pixel how
 # far away it is and which way it faces, estimated once from the colour picture and frozen.
-# Run: prep/.venv/bin/python prep/gbuffer.py <clip or prepared name> [--exact] [--method agree|fit]
-#   -> <folder>/gbuffer/depth.png, normal.png (alpha: how dark the picture is, write_normals) and gbuffer.json (with the
-#      camera and recipe it was made with; with --exact: depth_exact.png, normal_exact.png from the
-#      rendered clip's depth/0000.exr instead, for comparison)
-# <folder> is data/clips/<name>/ if it exists, else data/prepared/<name>/. Depth: prep/depth.py's estimate (same method
-# choice) on plate.png (a prepared background) or background/0000.png (a rendered clip), written in the depth PNG format
-# (tools/make_depth_png.py). Normals: world space (X right, Y up, Z forward) as n * 0.5 + 0.5, from
+# G-buffer stage, from_depth method.
+# inputs: {"plate": <folder with plate.png, or a rendered clip with background/0000.png>, "camera": <folder with
+#          camera.json, or a rendered clip's clip.json>}
+# params: {"depth_method": "agree" | "fit" (metric_depth.estimate's), "exact": false (true: a rendered clip's exact
+#          depth, <plate folder>/depth/0000.exr, for comparison), "page": <page name for a saved set-up's f and theta_deg,
+#          default the out folder's name>, "cache": <default out/cache>}
+#   -> out/gbuffer/depth.png, normal.png (alpha: how dark the picture is, write_normals) and gbuffer.json (with the
+#      camera and recipe it was made with; exact: depth_exact.png, normal_exact.png) (docs/CONTRACTS.md)
+# Depth: metric_depth's estimate, written in the depth PNG format (tools/make_depth_png.py). Normals: world space (X right, Y up, Z forward) as n * 0.5 + 0.5, from
 # the depth's slope after a 5 px median (keeps edges). Ground pixels are exactly (0, 1, 0) and their depth is the flat
-# ground's where prep/depth.py's ground_mask finds the ground. Sky and anything else beyond FAR have alpha 0, "do not relight",
+# ground's where metric_depth.ground_mask finds the ground. Sky and anything else beyond FAR have alpha 0, "do not relight",
 # and an infinite depth, so they cast no shadow.
-import argparse, json, os, sys
+import json, os, sys
 
 import numpy as np
 from PIL import Image
 from scipy.ndimage import median_filter
 
-from background import ROOT
-from depth import METHOD, camera, estimate, ground_mask, ground_zc, made_with, recipe
+from metric_depth import METHOD, camera, estimate, ground_mask, ground_zc, made_with, recipe, world_points
+from models import ROOT
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from make_depth_png import depth_png, read_exr
 
+VERSION = 1
 FAR = 12.0          # metres: beyond, monocular depth is too squeezed to light from (park-v1's backdrop comes out at 13 m)
-
-
-def world_points(zc, cam):
-    """Each pixel centre's world point (X right, Y up, Z forward; camera at (0, h, 0) tilted down by theta)."""
-    h, w = zc.shape
-    v, u = np.mgrid[:h, :w] + 0.5
-    x, y = (u - cam["cx"]) * zc / cam["f"], (cam["cy"] - v) * zc / cam["f"]  # camera space, y up
-    t = np.radians(cam["theta_deg"])
-    return np.stack([x, cam["h"] + y * np.cos(t) - zc * np.sin(t), y * np.sin(t) + zc * np.cos(t)], -1)
 
 
 def one_sided(p, axis):
@@ -73,40 +67,30 @@ def write_normals(n, bright, path):
     Image.fromarray(np.dstack([rgb, alpha]).astype(np.uint8)).save(path)
 
 
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("name", help="a folder in data/clips/ or data/prepared/")
-    p.add_argument("--exact", action="store_true", help="the rendered clip's exact depth (depth/0000.exr), for comparison")
-    p.add_argument("--method", choices=["agree", "fit"], default=METHOD, help="the estimate's (prep/depth.py)")
-    a = p.parse_args()
-    folder = os.path.join(ROOT, "data", "clips", a.name)
-    if not os.path.isdir(folder):
-        folder = os.path.join(ROOT, "data", "prepared", a.name)
-    cam = camera(folder, a.name)
+def run(inputs, out, params):
+    method, exact = params.get("depth_method", METHOD), params.get("exact", False)
+    folder = inputs["plate"]
+    cam = camera(inputs["camera"], params.get("page") or os.path.basename(os.path.abspath(out)))
     picture = f"{folder}/plate.png" if os.path.exists(f"{folder}/plate.png") else f"{folder}/background/0000.png"
     rgb = np.asarray(Image.open(picture).convert("RGB"))
-    if a.exact:
+    if exact:
         zc, kind = read_exr(f"{folder}/depth/0000.exr"), "exact"
     else:
-        zc, kind = estimate(rgb, cam, f"{folder}/cache", a.method), "estimated"
+        zc, kind = estimate(rgb, cam, params.get("cache") or f"{out}/cache", method), "estimated"
     ground = ground_mask(zc, cam)
     n = normals(zc, cam, ground)
     zc = np.where(ground, ground_zc(cam, *zc.shape), zc)
     zc[~np.any(n != 0, -1)] = 1e10  # no surface to light casts no shadow either (estimated sky is not far enough)
-    suffix = "_exact" if a.exact else ""
-    out = os.path.join(folder, "gbuffer")
+    suffix = "_exact" if exact else ""
+    out = os.path.join(out, "gbuffer")
     os.makedirs(out, exist_ok=True)
     inv_max = depth_png(zc, f"{out}/depth{suffix}.png")
     write_normals(n, brightness(rgb, ground), f"{out}/normal{suffix}.png")
     info_path = f"{out}/gbuffer.json"
     info = json.load(open(info_path)) if os.path.exists(info_path) else {}
     info[kind] = {"inv_zc_max": inv_max, "depth": f"depth{suffix}.png", "normal": f"normal{suffix}.png",
-                  "camera": made_with(cam), **({} if a.exact else {"recipe": recipe(a.method)})}  # prep/pair.py makes it again when either changes
+                  "camera": made_with(cam), **({} if exact else {"recipe": recipe(method)})}  # prep/pair.py makes it again when either changes
     json.dump(info, open(info_path, "w"), indent=1)
     ground = np.all(n == [0, 1, 0], -1).mean()
     print(f"{out}: {kind}; ground {100 * ground:.1f} %, no normal {100 * (~np.any(n != 0, -1)).mean():.1f} %, "
           f"other {100 * (np.any(n != 0, -1).mean() - ground):.1f} % of the picture")
-
-
-if __name__ == "__main__":
-    main()

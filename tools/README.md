@@ -72,7 +72,7 @@ node tools/occlusion_pass.mjs --obj eval-park-obj --bg eval-park-bg --port 8000 
 
 ## Light estimate
 
-Moved to `prep/light.py` (plan 019), where plain videos are prepared: `prep/README.md`, Light over time. `estimate_light.py` and `?light=estimated` are gone.
+Moved to the light stage, `prep/light/ground_ratio.py` (plan 019; plan 026 made it a stage), where plain videos are prepared: `prep/README.md`, Light over time. `estimate_light.py` and `?light=estimated` are gone.
 
 ## Studio client
 

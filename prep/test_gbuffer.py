@@ -1,11 +1,12 @@
-# Self-check of prep/gbuffer.py: a tilted plane seen by a known camera gives its own normal; the flat ground gives exactly
+# Self-check of prep/gbuffer/from_depth.py: a tilted plane seen by a known camera gives its own normal; the flat ground gives exactly
 # (0, 1, 0); the sky gives no normal. Run: prep/.venv/bin/python prep/test_gbuffer.py
 import os, sys
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gbuffer import ground_mask, normals, world_points
+from gbuffer.from_depth import normals
+from metric_depth import ground_mask, world_points
 
 CAM = {"f": 600.0, "cx": 160, "cy": 90, "h": 1.6, "theta_deg": 10}
 

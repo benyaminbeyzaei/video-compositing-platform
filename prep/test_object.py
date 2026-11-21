@@ -5,7 +5,8 @@ import os, sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from object import backdrop, foot_and_height, key_alpha
+from matte import foot_and_height
+from matte.key import backdrop, key_alpha
 
 H = W = 128
 

@@ -1,4 +1,4 @@
-# Scores prep/shadow.py on our rendered stills with a known sun: the five park-sunturn-v1 stills (the park with the sun
+# Scores the shadow stage (prep/shadow/scene.py) on our rendered stills with a known sun: the five park-sunturn-v1 stills (the park with the sun
 # turned 0 to 60 deg) and the five depth-test-v1 scenes, each treated as a plain picture: the tool reads the picture, the
 # ground rows and the metric depth made from the depth models' cached outputs (data/prepared/p021-depth-test/), and a
 # camera (the true one). Prints one table row per still; with --masks also writes each mask over the picture to data/out/p025/.
@@ -10,9 +10,10 @@ import argparse, json, os
 import numpy as np
 from PIL import Image
 
-from background import ROOT
-from depth import monotone, rows_from_models
-from shadow import analyse, angle_diff, sun_angles
+from metric_depth import monotone
+from models import ROOT
+from rows.depth_models import rows_from_models
+from shadow.scene import analyse, angle_diff, sun_angles
 
 CLIPS, CACHE = f"{ROOT}/data/clips", f"{ROOT}/data/prepared/p021-depth-test"
 SCENES = ["park-v1", "two-trunks", "bench-box", "pole-bush", "low-wide"]
@@ -20,7 +21,7 @@ TRUE_SHADOW = json.load(open(f"{ROOT}/web/clips/park-v1.json"))["shadow"]  # mea
 
 
 def model_inputs(scene):
-    """DepthPro's and Depth Anything V2 Large's outputs as values growing with 1/zc, as prep/depth.py makes them."""
+    """DepthPro's and Depth Anything V2 Large's outputs as values growing with 1/zc, as prep/metric_depth.py makes them."""
     pro = np.load(f"{CACHE}/{scene}/depthpro.npz")["d"].astype(np.float64)
     da = np.load(f"{CACHE}/{scene}/dav2-large.npz")["d"].astype(np.float64)
     return 1 / np.maximum(pro, 1e-6), da - da.min() + 1e-3 * np.ptp(da)

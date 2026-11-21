@@ -86,7 +86,7 @@ def depth_grey(png, inv_zc_max, out):
 
 
 def rows_grey(png, scale, out):
-    """The ground-row PNG (prep/depth.py write_rows) as grey: the row over the picture's height, so the ground darkens
+    """The ground-row PNG (the rows stage, prep/rows/depth_models.py) as grey: the row over the picture's height, so the ground darkens
     up the picture and a thing standing on it has its base's grey; beyond the ground black."""
     if not stale(out, png):
         return
@@ -155,7 +155,7 @@ def ground_pixel(cam, x, z):
 
 
 def shadow_picture(plate, mask, cam, sun, true_sun, out):
-    """The plate with the dark ground regions prep/shadow.py found outlined, and from a ground point below the middle of
+    """The plate with the dark ground regions the shadow stage found outlined, and from a ground point below the middle of
     the picture an arrow along the shadow's direction (away from the sun): blue the estimate, dashed white the truth."""
     if not stale(out, plate, mask, plate.parent / 'clip.json', CONFIG):
         return
@@ -229,12 +229,12 @@ def background(name, item):
     v['pictures']['horizon'] = rel(o / 'horizon.jpg')
     v['code_bits'] = clip['atlas']['code_bits']
 
-    # Depth and normals: the G-buffer (prep/gbuffer.py) or, for occlusion only, depth/0000.png. A rendered clip shows its
+    # Depth and normals: the G-buffer (the gbuffer stage) or, for occlusion only, depth/0000.png. A rendered clip shows its
     # exact depth where it has one; its gbuffer/depth.png is an estimate, so it is not shown as the clip's own.
     gb_file = d / 'gbuffer' / 'gbuffer.json'
     gb = json.loads(gb_file.read_text()) if gb_file.exists() else {}
     kind = 'estimated' if prepared else 'exact'
-    # The method is recorded by prep/gbuffer.py ("recipe") and prep/depth.py (depth/0000.json); files made before
+    # The method is recorded by the gbuffer stage ("recipe") and the depth stage (depth/0000.json); files made before
     # plan 021 record none and used the old fit.
     depth_json = d / 'depth' / '0000.json'
     v['depth_method'] = (gb.get(kind, {}).get('recipe') or {}).get('method') or (

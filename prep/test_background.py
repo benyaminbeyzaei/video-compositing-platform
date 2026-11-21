@@ -5,7 +5,8 @@ import math, os, sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from background import camera_motion, combine, ground_rows, line_fit, plane_fit, sky_edge, target_size
+from camera.sky_and_depth import combine, ground_rows, line_fit, plane_fit, sky_edge
+from plate.median import camera_motion, target_size
 
 W, H, F, THETA, CAM_H = 1280, 720, 1244.44, math.radians(8), 1.6
 CX, CY = W / 2, H / 2

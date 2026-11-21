@@ -1,14 +1,44 @@
 # prep: a background from a plain video
 
-`prep/background.py` takes nothing but a video file and writes everything the live page needs for it into `data/prepared/<name>/`. It never reads a truth file.
+`prep/` prepares a background video and an object video for the live page, reading nothing but the two videos (never a truth file). `prep/pair.py` (below, From two videos to the page) runs the whole preparation; underneath, it is cut into **stages**, each with a fixed output written in `docs/CONTRACTS.md`, and each way of doing a stage is one **method** file `prep/<stage>/<method>.py`.
+
+| Side | Stage | What it makes | Methods |
+|---|---|---|---|
+| background | `plate` | clean plate, atlas video with frame code, size, frame rate, frame count, camera motion | `median` |
+| background | `camera` | focal length, principal point, height, tilt, confidence, the single estimates, warnings | `sky_and_depth` |
+| background | `light` | gain per frame and channel | `ground_ratio` |
+| background | `rows` | ground row per pixel, for going behind things without a camera | `depth_models` |
+| background | `shadow` | sun direction, shadow darkness per channel, shadow mask | `scene` |
+| background | `gbuffer` | depth and normals for relighting the background | `from_depth` |
+| background | `depth` | metric depth picture (optional, `pair.py --depth`) | `agree`, `fit` |
+| object | `matte` | frames with alpha, the picture sheet, foot point and height | `key`, `birefnet` |
+| object | `normals` | sheet of surface directions | `inflate`, `model` |
+
+Shared code: `prep/models.py` (DepthPro, Depth Anything V2 and their cache), `prep/metric_depth.py` (the metric depth tied to the camera's ground, used by shadow, gbuffer and depth), `prep/contract.py` (helpers for the checks). `prep/assemble.py` builds `clip.json`, the only file no stage owns, from the stages' JSON files; nothing else writes it.
+
+**One stage.** `prep/stage.py` runs one method and checks its output against the contract (it stops with the file and what is wrong):
+
+```bash
+prep/.venv/bin/python prep/stage.py <stage> <method> --in name=path ... --out <folder> [--params '<json>']
+prep/.venv/bin/python prep/stage.py light ground_ratio --in plate=data/prepared/p026-park-bg --in camera=data/prepared/p026-park-bg --out /tmp/light
+```
+
+The inputs are the video (`video=`) or the folders of earlier stages (`plate=`, `camera=`, `rows=`, `matte=`); `docs/CONTRACTS.md` lists each stage's inputs, params and outputs.
+
+After stages run by hand, `prep/.venv/bin/python prep/assemble.py <folder>` builds the folder's `clip.json`.
+
+**A new method.** Add `prep/<stage>/<method>.py` with `VERSION = 1` and `run(inputs, out, params)` that writes exactly the files of the stage's contract into `out`; `stage.py <stage> <method>` finds it by its file name and runs the stage's `check(out)` after it. No other file changes: the page reads the same files. To make `pair.py` use it, change the method name in its call of that stage.
+
+A prepared background folder `data/prepared/<name>/`:
 
 | File | What |
 |---|---|
 | `atlas.mp4` | the video (short side scaled down to 720 if larger, never below, even sizes; at most its first 4096 frames) on the top rows, a black band of 512 rows below it, and the frame code (twelve 32 × 32 squares, MSB first; `code_bits: 12` in `clip.json`, rendered clips have 8) at the right end of the band; same settings as `render/README.md` |
 | `plate.png` | the clean plate: per-pixel median over 30 evenly spaced frames |
+| `plate.json`, `camera.json`, `shadow.json` | the plate, camera and shadow stages' own values (`docs/CONTRACTS.md`), from which `prep/assemble.py` builds `clip.json` |
 | `clip.json` | the same shape as a rendered clip's, plus `"prepared": true`, `"input"` (the video's path, size and modification time), `"version"` (one more each time `--force` replaced the folder with another video), `"camera"` (estimated once from the plate, then frozen), `"confidence"`, `"horizon_spread_px"`, `"occlusion": "off"` when the confidence is low, `"camera_motion_px"`, `"estimates"` (every single estimate), `"scale_source"`, `"warnings"`, and the shadow's direction and darkness estimated from the plate (`"sun"`, `"sun_source"`, `"shadow"`, ...: Shadow from the scene) |
 | `light.json` | how the light changes over the video (Light over time, below): per frame the ground's gain per colour channel relative to frame 0, or `"constant": true` with no frames |
-| `cache/` | the depth models' outputs on the plate (`depthpro-<hash of the plate>.npz`, `dav2-….npz`, and from `depth.py` `depth-anything-v2-large-hf-….npz`), so a second run on the same video takes seconds |
+| `cache/` | the depth models' outputs on the plate (`depthpro-<hash of the plate>.npz`, `dav2-….npz`, and `depth-anything-v2-large-hf-….npz`; `prep/models.py`), so a second run on the same video takes seconds |
 
 ## Models and licences
 
@@ -16,11 +46,11 @@ Read on 2026-11-13 from each model's Hugging Face card and, where the card says 
 
 | model | weights from | licence, as stated | what we use it for |
 |---|---|---|---|
-| BiRefNet (general, ONNX export) | `onnx-community/BiRefNet-ONNX` (an export of `ZhengPeng7/BiRefNet`) | MIT (model card) | cutting the object out of its video (`prep/object.py`) |
-| Apple DepthPro | `apple/DepthPro-hf` | Apple's own terms, not an open-source licence: the card's text says "Apple-ASCL", its metadata tag `apple-amlr`; the upstream `apple/ml-depth-pro` README puts the weights under its `LICENSE` file (Apple sample-code terms). Read that file before any use beyond the course | focal length, tilt, camera height and a horizon row from the clean plate (`prep/background.py`); half of the default depth (`prep/depth.py`, `prep/gbuffer.py`) |
-| Depth Anything V2 Metric Outdoor Base | `depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf` | CC-BY-NC-4.0, **non-commercial**: the card states no licence; the upstream `DepthAnything/Depth-Anything-V2` README says the Base, Large and Giant models are CC-BY-NC-4.0 | a horizon row (`prep/background.py`); the depth for occlusion and the G-buffer with `--method fit` |
-| Depth Anything V2 Large | `depth-anything/Depth-Anything-V2-Large-hf` | CC-BY-NC-4.0, **non-commercial** (model card, read 2026-11-14; the upstream README agrees) | half of the default depth for occlusion and the G-buffer (`prep/depth.py`, `prep/gbuffer.py`) |
-| Depth Anything V2 Small | `depth-anything/Depth-Anything-V2-Small-hf` | Apache-2.0 (model card; the upstream README agrees) | the object's normals (`prep/normals.py --method model`) |
+| BiRefNet (general, ONNX export) | `onnx-community/BiRefNet-ONNX` (an export of `ZhengPeng7/BiRefNet`) | MIT (model card) | cutting the object out of its video (matte stage, `birefnet` method) |
+| Apple DepthPro | `apple/DepthPro-hf` | Apple's own terms, not an open-source licence: the card's text says "Apple-ASCL", its metadata tag `apple-amlr`; the upstream `apple/ml-depth-pro` README puts the weights under its `LICENSE` file (Apple sample-code terms). Read that file before any use beyond the course | focal length, tilt, camera height and a horizon row from the clean plate (camera stage); half of the default depth (`prep/metric_depth.py`: depth and gbuffer stages) and the ground rows |
+| Depth Anything V2 Metric Outdoor Base | `depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf` | CC-BY-NC-4.0, **non-commercial**: the card states no licence; the upstream `DepthAnything/Depth-Anything-V2` README says the Base, Large and Giant models are CC-BY-NC-4.0 | a horizon row (camera stage); the depth for occlusion and the G-buffer with the `fit` method |
+| Depth Anything V2 Large | `depth-anything/Depth-Anything-V2-Large-hf` | CC-BY-NC-4.0, **non-commercial** (model card, read 2026-11-14; the upstream README agrees) | half of the default depth for occlusion and the G-buffer (`prep/metric_depth.py`: depth and gbuffer stages) and the ground rows |
+| Depth Anything V2 Small | `depth-anything/Depth-Anything-V2-Small-hf` | Apache-2.0 (model card; the upstream README agrees) | the object's normals (normals stage, `model` method) |
 
 The SAM 2.1 weights in `data/weights/` (`facebook/sam2.1-hiera-large`, Apache 2.0) are no longer used since plan 020.
 
@@ -33,6 +63,7 @@ uv venv prep/.venv --python 3.12
 uv pip install --python prep/.venv/bin/python --index-strategy unsafe-best-match -r prep/requirements.txt
 prep/.venv/bin/python prep/test_background.py        # prints ok
 prep/.venv/bin/python prep/test_pair.py              # prints ok
+prep/.venv/bin/python prep/test_stage.py             # prints ok
 ```
 
 Model weights (about 2.2 GB) download into `data/weights/hf/` on the first run.
@@ -42,7 +73,9 @@ Model weights (about 2.2 GB) download into `data/weights/hf/` on the first run.
 ## Run
 
 ```bash
-prep/.venv/bin/python prep/background.py <video> <name>
+prep/.venv/bin/python prep/stage.py plate median --in video=<video> --out data/prepared/<name>
+prep/.venv/bin/python prep/stage.py camera sky_and_depth --in plate=data/prepared/<name> --out data/prepared/<name>
+prep/.venv/bin/python prep/assemble.py data/prepared/<name>        # clip.json from the stages' files
 prep/.venv/bin/python prep/score_background.py <name>   # only for our rendered clips, one line per name (below)
 ```
 
@@ -92,7 +125,7 @@ MoGe-2 and GeoCalib, the plan's first choices, are installed only from GitHub so
 
 ## Light over time
 
-`prep/light.py <prepared name>` (run by `background.py` at its end, and by `pair.py` for a background prepared before it) reads the prepared `atlas.mp4`, `plate.png` and the camera in `clip.json`, nothing else, and writes `light.json`. A few seconds.
+The light stage (`prep/light/ground_ratio.py`, run by `pair.py`) reads the plate stage's `atlas.mp4`, `plate.png`, `plate.json` and the camera in `camera.json`, nothing else, and writes `light.json`. A few seconds.
 
 - **What is estimated: brightness and colour over time.** The ground is every pixel from 2 % of the height below the estimated horizon down, leaving out plate pixels darker than 0.01 (linear). Each frame is divided by the clean plate pixel by pixel, in linear values (sRGB through a 2.2 power), and the median over the ground is taken per colour channel, so things that move, or grass in wind, do not pull it; divided by frame 0's, this is the ground's gain G per channel. A warmer or bluer light therefore tints the object. A centred 5-frame mean smooths it: it cannot lag (measured lag 0 frames on the cloud clip), a sudden change is spread over 2 frames either side. If every frame and channel stays within ±3 % of 1, the file says constant light and has no frames, so a steady clip cannot make the object flicker from noise, and the page draws exactly what it draws without the file.
 - **Sun against sky is a rule, not a measurement.** Brightness alone cannot separate them. Lit ground is sky + sun; the page assumes the sky stays and the sun changes, with the split from the shadow darkness r (per channel: sun / sky on the ground q = 1/r^2.2 − 1, measured for rendered clips, 0.65 by default, `7` `8` on the page): G = (1 + k q) / (1 + q) gives the sun strength k. A gain below the sky's own share dims the sky too, with no sun left. A weaker sun gives a fainter shadow. The page does the split, so the darkness the user sets is the one used.
@@ -120,15 +153,16 @@ Its estimated gain is within 0.026 (linear; 0.019 as an sRGB factor) of the dark
 
 ## Depth for occlusion
 
-`prep/depth.py <prepared name> <page name> [--method agree|fit]` estimates one depth picture of `plate.png`, ties it to the ground the camera in `clip.json` predicts, prints the ground's leftover error, and writes `data/prepared/<prepared name>/depth/0000.png` and its scale into `web/clips/<page name>.json` (see `web/README.md`, Occlusion).
+The depth stage (methods `agree` and `fit`, `prep/depth/`; the shared code is `prep/metric_depth.py`) estimates one depth picture of `plate.png`, ties it to the ground the camera in `camera.json` predicts, prints the ground's leftover error, and writes `depth/0000.png` into its out folder and its scale into `web/clips/<page name>.json` (see `web/README.md`, Occlusion).
 
-- **`agree` (the default, plan 021):** Apple DepthPro (the output `background.py` already cached) and Depth Anything V2 Large (relative), each mapped onto the ground by a **monotone remap**, then the mean of the two `1/zc`. The remap: the ground pixels (found as `gbuffer.py` finds them, on a first scale-and-offset fit) give, for each image row, the model's median value there and the flat ground's `1/zc` at that row; an isotonic regression (`scipy`) through those pairs maps any model value to `1/zc`, and beyond the ground's range the fit's straight line continues from the curve's ends. About 15 s with DepthPro cached (Large runs once, 12 s, cached in `cache/`); a background prepared without `background.py` runs DepthPro first, about 13 min.
+- **`agree` (the default, plan 021):** Apple DepthPro (the output the camera stage already cached) and Depth Anything V2 Large (relative), each mapped onto the ground by a **monotone remap**, then the mean of the two `1/zc`. The remap: the ground pixels (found as the gbuffer stage finds them, on a first scale-and-offset fit) give, for each image row, the model's median value there and the flat ground's `1/zc` at that row; an isotonic regression (`scipy`) through those pairs maps any model value to `1/zc`, and beyond the ground's range the fit's straight line continues from the curve's ends. About 15 s with DepthPro cached (Large runs once, 12 s, cached in `cache/`); a background without the camera stage's cache runs DepthPro first, about 13 min.
 - **`fit` (plans 012 to 020):** Depth Anything V2 Metric Outdoor Base, `1/zc_ground = a / d + b` over the lower 40 % of the picture, away from depth edges, refitted without outliers. About 20 s.
 
-The camera is the one in `clip.json`, with `f` and `theta_deg` from `"setup"` in `web/clips/<page name>.json` when the set-up was saved there. It is stored in `depth/0000.json` with the recipe (`"recipe": {"method": "agree", "version": 1}`; `VERSION` in `depth.py` goes up whenever a method's output changes); `pair.py --depth` runs `depth.py` again whenever the camera differs from the current one (a saved set-up, a new `--camera-height`) or the recipe is not the current default (a depth made with `--method fit`, an older version, or before plan 022, with no recipe), and says which of the two changed. Add the background to `web/clips.json` first (for example `{"name": "park-v1-prepared", "path": "data/prepared/park-v1"}`), then:
+The camera is the one in `camera.json` (a rendered clip: `clip.json`), with `f` and `theta_deg` from `"setup"` in `web/clips/<page name>.json` when the set-up was saved there. It is stored in `depth/0000.json` with the recipe (`"recipe": {"method": "agree", "version": 1}`; `VERSION` in `prep/metric_depth.py` goes up whenever a method's output changes); `pair.py --depth` runs the depth stage again whenever the camera differs from the current one (a saved set-up, a new `--camera-height`) or the recipe is not the current default (a depth made with the `fit` method, an older version, or before plan 022, with no recipe), and says which of the two changed. Add the background to `web/clips.json` first (for example `{"name": "park-v1-prepared", "path": "data/prepared/park-v1"}`), then:
 
 ```bash
-prep/.venv/bin/python prep/depth.py park-v1 park-v1-prepared
+prep/.venv/bin/python prep/stage.py depth agree --in plate=data/prepared/park-v1 --in camera=data/prepared/park-v1 \
+    --out data/prepared/park-v1 --params '{"page": "park-v1-prepared"}'
 ```
 
 Monocular depth is softer than a rendered depth pass, so use a wider edge on the page, `&band=0.06` (plan 012, on `data/prepared/park-v1-exactcam/`: the rendered park-v1's `clip.json`, `atlas.mp4` and `track.json` with the prepared plate, so the camera is exact and only the depth is estimated).
@@ -142,7 +176,7 @@ Monocular depth is softer than a rendered depth pass, so use a wider edge on the
 | ordering % | for object depths every 0.25 m from 3 m to 15 m, the share of occluder pixels on the correct side (nearer or farther than the object), averaged: **the number that matters most** |
 | edge px | for the same depths, the page's hiding mask at visibility 0.5 (nearer than the object and more than 1.5 × band off the ground, band 0.06) against the true one (occluders only, the grass tufts left out): mean distance between the two boundaries both ways, each capped at 50 px |
 | occluder / ground med, p90 % | `|z − z_true| / z_true` on occluder pixels and on true ground pixels |
-| normal ° | `gbuffer.py`'s normals from this depth against those from the exact depth, on occluder pixels |
+| normal ° | the gbuffer stage's normals from this depth against those from the exact depth, on occluder pixels |
 | pass share error, flips off | a 0.4 × 0.6 m card walked 3 m along a line 0.6 m behind and 0.6 m in front of each occluder in 0.1 m steps, with the page's soft test: mean difference of the visible share to the truth's (exact depth, band 0.015), and the difference in visibility flips (counted as `tools/occlusion_pass.mjs` does) |
 
 ```bash
@@ -245,7 +279,7 @@ With the old depth the trunk at 6.5 m hid the fox at 12.5 m almost entirely; it 
 
 The object goes behind things by comparing **image rows**, not metres, so it needs no camera. On flat ground, farther means higher in the picture, so every point of the scene can be described by the row at which the ground is as far away as that point: its *ground row*. For the object this is exactly the row of its foot on screen. For a background pixel it comes from the depth models: on ground pixels both the model's value and the pixel's own row are known, which gives a monotone curve from model value to row; applied to any pixel it gives a lawn pixel its own row and a tree trunk the row where it meets the lawn. The page hides an object pixel where the background's ground row lies below the object's foot row (nearer) by more than a soft band, and the background pixel is not ground itself; a wrong camera then draws the object at the wrong size, but it still goes behind the right things, and correcting the horizon or the field of view needs nothing recomputed.
 
-`prep/depth.py <name> <page name> --rows-only` writes `depth/rows.png` (16 bits, high byte red, low byte green: row × 16 + 1, pixel centres at row + 0.5; 0 = beyond the found ground, sky or far backdrop, never in front) and `depth/rows.json` (`recipe`, `scale`, `rows_ok`, `reason`, `leftover_rows` per model, `ground_share`). `background.py` makes it at the end, and `pair.py` makes it for any background that lacks it, or whose recipe is older (no camera is stored: it does not depend on one); `depth.py` without `--rows-only` writes it too. About 2 s with both models' outputs cached; Depth Anything V2 Large adds about 20 s (3 GB) on a background whose cache lacks it. How it is made (`ground_rows`, `rows_from_models` in `depth.py`), for DepthPro and Depth Anything V2 Large separately:
+The rows stage (`prep/rows/depth_models.py`) writes `depth/rows.png` (16 bits, high byte red, low byte green: row × 16 + 1, pixel centres at row + 0.5; 0 = beyond the found ground, sky or far backdrop, never in front) and `depth/rows.json` (`recipe`, `scale`, `rows_ok`, `reason`, `leftover_rows` per model, `ground_share`). `pair.py` makes it for any background that lacks it, or whose recipe is older (no camera is stored: it does not depend on one). About 2 s with both models' outputs cached; Depth Anything V2 Large adds about 20 s (3 GB) on a background whose cache lacks it. How it is made (`ground_rows`, `rows_from_models` in `prep/rows/depth_models.py`), for DepthPro and Depth Anything V2 Large separately:
 
 1. A straight line `row = a x + b` through the model's values `x` in the lower 40 % of the picture, away from depth edges, refitted three times without pixels far off it.
 2. Ground: pixels where the line's row climbs at least 0.35 times as fast as the pixel's own row (a standing thing does not climb), and only those connected to the bottom tenth of the picture (on the garden a far wall and foliage also recede smoothly; without this rule they bent the curve and the fit was off by 7 rows).
@@ -274,7 +308,7 @@ The metric test barely moves while the page keeps the camera the depth was made 
 
 ## Shadow from the scene (plan 025)
 
-`prep/shadow.py <prepared name>` estimates the object's first shadow from the shadows already in the clean plate: which way they point and how dark they are. `background.py` runs it at its end; `pair.py` runs it again whenever the camera it was made with (stored as `"shadow_recipe"` with `RECIPE` = `{"method": "shadow", "version": 1}`) differs from the current one, a saved set-up's `f` and `theta_deg` included, since the direction depends on the camera. It reads `plate.png`, `depth/rows.png`, the camera and `depth.py`'s metric depth of the plate (the cached models: about a minute, most of it the search), and writes into `clip.json`:
+The shadow stage (`prep/shadow/scene.py`) estimates the object's first shadow from the shadows already in the clean plate: which way they point and how dark they are. `pair.py` runs it, and again whenever the camera it was made with (stored as `"shadow_recipe"` with `RECIPE` = `{"method": "shadow", "version": 1}`) differs from the current one, a saved set-up's `f` and `theta_deg` included, since the direction depends on the camera. It reads `plate.png`, `depth/rows.png`, the camera and `prep/metric_depth.py`'s metric depth of the plate (the cached models: about a minute, most of it the search), and writes into `shadow.json`, which `prep/assemble.py` copies into `clip.json`:
 
 | Key | What |
 |---|---|
@@ -287,7 +321,7 @@ The metric test barely moves while the page keeps the camera the depth was made 
 
 `depth/shadow_mask.png` keeps the dark regions found. The page takes the darkness from `clip.json` when `web/clips/<bg>.json` has none (`web/README.md`); a saved set-up always wins.
 
-How (`prep/shadow.py`):
+How (`prep/shadow/scene.py`):
 
 1. **Dark ground.** Ground = pixels whose ground row is their own row (within 3 rows). In log colour per channel, smoothed over 7 px, the lit ground's colour per row is a quadratic through each 8-row band's 70th percentile. Dark = at least 0.15 (about 14 %) darker in every channel, the channels darkened alike (spread under 0.6), cleaned into filled regions of at least 0.05 % of the picture. This also catches grass tufts, dark plants and soil.
 2. **Direction by trying suns.** Every 5° of compass and 5° of height from 15° to 75°, then every degree within 5° of the best: from every 6th (then 3rd) ground pixel, a march towards the sun through the depth picture, as the page's background shadows do (`web/main.js`, `litFrom`: 48 steps over 10 m; in shadow where a step lands behind the pictured surface by 3 % plus up to 0.45 m). Only things that stand on the found ground (a ground row), nearer than 30 m and at least 0.1 % of the picture cast. Score: precision × √recall of the predicted shadow against the dark ground. Dark ground no sun can explain (tufts, soil, shadows of things outside the picture) lowers every candidate alike instead of deciding the winner; intersection over union, the plan's first choice, put the sun in front of the camera on two scenes, because long shadows towards the camera then cover the dark tufts in the foreground. Clear when the best is at least 2 times the median score and at least 0.15.
@@ -329,14 +363,19 @@ On the garden a third of the lawn is darker than the rest (soft light, uneven gr
 
 ## G-buffer for relighting the background
 
-`prep/gbuffer.py <clip or prepared name> [--exact] [--method agree|fit]` (run by `pair.py`) writes into `<folder>/gbuffer/` what the page needs to relight the background when the light keys turn the light (`web/README.md`, The background follows the light). `<folder>` is `data/clips/<name>/` if it exists, else `data/prepared/<name>/`. About 20 s on the CPU with DepthPro already cached (a prepared background), about 13 min otherwise, such as on a rendered clip (`--method fit`: 20 s).
+The gbuffer stage (`prep/gbuffer/from_depth.py`, run by `pair.py`; params `depth_method` `agree` or `fit`, `exact`) writes into `<out>/gbuffer/` what the page needs to relight the background when the light keys turn the light (`web/README.md`, The background follows the light). It also takes a rendered clip as its `plate` and `camera` input. About 20 s on the CPU with DepthPro already cached (a prepared background), about 13 min otherwise, such as on a rendered clip (`fit`: 20 s):
+
+```bash
+prep/.venv/bin/python prep/stage.py gbuffer from_depth --in plate=data/clips/park-v1 --in camera=data/clips/park-v1 --out data/clips/park-v1
+prep/.venv/bin/python prep/stage.py gbuffer from_depth --in plate=data/clips/park-v1 --in camera=data/clips/park-v1 --out data/clips/park-v1 --params '{"exact": true}'
+```
 
 | File | What |
 |---|---|
-| `depth.png` | zc per pixel in the depth PNG format (`tools/make_depth_png.py`): `depth.py`'s estimate (same `--method`, default `agree`) on `plate.png` (or a rendered clip's `background/0000.png`); ground pixels set to the flat ground's depth; sky and far pixels infinitely far, so they cast no shadow |
+| `depth.png` | zc per pixel in the depth PNG format (`tools/make_depth_png.py`): `prep/metric_depth.py`'s estimate (`depth_method`, default `agree`) on `plate.png` (or a rendered clip's `background/0000.png`); ground pixels set to the flat ground's depth; sky and far pixels infinitely far, so they cast no shadow |
 | `normal.png` | world normals as n × 0.5 + 0.5 (X right, Y up, Z forward) from the depth's slope after a 5 px median, each slope taken from the neighbour on the side of the smaller step so it never reaches across a depth edge; ground exactly (0, 1, 0). Alpha 0: no surface to light (sky, beyond 12 m); otherwise 1 + 254 × the picture's brightness over the lit ground's at that row (75th percentile, 9 px median), so the page can tell a real shadow from a false one |
 | `gbuffer.json` | per kind (`estimated`, `exact`) the depth scale and file names |
-| `depth_exact.png`, `normal_exact.png` | with `--exact`: the same from a rendered clip's `depth/0000.exr`, for comparison (`?gbuffer=exact`) |
+| `depth_exact.png`, `normal_exact.png` | with `"exact": true`: the same from a rendered clip's `depth/0000.exr`, for comparison (`?gbuffer=exact`) |
 
 - **What is estimated:** the depth and the normals, from the colour picture alone (plus the estimated camera). Nothing else: no albedo (the page relights by ratios).
 - **Ground:** below the horizon, and zc within 5 % of the flat ground's, or 1/zc rising up the picture at least 0.35 times as fast as the flat ground's. The second rule is needed because Depth Anything squeezes far ground nearer (on park-v1 its median error is 0.8 % in the lowest rows, 11 % in the middle, 60 % near the horizon) but it still recedes, and a standing thing does not. Against the exact depth's ground on park-v1 (5 % rule), the slope rule alone finds 94.5 % of it.
@@ -360,7 +399,7 @@ prep/.venv/bin/python prep/pair.py <background video> <object video> --name mypa
 python3 -m http.server 8000 --bind 127.0.0.1      # then open the printed address in Chrome
 ```
 
-It runs `background.py` (which writes `light.json`, the ground rows, `depth/rows.png`, so the object goes behind things, see Ground rows for occlusion, and the shadow's direction and darkness from the scene's own shadows, see Shadow from the scene), `gbuffer.py` (so the light keys relight the background too), `object.py`, `normals.py --method model` (so the light keys shade the object by direction; open the printed address, which carries `&normals=model`) and, with `--depth` (add it once the camera is set up, see below), `depth.py` one after another into `data/prepared/<name>-bg/` and `data/prepared/<name>-obj/`, prints each step's time, and lists the two in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). A step whose output exists is skipped (`--force` runs it again), except that the G-buffer and the depth are made again when the camera they were made with is not the current one (the depth whenever it exists, even without `--depth`). A replaced object video also removes that set-up file (it holds the object's saved size) and raises the background's `"version"`. A folder made before plan 020 has no record; `pair.py` warns that it cannot check it. A name already made from other video files (another path, size or modification time in `clip.json`'s `"input"`) stops the run with a message naming both files: use another `--name`, or `--force`, which also removes the saved set-up `web/clips/<name>-bg.json` and raises `"version"` in `clip.json`, so the page ignores set-up values the browser saved for the old video. `--object-height` and `--camera-height` (metres) are applied whenever they are given; without them the values already there are kept (first run: 1.0 and the estimate). The page shows object frame i on background frame i, so an object video that is not square at the tile size, longer than 300 frames or at another frame rate than the background is first converted to the background's frame rate, padded to a square with black, scaled to 512 × 512 (384 × 384 for a loop over 150 frames, so the sheet stays near 160 MB on the graphics chip) and cut to its first 300 frames (`data/prepared/inputs/<name>-obj.mp4`). It prints the expected cut-out time first (BiRefNet with the edge-colour step, about 17 s per frame on this laptop's CPU: 2574 s for 150 frames, plan 020). It prints a note when the camera estimate's confidence is low. It reads nothing but the two videos. `depth.py` and `save_setup.py` write the pair's settings into `web/clips/<name>-bg.json`, which git ignores.
+It runs the stages (`prep/stage.py`, each in its own process): plate, camera, light, rows (`depth/rows.png`, so the object goes behind things, see Ground rows for occlusion), shadow (the direction and darkness from the scene's own shadows, see Shadow from the scene), gbuffer (so the light keys relight the background too), matte (`birefnet`), normals (`model`, so the light keys shade the object by direction; open the printed address, which carries `&normals=model`) and, with `--depth` (add it once the camera is set up, see below), depth (`agree`) one after another into `data/prepared/<name>-bg/` and `data/prepared/<name>-obj/`, prints each step's time, and lists the two in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). A step whose output exists is skipped (`--force` runs it again), except that the G-buffer and the depth are made again when the camera they were made with is not the current one (the depth whenever it exists, even without `--depth`). A replaced object video also removes that set-up file (it holds the object's saved size) and raises the background's `"version"`. A folder made before plan 020 has no record; `pair.py` warns that it cannot check it. A name already made from other video files (another path, size or modification time in `clip.json`'s `"input"`) stops the run with a message naming both files: use another `--name`, or `--force`, which also removes the saved set-up `web/clips/<name>-bg.json` and raises `"version"` in `clip.json`, so the page ignores set-up values the browser saved for the old video. `--object-height` and `--camera-height` (metres) are applied whenever they are given; without them the values already there are kept (first run: 1.0 and the estimate). The page shows object frame i on background frame i, so an object video that is not square at the tile size, longer than 300 frames or at another frame rate than the background is first converted to the background's frame rate, padded to a square with black, scaled to 512 × 512 (384 × 384 for a loop over 150 frames, so the sheet stays near 160 MB on the graphics chip) and cut to its first 300 frames (`data/prepared/inputs/<name>-obj.mp4`). It prints the expected cut-out time first (BiRefNet with the edge-colour step, about 17 s per frame on this laptop's CPU: 2574 s for 150 frames, plan 020). It prints a note when the camera estimate's confidence is low. It reads nothing but the two videos. The depth stage and `save_setup.py` write the pair's settings into `web/clips/<name>-bg.json`, which git ignores.
 
 What to correct by hand on the page (keys in `web/README.md`, Set-up of a pair), press H first:
 
@@ -374,30 +413,31 @@ Hiding behind things uses the ground rows, which need no camera, so it is on fro
 
 # prep: an object from a plain video
 
-`prep/object.py` takes nothing but an object video (the object in its own scene, fixed camera, no mask) and cuts the object out for the live page into `data/prepared/<name>/`. It never reads a truth file. The video is taken as one loop.
+The matte stage (`prep/matte/`, methods `key` and `birefnet`) takes nothing but an object video (the object in its own scene, fixed camera, no mask) and cuts the object out for the live page into its out folder. It never reads a truth file. The video is taken as one loop.
 
 | File | What |
 |---|---|
 | `object/0000.png` … | the cut-out per frame: colour with the old backdrop colour removed at the edge, soft alpha; straight alpha like a rendered clip's `object/` |
 | `object_sheet.png` | the same frames packed by `tools/make_sheet.py` (premultiplied colour, exact alpha, 8 columns) |
-| `clip.json` | `loop`, `object_height` (1.0 m and `"height_source": "default"` unless `--height` is given: a video does not show real size), `tile.foot` (middle of the lowest mask row, median over the frames, so it cannot wobble), `tile.px_per_m` (median mask height in px / `object_height`), `object_sheet`, `"sun": null`, and the method used |
+| `matte.json` (copied into `clip.json` by `prep/assemble.py`) | `loop`, `object_height` (1.0 m and `"height_source": "default"` unless the `height` param is given: a video does not show real size), `tile.foot` (middle of the lowest mask row, median over the frames, so it cannot wobble), `tile.px_per_m` (median mask height in px / `object_height`), `object_sheet`, `"sun": null`, and the method used |
 
 ## Run
 
 Set-up as above (`prep/requirements.txt` has everything). From the repository root:
 
 ```bash
-prep/.venv/bin/python prep/object.py data/clips/meadow-v1/object_backdrop.mp4 meadow-v1-obj      # BiRefNet, the default
-prep/.venv/bin/python prep/object.py data/clips/meadow-v1/object_backdrop.mp4 meadow-v1-obj-key --method key
+prep/.venv/bin/python prep/stage.py matte birefnet --in video=data/clips/meadow-v1/object_backdrop.mp4 --out data/prepared/meadow-v1-obj
+prep/.venv/bin/python prep/stage.py matte key --in video=data/clips/meadow-v1/object_backdrop.mp4 --out data/prepared/meadow-v1-obj-key
+prep/.venv/bin/python prep/assemble.py data/prepared/meadow-v1-obj      # its clip.json
 prep/.venv/bin/python prep/test_object.py               # prints ok
 prep/.venv/bin/python prep/score_object.py meadow-v1     # only for our rendered clips: scores every data/prepared/meadow-v1-obj*/
 ```
 
-Options: `--method key|birefnet`, `--height <m>`. Model runs use at most 6 CPU threads (`THREADS`). BiRefNet's weights (0.9 GB) download into `data/weights/hf/` on the first run. BiRefNet takes about 17 s per frame with the edge-colour step (plan 020: 2574 s for 150 frames, 513 s for 30, nothing else running; 14 GB peak memory).
+Methods `key` and `birefnet`; param `height` (m). Model runs use at most 6 CPU threads (`THREADS` in `prep/models.py`). BiRefNet's weights (0.9 GB) download into `data/weights/hf/` on the first run. BiRefNet takes about 17 s per frame with the edge-colour step (plan 020: 2574 s for 150 frames, 513 s for 30, nothing else running; 14 GB peak memory).
 
 ## The methods
 
-| `--method` | How | Time on this laptop's CPU (a Blender render running beside it) |
+| method | How | Time on this laptop's CPU (a Blender render running beside it) |
 |---|---|---|
 | `key` | backdrop = a quadratic surface per colour channel fitted to the per-pixel median over time, above and below the wall-floor edge, refitted without outliers; alpha from the colour distance to it. A pixel darker than the backdrop (ratio 0.38 to 1) is judged only by its colour tone, so the shadow drops out; holes inside the mask are filled | 10 s |
 | `birefnet` | BiRefNet (general weights, ONNX export `onnx-community/BiRefNet-ONNX`, MIT) per frame at 1024 × 1024 | about 17 s per frame (plan 020, nothing else running; plan 011 measured 18 min for 30 frames beside a render) |
@@ -444,15 +484,15 @@ On meadow the prepared object is drawn about 10% smaller than the rendered one (
 
 # prep: the object's normals for relighting
 
-`prep/normals.py <folder> --method inflate|model` reads only `<folder>/object/` (the object's colour pictures with alpha, a rendered clip's or one cut out by `prep/object.py`) and writes `<folder>/object_normal_<method>_sheet.png`, laid out like `object_sheet.png`, normals as `n × 0.5 + 0.5` in world coordinates. The page uses it with `?normals=<method>` (`web/README.md`, The user's light). For an object prepared by `prep/object.py` everything it reads (colour, the alpha BiRefNet cut, no tilt) comes from the plain video; for a rendered clip the alpha and the tilt (`camera.theta_deg`) are the engine's. When the folder also has the engine's `object_normal/` (our rendered clips), it prints the mean angle to it; that is never used for the output.
+The normals stage (`prep/normals/`, methods `inflate` and `model`; param `smooth`, default true) reads only `<matte>/object/` (the object's colour pictures with alpha, a rendered clip's or one cut out by the matte stage) and writes `<out>/object_normal_<method>_sheet.png`, laid out like `object_sheet.png`, normals as `n × 0.5 + 0.5` in world coordinates. The page uses it with `?normals=<method>` (`web/README.md`, The user's light). For an object prepared by the matte stage everything it reads (colour, the alpha BiRefNet cut, no tilt) comes from the plain video; for a rendered clip the alpha and the tilt (`camera.theta_deg`) are the engine's. When the folder also has the engine's `object_normal/` (our rendered clips), it prints the mean angle to it; that is never used for the output.
 
 ```bash
-prep/.venv/bin/python prep/normals.py data/clips/lawn-sunmove-v1 --method inflate      # a few seconds
-prep/.venv/bin/python prep/normals.py data/clips/lawn-sunmove-v1 --method model        # about 1.5 min for 30 frames on the CPU
-prep/.venv/bin/python prep/test_normals.py                                             # prints ok
+prep/.venv/bin/python prep/stage.py normals inflate --in matte=data/clips/lawn-sunmove-v1 --out data/clips/lawn-sunmove-v1  # a few seconds
+prep/.venv/bin/python prep/stage.py normals model --in matte=data/clips/lawn-sunmove-v1 --out data/clips/lawn-sunmove-v1    # about 1.5 min for 30 frames
+prep/.venv/bin/python prep/test_normals.py                                                                                   # prints ok
 ```
 
-| `--method` | How |
+| method | How |
 |---|---|
 | `inflate` | the mask blown up like a balloon: height = a sphere's profile over the distance to the mask's edge (radius = the largest distance), smoothed, normals from its slope. No model. |
 | `model` | Depth Anything V2 Small (`depth-anything/Depth-Anything-V2-Small-hf` in `transformers`, plain weights, Apache 2.0, about 100 MB) on each picture over mid-grey gives relative inverse depth; its unknown scale is set so its spread inside the mask equals the inflated surface's; normals from its slope; then each pixel more than 3 px inside the mask becomes the mean of its frame and the two neighbours (the loop wraps). `--no-smooth` skips that. |
@@ -468,4 +508,4 @@ On `lawn-sunmove-v1` (mean angle to the engine's normals inside the mask; flicke
 | `model`, no time mean | 29.58° | 1.09° |
 | `model` | 29.57° | 0.73° |
 
-Tried and not kept: the metric Depth Anything V2 (Outdoor Base, the one `background.py` uses) with its depth in metres, 67° (its depth inside the cut-out spans about 1 m, far too steep; 38.7° at best with a hand-picked scale); a dedicated normal model (the ones known to work, such as StableNormal or Marigold, need GitHub code or a diffusion run per frame, minutes on the CPU).
+Tried and not kept: the metric Depth Anything V2 (Outdoor Base, the one the camera stage uses) with its depth in metres, 67° (its depth inside the cut-out spans about 1 m, far too steep; 38.7° at best with a hand-picked scale); a dedicated normal model (the ones known to work, such as StableNormal or Marigold, need GitHub code or a diffusion run per frame, minutes on the CPU).

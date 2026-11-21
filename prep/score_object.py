@@ -11,7 +11,9 @@ from PIL import Image
 from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from object import ROOT, backdrop, read_video
+from matte import read_video
+from matte.key import backdrop
+from models import ROOT
 
 
 def load(folder):

@@ -4,7 +4,7 @@ ENCODE = ["-c:v", "libx264", "-crf", "14", "-g", "15", "-sc_threshold", "0", "-b
           "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709",
           "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart"]
 TO_YUV = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
-CODE_BITS, CODE_SQUARE = 8, 32  # rendered clips; prep/background.py uses 12 bits
+CODE_BITS, CODE_SQUARE = 8, 32  # rendered clips; prep/plate/median.py uses 12 bits
 
 
 def frame_code(x=0, y=0, bits=CODE_BITS):

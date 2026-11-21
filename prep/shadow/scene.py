@@ -1,20 +1,24 @@
 # The object's first shadow from the background's own light: finds the cast shadows on the clean plate's ground, measures
 # how dark they are per colour channel, and finds the sun direction that would cast them from the scene's standing things.
-# Run: prep/.venv/bin/python prep/shadow.py <prepared name>
-#   -> "sun", "sun_source", "sun_confidence", "sun_estimates", "shadow", "shadow_source", "shadow_recipe" in clip.json
-# Reads plate.png, depth/rows.png (the ground rows: a ground pixel holds its own row), clip.json's camera (with a saved
-# set-up's f and theta_deg) and prep/depth.py's metric depth of the plate. prep/README.md, Shadow from the scene, says how
-# it was tested. World: X right, Y up, Z forward; the sun is a unit vector from the ground towards it.
-import argparse, json, os
+# Shadow stage, scene method.
+# inputs: {"plate": <folder with plate.png>, "camera": <folder with camera.json>, "rows": <folder with depth/rows.png>}
+# params: {"page": <the background's page name, for a saved set-up's f and theta_deg; default the out folder's name>,
+#          "cache": <folder for the models' outputs, default out/cache>}
+#   -> out/shadow.json ("sun", "sun_source", "sun_confidence", ["sun_reason"], "shadow", "shadow_source",
+#      "sun_estimates", "shadow_warnings", "shadow_recipe"; prep/assemble.py copies them into clip.json) and
+#      out/depth/shadow_mask.png (docs/CONTRACTS.md)
+# Reads the ground rows (a ground pixel holds its own row) and metric_depth's estimate of the plate. prep/README.md,
+# Shadow from the scene, says how it was tested. World: X right, Y up, Z forward; the sun is a unit vector from the ground
+# towards it.
+import json, os
 
 import numpy as np
 from PIL import Image
 from scipy.ndimage import binary_dilation, binary_erosion, binary_fill_holes, binary_opening, label, uniform_filter
 
-from background import ROOT
-from depth import camera, estimate, ground_mask, ground_zc, made_with
-from gbuffer import world_points
+from metric_depth import camera, estimate, ground_mask, ground_zc, made_with, world_points
 
+VERSION = 1
 RECIPE = {"method": "shadow", "version": 1}  # one more whenever the output changes, so prep/pair.py makes it again
 DARK = 0.15        # log units, about 14 %: a shadow is at least this much darker than the lit ground in every channel
 TONE = 0.6         # log units: the channels' darkening may differ by at most this (blue sky light), more is another material
@@ -39,7 +43,7 @@ def ground_from_rows(rows):
 
 
 def read_rows(folder):
-    """depth/rows.png as rows (nan beyond the ground), as prep/depth.py writes it."""
+    """depth/rows.png as rows (nan beyond the ground), as the rows stage writes it."""
     v = np.asarray(Image.open(f"{folder}/depth/rows.png").convert("RGB")).astype(np.int64)
     v = v[..., 0] * 256 + v[..., 1]
     return np.where(v == 0, np.nan, (v - 1) / json.load(open(f"{folder}/depth/rows.json"))["scale"])
@@ -294,34 +298,27 @@ def analyse(rgb, rows, zc, cam):
 
 
 def stored(folder):
-    """The recipe and camera the clip.json's shadow fields were made with (None before any), for prep/pair.py."""
-    return json.load(open(f"{folder}/clip.json")).get("shadow_recipe")
+    """The recipe and camera the shadow was made with (None before any), for prep/pair.py."""
+    path = f"{folder}/shadow.json"
+    return json.load(open(path)).get("shadow_recipe") if os.path.exists(path) else None
 
 
 def current(cam):
     return {**RECIPE, "camera": made_with(cam)}
 
 
-def run(folder, name):
-    """Estimates the shadow of the prepared background in folder (page name: name, for a saved set-up's camera) and
-    writes it into its clip.json; depth/shadow_mask.png keeps the dark regions found."""
-    rgb = np.asarray(Image.open(f"{folder}/plate.png").convert("RGB")).astype(float)
-    cam = camera(folder, name)
-    zc = estimate(rgb.astype(np.uint8), cam, f"{folder}/cache")
-    fields, mask = analyse(rgb, read_rows(folder), zc, cam)
-    Image.fromarray(mask).save(f"{folder}/depth/shadow_mask.png")
+def run(inputs, out, params):
+    """Estimates the shadow of the background and writes it into shadow.json; depth/shadow_mask.png keeps the dark
+    regions found."""
+    page = params.get("page") or os.path.basename(os.path.abspath(out))
+    rgb = np.asarray(Image.open(f"{inputs['plate']}/plate.png").convert("RGB")).astype(float)
+    cam = camera(inputs["camera"], page)
+    zc = estimate(rgb.astype(np.uint8), cam, params.get("cache") or f"{out}/cache")
+    fields, mask = analyse(rgb, read_rows(inputs["rows"]), zc, cam)
+    os.makedirs(f"{out}/depth", exist_ok=True)
+    Image.fromarray(mask).save(f"{out}/depth/shadow_mask.png")
     fields["shadow_recipe"] = current(cam)
-    clip = json.load(open(f"{folder}/clip.json"))
-    clip.pop("sun_reason", None)  # an earlier run's
-    clip.update(fields)
-    json.dump(clip, open(f"{folder}/clip.json", "w"), indent=2)
+    json.dump(fields, open(f"{out}/shadow.json", "w"), indent=2)
     print(f"shadow: direction {fields['sun_source']}" + (f" ({fields['sun_reason']})" if fields["sun"] is None else
           " compass %.1f deg, height %.1f deg, confidence %s" % (*sun_angles(fields["sun"]), fields["sun_confidence"]))
           + f"; darkness {fields['shadow_source']} {fields['shadow']}; {json.dumps(fields['sun_estimates'])}")
-
-
-if __name__ == "__main__":
-    p = argparse.ArgumentParser()
-    p.add_argument("name", help="folder in data/prepared/ with plate.png, depth/rows.png and clip.json")
-    a = p.parse_args()
-    run(os.path.join(ROOT, "data", "prepared", a.name), a.name)
