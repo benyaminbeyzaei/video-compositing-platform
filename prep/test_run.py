@@ -7,6 +7,9 @@ import assemble, run
 
 VIDEOS = {"background": "b" * 40, "object": "o" * 40}
 SETTINGS = run.stage_settings({}, {"object_height": 0.6}, 30.0)
+FAKE = tempfile.mkdtemp()  # the default's model stages are on the cluster runtime: a fake one, never contacted here
+json.dump({"cluster": {"helper": "tools/test_cluster_helper.sh"}}, open(f"{FAKE}/runtimes.json", "w"))
+run.cluster.SETTINGS = f"{FAKE}/runtimes.json"
 
 
 def error(config):
@@ -21,8 +24,9 @@ def test_bad_names_are_refused():
     assert "unknown stage 'dept'" in error({"stages": {"dept": {"method": "fit"}}})
     assert "stage depth: no method 'fitt'; methods: agree, depthpro2, fit" in error({"stages": {"depth": {"method": "fitt"}}})
     run.cluster.SETTINGS = "/nonexistent/runtimes.local.json"
-    assert "stage depth: runtime 'cluster' is not set up: copy runtimes.example.json" in error(
-        {"stages": {"depth": {"runtime": "cluster"}}})
+    assert "stage camera: runtime 'cluster' is not set up: copy runtimes.example.json" in error({})
+    run.resolve({}, "t", "local")  # --runtime local needs no cluster
+    run.cluster.SETTINGS = f"{FAKE}/runtimes.json"
     assert "unknown key colour" in error({"colour": 1})
     assert "stage normals: method model has no param smoth" in error({"stages": {"normals": {"params": {"smoth": 1}}}})
     assert "needs a \"live\" entry" in error({"kind": "live"})
@@ -31,7 +35,8 @@ def test_bad_names_are_refused():
 
 def test_defaults_are_filled_in():
     c = run.resolve({"stages": {"depth": {"method": "fit"}}}, "t")
-    assert c["stages"]["depth"] == {"method": "fit", "params": {}, "runtime": "local"}, c
+    assert c["stages"]["depth"] == {"method": "fit", "params": {}, "runtime": "cluster"}, c  # the default's runtime
+    assert {e["runtime"] for e in run.resolve({}, "t", "local")["stages"].values()} == {"local"}
     assert c["stages"]["normals"]["params"] == {"smooth": True}, c
     one = run.resolve({"stages": {"gbuffer": {"params": {"exact": True}}}}, "t")["stages"]["gbuffer"]["params"]
     assert one == {"depth_method": "agree", "exact": True}, one  # merged over the default's params
@@ -85,18 +90,15 @@ def test_keys_are_shared_and_follow_what_changed():
 
 
 def test_every_config_loads_and_a_cluster_runtime_is_in_the_key():
-    with tempfile.TemporaryDirectory() as tmp:
-        run.cluster.SETTINGS = f"{tmp}/runtimes.json"
-        json.dump({"cluster": {"helper": "tools/test_cluster_helper.sh"}}, open(run.cluster.SETTINGS, "w"))
-        for name in run.configs():
-            run.load_config(name)
-        assert "runtimes.local.json has no runtime 'gpu'" in error({"stages": {"depth": {"runtime": "gpu"}}})
-        gpu = run.load_config("default-gpu")
-        assert not any(run.load_config(n)["untested"] for n in ("camera-moge2", "camera-geocalib", "depthpro2"))  # plan 034
-    assert [s for s, e in gpu["stages"].items() if e["runtime"] == "cluster"] == ["camera", "rows", "matte", "normals"]
-    ks, default = run.keys(gpu, VIDEOS, SETTINGS), run.keys(run.load_config("default"), VIDEOS, SETTINGS)
-    assert ks["plate"] == default["plate"] and all(ks[s] != default[s] for s in ks if s != "plate"), (ks, default)
-    assert not gpu["untested"]
+    for name in run.configs():
+        run.load_config(name)
+    assert "runtimes.local.json has no runtime 'gpu'" in error({"stages": {"depth": {"runtime": "gpu"}}})
+    for name in run.configs():  # every stage that loads a model on the cluster (plan 036); plate and light have none
+        c = run.load_config(name)
+        assert [s for s, e in c["stages"].items() if e["runtime"] == "local"] == ["plate", "light"], (name, c)
+    gpu, local = run.load_config("default"), run.load_config("default", "local")
+    ks, laptop = run.keys(gpu, VIDEOS, SETTINGS), run.keys(local, VIDEOS, SETTINGS)
+    assert [s for s in ks if ks[s] == laptop[s]] == ["plate"], (ks, laptop)  # light is local but reads the camera
 
 
 def test_links_are_relative_and_leave_the_record_out():

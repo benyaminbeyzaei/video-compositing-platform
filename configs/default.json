@@ -1,16 +1,16 @@
 {
   "title": "Default",
-  "description": "Every step as the project does it today: the camera from depth models and the sky, hiding behind things by ground rows, the shadow from the scene's own, the object cut out with BiRefNet.",
+  "description": "Every step as the project does it today: the camera from depth models and the sky, hiding behind things by ground rows, the shadow from the scene's own, the object cut out with BiRefNet. Every stage that loads a model (DepthPro, Depth Anything V2, BiRefNet) runs on the cluster's GPU; the configs that name another method inherit that.",
   "kind": "prepared",
   "stages": {
     "plate": {"method": "median", "params": {}},
-    "camera": {"method": "sky_and_depth", "params": {}},
+    "camera": {"method": "sky_and_depth", "params": {}, "runtime": "cluster"},
     "light": {"method": "ground_ratio", "params": {}},
-    "rows": {"method": "depth_models", "params": {}},
-    "shadow": {"method": "scene", "params": {}},
-    "gbuffer": {"method": "from_depth", "params": {"depth_method": "agree", "exact": false}},
-    "depth": {"method": "agree", "params": {}},
-    "matte": {"method": "birefnet", "params": {}},
-    "normals": {"method": "model", "params": {"smooth": true}}
+    "rows": {"method": "depth_models", "params": {}, "runtime": "cluster"},
+    "shadow": {"method": "scene", "params": {}, "runtime": "cluster"},
+    "gbuffer": {"method": "from_depth", "params": {"depth_method": "agree", "exact": false}, "runtime": "cluster"},
+    "depth": {"method": "agree", "params": {}, "runtime": "cluster"},
+    "matte": {"method": "birefnet", "params": {}, "runtime": "cluster"},
+    "normals": {"method": "model", "params": {"smooth": true}, "runtime": "cluster"}
   }
 }

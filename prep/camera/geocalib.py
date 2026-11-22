@@ -9,10 +9,10 @@ import json, math
 import numpy as np
 from PIL import Image
 
-from camera.sky_and_depth import FOV_DEFAULT, FOV_RANGE, fov_deg
+from camera.sky_and_depth import FOV_RANGE, fov_deg
 from models import device
 
-VERSION = 2  # 2: a horizon below the picture falls back to a level camera (plan 034)
+VERSION = 3  # 3: the own estimate always, no level camera or standard field of view (plan 036)
 PARAMS = {"weights": "pinhole"}
 # shortcut: guessed limits for a high confidence, not tuned on any clip; tune them on the benchmark clips after the first run.
 SURE_DEG, SURE_F = 1.0, 0.1   # gravity uncertainty in degrees, focal uncertainty as a share of f
@@ -39,20 +39,17 @@ def camera(g, w, h):
     f, warnings = g["f"], ["camera height not measured: set the object size by hand"]
     high = math.degrees(g["gravity_uncertainty"]) <= SURE_DEG and g["focal_uncertainty"] <= SURE_F * f
     if not FOV_RANGE[0] <= fov_deg(f, w) <= FOV_RANGE[1]:
-        warnings.append(f"estimated field of view {fov_deg(f, w):.0f} deg is outside {FOV_RANGE[0]}..{FOV_RANGE[1]}: "
-                        f"using {FOV_DEFAULT} deg")
-        f = w / 2 / math.tan(math.radians(FOV_DEFAULT) / 2)
+        warnings.append(f"estimated field of view {fov_deg(f, w):.0f} deg is outside the usual {FOV_RANGE[0]}..{FOV_RANGE[1]}")
     if abs(roll) > 1:
         warnings.append(f"estimated roll {roll:.2f} deg; the page assumes none")
     est = {"geocalib": {**g, "theta_deg": math.degrees(theta), "roll_deg": roll, "horizon_v": h / 2 - f * math.tan(theta)}}
     if est["geocalib"]["horizon_v"] >= h:  # seen on lawns (no vertical lines): it put the camera 33 deg up (plan 034)
         warnings.append(f"estimated tilt {math.degrees(theta):.1f} deg puts the horizon below the picture, so no ground "
-                        "would be in view: using a level camera (0 deg)")
-        theta = 0.0
+                        "would be in view")
     cam = {"f": f, "cx": w / 2, "cy": h / 2, "h": 1.6, "theta_deg": math.degrees(theta)}
     # rows the horizon moves for one gravity uncertainty either way
     return {"camera": cam, "confidence": "high" if high else "low",
-            "horizon_spread_px": 2 * f * math.tan(g["gravity_uncertainty"]), "scale_source": "default 1.6 m (not measured)",
+            "horizon_spread_px": 2 * f * math.tan(g["gravity_uncertainty"]), "scale_source": "default 1.6 m (GeoCalib gives no height)",
             "estimates": est, "warnings": warnings}
 
 

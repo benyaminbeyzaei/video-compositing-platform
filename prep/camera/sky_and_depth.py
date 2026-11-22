@@ -12,12 +12,12 @@ from scipy.ndimage import maximum_filter1d
 from metric_depth import GROUND
 from models import dav2_cached, depthpro_cached
 
-VERSION = 1
+VERSION = 2  # 2: the own estimate always, no standard camera when uncertain (plan 036)
 WARN_PX = 15      # horizon estimates further apart than this need the user's correction
 SKY_CLEAR = 3     # the sky edge counts when it is this many times stronger than any other row change
 MARGIN, BLOCKS, SPAN = 0.04, 16, 0.6   # sky edge: rows ignored at top and bottom, column blocks, share that must agree
 AGREE_PX = 25     # horizon rows this close count as agreeing (confidence)
-FOV_RANGE, FOV_DEFAULT = (35, 80), 55   # horizontal field of view in degrees of real and game cameras for such shots
+FOV_RANGE = (35, 80)   # usual horizontal field of view in degrees of real and game cameras for such shots (a warning only)
 
 
 def ground_rows(h):
@@ -115,11 +115,10 @@ def fov_deg(f, w):
 
 
 def combine(est, w, h, name="depthpro"):
-    """Confidence is high when a clear sky edge has a depth-based row within AGREE_PX of it, or the depth-based rows
-    agree within AGREE_PX. High: f is the median of the f estimates (the default field of view when outside the usual
-    range); the horizon is the sky edge when it is clear, else the median of the depth-based rows; h is the metric plane
-    fit when plausible, else 1.6 m. Low: a plausible start instead, from no single doubtful number: the median of all
-    rows, the default field of view, h 1.6 m and occlusion off. theta follows from the horizon row and f.
+    """The method's own camera, never replaced by a standard one (plan 036): f is the median of the f estimates, the
+    horizon the sky edge when it is clear, else the median of the depth-based rows, h the metric plane fit; theta follows
+    from the horizon row and f. Confidence is high when a clear sky edge has a depth-based row within AGREE_PX of it, or
+    the depth-based rows agree within AGREE_PX; it and the warnings are information only and change no value.
     Returns the camera, the warnings, where h came from, and the fields for clip.json."""
     cx, cy = w / 2, h / 2
     f = float(np.median([e["f"] for e in est.values() if "f" in e]))
@@ -131,34 +130,21 @@ def combine(est, w, h, name="depthpro"):
             or max(depth_rows) - min(depth_rows) <= AGREE_PX)
     fields = {"confidence": "high" if high else "low", "horizon_spread_px": float(max(rows) - min(rows))}
     warnings = []
-    f_default = w / 2 / math.tan(math.radians(FOV_DEFAULT) / 2)
-    if high and not FOV_RANGE[0] <= fov_deg(f, w) <= FOV_RANGE[1]:
-        warnings.append(f"estimated field of view {fov_deg(f, w):.0f} deg is outside {FOV_RANGE[0]}..{FOV_RANGE[1]}: "
-                        f"using {FOV_DEFAULT} deg")
-        f = f_default
+    if not FOV_RANGE[0] <= fov_deg(f, w) <= FOV_RANGE[1]:
+        warnings.append(f"estimated field of view {fov_deg(f, w):.0f} deg is outside the usual {FOV_RANGE[0]}..{FOV_RANGE[1]}")
+    vh = sky["horizon_v"] if clear else float(np.median(depth_rows))
     if not high:
-        f, vh = f_default, float(np.median(rows))
-        fields["occlusion"] = "off"
-        warnings.append(f"camera uncertain (horizon estimates {min(rows):.0f} to {max(rows):.0f}): started from their "
-                        f"median, {FOV_DEFAULT} deg field of view, 1.6 m and the metric depth test off (hiding by "
-                        "ground row does not use the camera)")
-    elif clear:
-        vh = sky["horizon_v"]
-    else:
-        vh = float(np.median(depth_rows))
-    if high and max(rows) - min(rows) > WARN_PX:
+        warnings.append(f"camera uncertain (horizon estimates {min(rows):.0f} to {max(rows):.0f}): check the horizon by hand")
+    elif max(rows) - min(rows) > WARN_PX:
         warnings.append(f"horizon estimates differ by {max(rows) - min(rows):.1f} px: check the horizon by hand")
     roll = est[f"{name}_plane"]["roll_deg"]
     if abs(roll) > 1:
         warnings.append(f"estimated roll {roll:.2f} deg; the page assumes none")
-    cam_h, scale_source = est[f"{name}_plane"]["h"], f"{name} plane fit (metric depth model)"
-    if not high:
-        cam_h, scale_source = 1.6, "default 1.6 m (camera uncertain)"
-    elif not 0.2 <= cam_h <= 50:
-        cam_h, scale_source = 1.6, f"default 1.6 m ({name} gave an implausible {cam_h:.3g} m)"
-        warnings.append("camera height not measured: set the object size by hand")
+    cam_h = est[f"{name}_plane"]["h"]
+    if not 0.2 <= cam_h <= 50:
+        warnings.append(f"estimated camera height {cam_h:.3g} m is implausible: set the object size by hand")
     cam = {"f": f, "cx": cx, "cy": cy, "h": cam_h, "theta_deg": math.degrees(math.atan2(cy - vh, f))}
-    return cam, warnings, scale_source, fields
+    return cam, warnings, f"{name} plane fit (metric depth model)", fields
 
 
 def run(inputs, out, params, metric=depthpro_cached, name="depthpro"):
