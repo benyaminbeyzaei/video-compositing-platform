@@ -4,7 +4,7 @@
 // sent as `live` messages.
 import { esc, url, find, selection, choose, chooseConfig, configOf, configOptions, visible, runName, versionLabel, missingText,
   getCatalog } from './app.js';
-import { costLine } from './configs.js';
+import { verdict } from './configs.js';
 
 let frame = null, state = {}, beforePlain = { shadow: null, mask: null, occlusion: null, light: null };  // beforePlain: the four switches as they were before Plain composite
 let loadedKey = null, keepPlace = null, liveSynced = false;  // what the frame was loaded with; the place to restore after a reload
@@ -176,7 +176,7 @@ function apply() {
   for (const shelf of ['bg', 'obj']) document.getElementById(`pick-${shelf}`).innerHTML = options(shelf, selection[shelf]);
   document.getElementById('pick-config').value = selection.config;
   const c = configOf(selection.config);
-  document.getElementById('cost').innerHTML = `<b>${esc(c.title)}</b> (${c.kind === 'live' ? 'Live' : 'Prepared'}): ${esc(costLine(c))} <a href="#configs/${esc(c.name)}">Details</a>`;
+  document.getElementById('cost').innerHTML = `<b>${esc(c.title)}</b> (${c.kind === 'live' ? 'Live' : 'Prepared'}): ${verdict(c, true)} <a href="#configs/${esc(c.name)}">Details</a>`;
   document.getElementById('live-panel').hidden = !isLive(selection.obj);
   showReference();
   const b = find('bg', selection.bg), o = isLive(selection.obj) ? null : find('obj', selection.obj);

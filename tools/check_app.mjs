@@ -98,12 +98,18 @@ if (opt.shots) {
   await page.goto(base + '#configs');
   await page.waitForSelector('.config');
   const configs = await page.$$eval('.config', cs => cs.map(c => ({ id: c.id, badge: c.querySelector('.badge').textContent,
-    methods: c.querySelectorAll('.methods li').length, verdict: c.querySelector('.verdict').textContent, text: c.textContent })));
+    methods: c.querySelectorAll('.methods li').length, verdict: c.querySelector('.verdict').textContent, cost: c.querySelector('.verdict + p').textContent, text: c.textContent })));
   check(configs.length >= 7 && configs.every(c => ['Prepared', 'Live'].includes(c.badge) && c.methods >= 7 && c.verdict),
     `${configs.length} config cards, each with a type, its methods and a verdict`);
   const card = id => configs.find(c => c.id === 'config-' + id);
-  check(card('default').verdict.startsWith('Real time on Intel') && card('default').verdict.includes('cut-out needs'), `default: "${card('default').verdict}"`);
-  check(card('live-chroma').badge === 'Live' && card('live-chroma').verdict.includes('page needs'), `live-chroma: "${card('live-chroma').verdict}"`);
+  check(card('default').verdict.startsWith('Not real time: prepared ahead.') && card('default').verdict.includes('Cutting the object out takes')
+    && card('default').verdict.includes('on the laptop (Intel'), `default: "${card('default').verdict}"`);
+  check(card('live-chroma').badge === 'Live' && card('live-chroma').verdict.startsWith('Real time: no on the laptop (')
+    && card('live-chroma').verdict.includes('the page draws 19 of 20 frames within'), `live-chroma: "${card('live-chroma').verdict}"`);
+  check(card('depthpro2').cost.startsWith('Preparation took') && card('depthpro2').cost.includes('ran on the cluster (')
+    && card('depthpro2').cost.includes('the rest on the laptop ('), `depthpro2 names the machine of each stage: "${card('depthpro2').cost}"`);
+  const jargon = configs.filter(c => /park-v1|budget|percentile|p95/i.test(c.verdict + c.cost)).map(c => c.id);
+  check(!jargon.length, `no folder names, "budget" or "percentile" in the real-time and cost text${jargon.length ? `: ${jargon}` : ''}`);
   check(card('depth-fit').text.includes('Depth for hiding fit changed'), 'depth-fit marks its changed stage');
   check(card(FAKE).text.includes('Untested') && card(FAKE).verdict.includes('never run') && card(FAKE).text.includes(`prep/run.py --config ${FAKE}`),
     'an untested config says so and shows the command to run it');
@@ -197,7 +203,7 @@ if (opt.shots) {
   const after = await frameState(page);
   check(Math.abs(after.x - before.x) < 0.01 && Math.abs(after.z - before.z) < 0.01,
     `switching default -> depth-fit keeps the object's place: (${before.x.toFixed(2)}, ${before.z.toFixed(2)}) -> (${after.x.toFixed(2)}, ${after.z.toFixed(2)})`);
-  check((await page.textContent('#cost')).includes('Real time on'), `the cost line: "${(await page.textContent('#cost')).trim()}"`);
+  check((await page.textContent('#cost')).includes('Not real time: prepared ahead.'), `the cost line: "${(await page.textContent('#cost')).trim()}"`);
   // A config with no run of this background: the command, not a blank frame.
   await page.selectOption('#pick-config', FAKE);
   check(await page.$eval('#notice', (n, name) => !n.hidden && n.textContent.includes(`prep/run.py --config ${name} --background park-v1`), FAKE),

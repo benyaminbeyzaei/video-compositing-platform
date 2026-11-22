@@ -5,38 +5,69 @@ import { esc, commandBox, runName, getCatalog } from './app.js';
 let catalog = null;
 const STAGES = { plate: 'Clean plate', camera: 'Camera', light: 'Light over time', rows: 'Ground rows', shadow: 'Light direction',
   gbuffer: 'Surface data', depth: 'Depth for hiding', matte: 'Cut-out', normals: 'Object surface directions' };
-const SLOW = { matte: 'the cut-out', normals: 'the object’s surface directions', 'live chroma key': 'the live key' };
+const SLOW = { matte: 'cutting the object out', normals: 'finding the object’s surface directions', 'live chroma key': 'cutting the object out' };
 const HEADLINE = [['end_to_end.box', 'Final picture error'], ['depth.order_pct', 'Depth order right', ' %'],
   ['cutout.alpha_edge', 'Cut-out edge error'], ['camera.horizon_px', 'Horizon off by', ' px']];
 
 export const time = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min`
-  : s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : s >= 1 ? `${s.toFixed(1)} s` : `${Math.round(s * 1000)} ms`;
+  : s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : s >= 1 ? `${s.toFixed(1)} s` : s >= 0.01 ? `${Math.round(s * 1000)} ms` : `${(s * 1000).toFixed(1)} ms`;
 const memory = mb => mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
 const num = x => x === null || x === undefined ? 'not measured' : String(Number(x.toPrecision(3)));
-const caseName = c => c?.kind === 'live' ? getCatalog().cost_case.background  // a live config prepares no object
-  : `${getCatalog().cost_case.background} with ${getCatalog().cost_case.object}`;
+const title = (items, video) => items.find(i => i.video === video)?.title ?? video;
+const caseName = c => {  // the cost case by the titles the Library shows; a live config prepares no object
+  const k = getCatalog().cost_case, bg = title(getCatalog().backgrounds, k.background);
+  return c?.kind === 'live' ? `“${bg}”` : `“${bg}” and “${title(getCatalog().objects, k.object)}”`;
+};
 const scoreHelp = key => esc(`${key}: ${catalog.scores[key].text} (${catalog.scores[key].better} is better)`);
-
-// "Real time on <machine>: yes, 31 ms per frame" or "...: no: the cut-out needs 17.8 s per frame; the budget is 33 ms".
-export function verdict(c) {
-  const rt = c.result?.real_time;
-  if (!rt) return c.untested ? 'Real time: not known, this config has never run.' : 'Real time: not measured yet, no result file.';
-  const on = `Real time on ${c.result.machine}`, budget = `the budget is ${Math.round(rt.budget_ms)} ms`;
-  if (rt.real_time === 'yes') return `${on}: yes, ${rt.page.frame_ms_p95} ms per frame.`;
-  const [slow, s] = Object.entries(rt.object_stages).filter(([, x]) => !x.fast_enough)
-    .sort((a, b) => b[1].seconds_per_frame - a[1].seconds_per_frame)[0] ?? [];
-  const ahead = c.kind === 'prepared' ? ', it is prepared ahead' : '';
-  const what = SLOW[slow] ?? slow;
-  if (slow) return `${on}: no${ahead}. ${what[0].toUpperCase() + what.slice(1)} needs ${time(s.seconds_per_frame)} per frame; ${budget}.`;
-  if (!rt.page.fast_enough) return `${on}: no. The page needs ${rt.page.frame_ms_p95} ms per frame (95th percentile); ${budget}.`;
-  return `${on}: ${rt.real_time}.`;
+const stageName = s => (STAGES[s] ?? s).toLowerCase();
+const sentence = t => t[0].toUpperCase() + t.slice(1);
+const list = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
+// "the laptop (Intel …)" for the machine the local stages ran on, "the cluster (… L40S)" for the cluster's.
+function place(c, machine) {
+  const r = c.cost?.stages.find(s => s.machine === machine);
+  return r ? `the ${r.runtime === 'local' ? 'laptop' : r.runtime} (${machine})` : machine;
 }
 
-// One line for the Stage: what preparing the cost case took, and the verdict.
-export function costLine(c) {
-  const cost = c.cost ? `Preparing ${caseName(c)} took ${time(c.cost.seconds)}; the slowest stage is the ${(STAGES[c.cost.slowest.stage] ?? c.cost.slowest.stage).toLowerCase()}. `
-    : c.untested ? 'Untested: never prepared. ' : '';
-  return `${cost}${verdict(c)}`;
+// The real-time verdict in plain words: a bold head, the reason with the numbers that decide it and the machine each was
+// measured on, and a short form with one number for the Stage and Compare.
+function realTime(c) {
+  const rt = c.result?.real_time;
+  if (!rt) return { head: 'Real time: not known.', text: c.untested ? 'This config has never run.' : 'It has not been measured yet: no result file.' };
+  const need = `${Math.round(rt.budget_ms)} ms`, page = rt.page.frame_ms_p95, browser = place(c, c.result.machine);
+  const drawn = `the page draws 19 of 20 frames within ${page} ms`;
+  const [slow, s] = Object.entries(rt.object_stages).sort((a, b) => b[1].seconds_per_frame - a[1].seconds_per_frame)[0];
+  const what = sentence(SLOW[slow] ?? slow);
+  if (c.kind === 'prepared') {
+    const where = place(c, c.cost?.stages.find(r => r.stage === slow)?.machine ?? c.result.machine);
+    const perFrame = `${what} takes ${time(s.seconds_per_frame)} per frame on ${where}.`;
+    return { head: 'Not real time: prepared ahead.',
+      text: `The videos are processed once, before playing; after that the page plays live. ${perFrame} Real time would need ${need} per frame or less.`,
+      short: perFrame };
+  }
+  const key = `${what} takes ${time(s.seconds_per_frame)} per frame`;
+  if (rt.real_time === 'yes') return { head: `Real time: yes on ${browser}.`,
+    text: `${key} and ${drawn}; real time needs ${need} or less.`, short: `19 of 20 frames are drawn within ${page} ms.` };
+  const over = ms => `${Math.round(ms - rt.budget_ms)} ms too slow`;
+  const why = !s.fast_enough ? `${key}, ${over(s.seconds_per_frame * 1000)}.`
+    : `${what} is fast enough (${time(s.seconds_per_frame)} per frame), but ${drawn}, ${over(page)}.`;
+  return { head: `Real time: no on ${browser}.`, text: `${why} Real time needs ${need} per frame or less.`,
+    short: !s.fast_enough ? `${key}.` : `${sentence(drawn)}.` };
+}
+
+// The verdict as HTML: the whole for a card, the bold head and one number for the Stage and Compare.
+export function verdict(c, short = false) {
+  const v = realTime(c);
+  return `<b>${esc(v.head)}</b> ${esc(short ? v.short ?? v.text : v.text)}`;
+}
+
+// What preparing the cost case cost, and on which machine each stage ran.
+function preparation(c) {
+  const slow = c.cost.slowest, most = slow.seconds > c.cost.seconds / 2;
+  const away = c.cost.stages.filter(r => r.runtime !== 'local'), home = c.cost.stages.find(r => r.runtime === 'local');
+  const ran = !away.length || !home ? `Everything ran on ${place(c, (home ?? away[0]).machine)}.`
+    : `The ${list(away.map(r => stageName(r.stage)))} ran on ${place(c, away[0].machine)}; the rest on ${place(c, home.machine)}.`;
+  return `<b>Preparation took ${esc(time(c.cost.seconds))}</b> for ${esc(caseName(c))}${c.kind === 'live' ? ' (the background only: the object is cut out live)' : ''}. ${most ? 'Most of it is' : 'The longest step is'} the ${
+    esc(stageName(slow.stage))} (${esc(time(slow.seconds))}). ${esc(ran)}`;
 }
 
 function methods(c) {
@@ -73,19 +104,16 @@ function card(c) {
   const bg = catalog.cost_case.background, obj = catalog.cost_case.object;
   const make = !c.runs[bg] || (c.kind === 'prepared' && !c.runs[obj])
     ? `prep/.venv/bin/python prep/run.py --config ${c.name} --background ${bg}${c.kind === 'prepared' ? ` --object ${obj}` : ''}` : null;
-  const cost = !make ? `<dl class="facts">
-      <dt>Preparation</dt><dd>${time(c.cost.seconds)} for ${esc(caseName(c))}</dd>
-      <dt>Slowest stage</dt><dd>${STAGES[c.cost.slowest.stage] ?? c.cost.slowest.stage}, ${time(c.cost.slowest.seconds)}</dd>
-      <dt>Peak memory</dt><dd>${memory(c.cost.peak_mb)}</dd>
-      <dt>Device</dt><dd>${esc(c.cost.devices.join(', '))} on ${esc(c.cost.machines.join(' and '))}</dd></dl>`
+  const cost = !make ? `<p>${preparation(c)}</p>`
     : `<p class="small">Not prepared for ${esc(caseName(c))} yet. To make it, run from the repository root:</p>${commandBox(make)}`;
   return `<li class="config" id="config-${esc(c.name)}">
   <div class="config-head"><h2>${esc(c.title)}</h2><span class="badge">${c.kind === 'live' ? 'Live' : 'Prepared'}</span>${c.untested ? '<span class="badge quiet">Untested</span>' : ''}</div>
   <p class="muted">${esc(c.description)}</p>
   <h3>Methods</h3>${methods(c)}
   <h3>Scores</h3>${scores}
-  <h3>Cost</h3>${cost}
-  <p class="verdict">${esc(verdict(c))}</p>
+  <h3>Real time and cost</h3>
+  <p class="verdict">${verdict(c)}</p>
+  ${cost}
   <details${c.name === opened ? ' open' : ''}><summary>Every stage: method, settings, time, memory</summary>${stageTable(c)}</details>
   <p class="small"><a href="#stage/${esc(runName(catalog.backgrounds.find(i => i.video === bg), c.name))}/${c.kind === 'live' ? 'live:test'
     : esc(runName(catalog.objects.find(i => i.video === obj), c.name))}/${esc(c.name)}">Try it on the Stage</a></p>
@@ -137,7 +165,7 @@ export function renderCompare(main) {
       <span class="small muted">${catalog.scores[k].better === 'lower' ? 'Lower' : 'Higher'} is better: ${esc(catalog.scores[k].text)}.</span></th>${scored.map(c => cell(c, k, base)).join('')}</tr>`).join('')}</tbody>`).join('')
     + `<tbody><tr class="group"><th scope="rowgroup" colspan="${scored.length + 1}">Real time</th></tr>
       <tr><th scope="row">Verdict <span class="small muted">Only a live config whose key and page both fit in one video frame is real time; it holds for the machine named.</span></th>
-      ${scored.map(c => `<td>${esc(verdict(c))}</td>`).join('')}</tr></tbody>`;
+      ${scored.map(c => `<td>${verdict(c, true)}</td>`).join('')}</tr></tbody>`;
   main.innerHTML = `<div class="intro"><h1>Compare</h1>
   <p class="muted">Every config with a result file on bench ${esc(catalog.bench)}, against ${esc(base.title)}. ▲ marks the better side and ▼ the worse,
   using which way is better for each score. Choose a number to open its case with that config on the Stage.</p>
