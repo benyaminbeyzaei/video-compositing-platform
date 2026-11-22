@@ -34,6 +34,7 @@ BETTER = {
     "shadow.video_compass_deg": "lower", "shadow.video_height_deg": "lower", "shadow.video_darkness": "lower",
     "end_to_end.box": "lower", "end_to_end.flicker": "lower", "end_to_end.overlap": "lower",
     "end_to_end.occlusion_share_error": "lower", "end_to_end.occlusion_flips_off": "lower",
+    "end_to_end.movers_right_pct": "higher",
     "cost.object_seconds_per_frame": "lower", "cost.page_frame_ms_p95": "lower",
 }
 CLOCK_JITTER_MS = 1  # a video frame presented on time reads 33.4 ms against a 33.3 ms budget (docs/REPORT.md, Frame rate)
@@ -84,13 +85,20 @@ def read_config(name):
 
 
 # ---- the final picture ----
+def capture(folder, query, port, truth, track=None):
+    """The page with query captured into folder, unless it holds every frame already; True when it was captured now."""
+    if len(list(folder.glob("*.png"))) == read(f"{truth}/clip.json")["frames"]:
+        return False
+    cmd = ["node", "tools/capture.mjs", str(folder.relative_to("data/out")), "--query", query, "--port", str(port)]
+    subprocess.run(cmd + (["--track", str(track)] if track else []), check=True)
+    return True
+
+
 def captured(folder, query, port, truth, track=None):
     """measure.py's numbers for the page with query, captured into folder unless it holds every frame already."""
     numbers = folder.with_suffix(".json")
-    if len(list(folder.glob("*.png"))) != read(f"{truth}/clip.json")["frames"]:
+    if capture(folder, query, port, truth, track):
         numbers.unlink(missing_ok=True)
-        cmd = ["node", "tools/capture.mjs", str(folder.relative_to("data/out")), "--query", query, "--port", str(port)]
-        subprocess.run(cmd + (["--track", str(track)] if track else []), check=True)
     if not numbers.exists():
         masks = sorted(Path(f"{truth}/occluders").glob("*.png"))  # one, or one per frame where things move
         mask = masks if len(masks) > 1 else masks[0] if masks else None
@@ -110,6 +118,61 @@ def scaled_walk(bg_run, case, folder):
     path.write_text(json.dumps({"scale": k, "frames": [{"x": f["x"] * k, "z": f["z"] * k}
                                                        for f in read(case["walk"])["frames"]]}))
     return path
+
+
+def screen_walk(bg_run, walk, folder):
+    """A walk file's frames moved so the object's foot lands on its true screen pixel ("foot") in every frame,
+    turned into metres with the page's own camera (its clip.json, with a saved set-up's f and tilt): the object meets
+    the moving things where the truth has them, however wrong the estimated camera is."""
+    cam = read(f"{bg_run}/clip.json")["camera"]
+    saved = Path(f"web/clips/{bg_run.parent.name}.{bg_run.name}.json")
+    cam = {**cam, **{k: v for k, v in (read(saved).get("setup", {}) if saved.exists() else {}).items() if k in ("f", "theta_deg")}}
+    t = math.radians(cam["theta_deg"])
+    frames = []
+    for f in read(walk)["frames"]:
+        q = (f["foot"][1] - cam["cy"]) / cam["f"]
+        d = cam["h"] / (q * math.cos(t) + math.sin(t))
+        frames.append({"x": d * (f["foot"][0] - cam["cx"]) / cam["f"], "z": d * (math.cos(t) - q * math.sin(t))})
+    path = folder / "screen-walk.json"
+    path.write_text(json.dumps({"frames": frames}))
+    return path
+
+
+def movers(folder, pair, port, truth, walk, page_walk):
+    """Is the right one in front where a moving thing overlaps the object (docs/EVALUATION.md, Moving things)? Three
+    captures along page_walk (walk, the case's true positions, made screen-true for the page by screen_walk), without the cast shadow: the page (on), with hiding off (top: the object over everything) and
+    without the object (bare). The object is drawn where top differs from bare; it is shown where on is nearer top than
+    bare. Overlap: drawn and inside the truth's movers/ mask. The truth puts the object in front where its zc (the card
+    at its true position in walk) is smaller than the exact depth there (depth/NNNN.exr, which has the moving things)."""
+    sys.path.insert(0, "tools")
+    import numpy as np
+    from PIL import Image
+    from make_depth_png import read_exr
+    queries = {"on": "shadow=0", "top": "shadow=0&occlusion=0", "bare": "noobject=1"}
+    for k, q in queries.items():
+        capture(folder / f"movers-{k}", f"{pair}&{q}", port, truth, page_walk)
+    cam, track = read(f"{truth}/clip.json")["camera"], read(walk)["frames"]
+    t = math.radians(cam["theta_deg"])
+    n = {"front": 0, "front_right": 0, "behind": 0, "behind_right": 0}
+    frames = []
+    for i, f in enumerate(track):
+        mask = np.asarray(Image.open(f"{truth}/movers/{i:04d}.png").convert("L")) > 127
+        on, top, bare = (np.asarray(Image.open(folder / f"movers-{k}" / f"{i:04d}.png").convert("RGB"), np.int32) for k in queries)
+        drawn = np.abs(top - bare).sum(axis=2) > 30
+        overlap = drawn & mask
+        if not overlap.any():
+            continue
+        shown = np.abs(on - top).sum(axis=2) < np.abs(on - bare).sum(axis=2)
+        front = (cam["h"] * math.sin(t) + f["z"] * math.cos(t)) < read_exr(f"{truth}/depth/{i:04d}.exr")
+        for side, where in (("front", overlap & front), ("behind", overlap & ~front)):
+            n[side] += int(where.sum())
+            n[f"{side}_right"] += int((where & (shown == front)).sum())
+        frames.append(i)
+    total = n["front"] + n["behind"]
+    pct = lambda a, b: round(100 * a / b, 2) if b else None
+    return {"right_pct": pct(n["front_right"] + n["behind_right"], total), "pixels": total, "frames": frames,
+            "object_in_front_right_pct": pct(n["front_right"], n["front"]), "object_in_front_pixels": n["front"],
+            "object_behind_right_pct": pct(n["behind_right"], n["behind"]), "object_behind_pixels": n["behind"]}
 
 
 def project(cam, x, z):
@@ -216,6 +279,7 @@ def evaluate(config, bench, port):
             if "light" in case["scores"]:
                 r["stages"]["light"] = prep_json("light", f"{bg_run}/light.json", clip)
             r["cost"]["stages"] = stage_costs(bg_run)
+            r["movers"] = read(f"{bg_run}/clip.json").get("movers")  # the path the video took and why
             if obj_run:
                 r["stages"]["cutout"] = prep_json("cutout", str(obj_run), clip)
                 r["cost"]["stages"] += stage_costs(obj_run)
@@ -236,6 +300,9 @@ def evaluate(config, bench, port):
                         *names, b["passes"][clip], truth, port, True))
                     r["end_to_end"]["plain"]["occlusion"] = cached(folder / "occlusion-plain.json", lambda: occlusion(
                         *names, b["passes"][clip], truth, port, True, "occlusion=0"))
+                if "movers" in case["scores"]:
+                    r["end_to_end"]["ours"]["movers"] = cached(folder / "movers.json", lambda: movers(
+                        folder, pair, port, truth, case["movers_walk"], screen_walk(bg_run, case["movers_walk"], folder)))
                 if "page_cost" in case["scores"]:
                     page = r["cost"]["page"] = bench_page(pair, port)
             elif case.get("object"):
@@ -324,6 +391,7 @@ def summary(cases):
         "end_to_end.overlap": mean([e["overlap"] for e in videos]),
         "end_to_end.occlusion_share_error": mean([o["share_error"] for o in occl]),
         "end_to_end.occlusion_flips_off": mean([o["flips_off"] for o in occl]),
+        "end_to_end.movers_right_pct": mean([e["movers"]["right_pct"] for e in videos if "movers" in e]),
         # shortcut: the sum over the object stages of the first prepared pair; a config with per-video costs needs a mean
         "cost.object_seconds_per_frame": sum(obj_spf[:2]) if obj_spf else None,
         "cost.page_frame_ms_p95": mean([p["frame_ms_p95"] for p in pages]),

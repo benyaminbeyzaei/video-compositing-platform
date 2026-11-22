@@ -42,7 +42,7 @@ def test_defaults_are_filled_in():
     assert one == {"depth_method": "agree", "exact": True}, one  # merged over the default's params
     assert run.resolve({}, "t")["stages"] == run.load_config("default")["stages"]
     live = run.resolve({"kind": "live", "live": {"method": "chroma", "params": {"t1": 0.06}}}, "t")
-    assert list(live["stages"]) == ["plate", "camera", "light", "rows", "shadow", "gbuffer", "depth"], live
+    assert list(live["stages"]) == ["plate", "camera", "light", "movers", "rows", "shadow", "gbuffer", "depth"], live
 
 
 def changed(a, b):
@@ -60,7 +60,7 @@ def test_keys_are_shared_and_follow_what_changed():
     assert changed(default, smooth) == ["normals"]
     # a given camera height changes the camera and everything that reads it
     high = run.keys(run.load_config("default"), VIDEOS, run.stage_settings({"camera_height": 2.0}, {"object_height": 0.6}, 30.0))
-    assert changed(default, high) == ["camera", "light", "shadow", "gbuffer", "depth"], changed(default, high)
+    assert changed(default, high) == ["camera", "light", "movers", "shadow", "gbuffer", "depth"], changed(default, high)
     # a set-up saved from the page: the stages that use its camera; the sun alone changes nothing
     setup = {"f": 1200.0, "theta_deg": 8.0, "sun": [0, 1, 0], "shadow": [0.6, 0.6, 0.6]}
     saved = run.keys(run.load_config("default"), VIDEOS, run.stage_settings({"setup": setup}, {"object_height": 0.6}, 30.0))
@@ -73,7 +73,7 @@ def test_keys_are_shared_and_follow_what_changed():
     assert changed(default, other) == ["matte", "normals"]
     tall = run.keys(run.load_config("default"), VIDEOS, run.stage_settings({}, {"object_height": 1.8}, 30.0))
     assert changed(default, tall) == ["matte", "normals"]
-    assert list(run.keys(run.load_config("default"), {**VIDEOS, "object": None}, SETTINGS)) == list(run.INPUTS)[:7]
+    assert list(run.keys(run.load_config("default"), {**VIDEOS, "object": None}, SETTINGS)) == list(run.INPUTS)[:8]
     # a method's new VERSION: that stage and what reads it
     run.module("rows", "depth_models").VERSION += 1
     try:
@@ -93,12 +93,12 @@ def test_every_config_loads_and_a_cluster_runtime_is_in_the_key():
     for name in run.configs():
         run.load_config(name)
     assert "runtimes.local.json has no runtime 'gpu'" in error({"stages": {"depth": {"runtime": "gpu"}}})
-    for name in run.configs():  # every stage that loads a model on the cluster (plan 036); plate and light have none
+    for name in run.configs():  # every stage that loads a model on the cluster (plan 036); plate, light and movers have none
         c = run.load_config(name)
-        assert [s for s, e in c["stages"].items() if e["runtime"] == "local"] == ["plate", "light"], (name, c)
+        assert [s for s, e in c["stages"].items() if e["runtime"] == "local"] == ["plate", "light", "movers"], (name, c)
     gpu, local = run.load_config("default"), run.load_config("default", "local")
     ks, laptop = run.keys(gpu, VIDEOS, SETTINGS), run.keys(local, VIDEOS, SETTINGS)
-    assert [s for s in ks if ks[s] == laptop[s]] == ["plate"], (ks, laptop)  # light is local but reads the camera
+    assert [s for s in ks if ks[s] == laptop[s]] == ["plate"], (ks, laptop)  # light, movers are local but read the camera
 
 
 def test_links_are_relative_and_leave_the_record_out():

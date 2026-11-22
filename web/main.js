@@ -75,6 +75,12 @@ uniform bool showObject, showCode, useDepth, hardMask;  // hardMask: the baselin
 uniform float invZcMax, band;                         // depth PNG scale (tools/make_depth_png.py); band: share of zc
 uniform bool useRows;                                 // depth holds ground rows (the rows stage, prep/rows/), not 1/zc
 uniform float rowsScale;
+// Moving things (the movers stage, web/README.md, Moving things): per frame, in the atlas's band at moversRect, shrunk by
+// moversScale; grey = moversCode.x + moversCode.y * ground row / moversCode.z, below moversCode.x / 2 nothing moves.
+uniform bool useMovers;
+uniform vec4 moversRect;
+uniform float moversScale;
+uniform vec3 moversCode;
 // Background relighting (web/README.md, The user's light): gdepth, gnormal: the background's frozen G-buffer
 // (the gbuffer stage, prep/gbuffer/); litTex: the light pass's result, made only when the light changes (litPass) and read by every frame.
 uniform sampler2D gdepth, gnormal, litTex;
@@ -174,13 +180,14 @@ void main() {
   // Occlusion (web/README.md): the background's zc against the object's one zc, softened over a band proportional to depth.
   // ground: 1 where the background is the ground itself, which never hides the object and does take its shadow.
   float ground = 1.0, inFront = 1.0;
+  float horizon = c.y - f * sinT / cosT, zo = h * sinT + pos.y * cosT;
+  float vo = c.y + f * (h * cosT - pos.y * sinT) / zo;  // the object's foot row on screen
+  // band: 3 rows, or 1 % of the distance to the horizon where one row is many metres (prep/score_depth.py --table rows)
+  float bo = max(3.0, 0.01 * (vo - horizon));
   if (useRows) {  // the ground-row test: rows against rows, no camera needed (0: beyond the ground, never hides)
     vec4 d = texelFetch(depth, ivec2(px), 0);
     float v = d.r * 65280.0 + d.g * 255.0, rg = v == 0.0 ? -1e6 : (v - 1.0) / rowsScale;
-    float horizon = c.y - f * sinT / cosT, zo = h * sinT + pos.y * cosT;
-    float vo = c.y + f * (h * cosT - pos.y * sinT) / zo;  // the object's foot row on screen
-    // band: 3 rows, or 1 % of the distance to the horizon where one row is many metres (prep/score_depth.py --table rows)
-    float bo = max(3.0, 0.01 * (vo - horizon)), bp = max(3.0, 0.01 * (px.y - horizon));
+    float bp = max(3.0, 0.01 * (px.y - horizon));
     ground = 1.0 - smoothstep(bp, 2.0 * bp, abs(rg - px.y));
     inFront = smoothstep(-bo, bo, vo - rg);
   } else if (useDepth) {
@@ -189,6 +196,13 @@ void main() {
     float zg = down > 0.0 ? h / down : 1e10, zo = h * sinT + pos.y * cosT;
     ground = 1.0 - smoothstep(band, 2.0 * band, abs(zb - zg) / zg);
     inFront = smoothstep(-band * zo, band * zo, zb - zo);
+  }
+  if (useMovers) {  // a moving thing shows here: the same row test with its ground row; it is not ground (no shadow on it)
+    float g = texelFetch(atlas, ivec2(moversRect.xy + min(floor(px / moversScale), moversRect.zw - 1.0)), 0).g * 255.0;
+    if (g >= 0.5 * moversCode.x) {
+      ground = 0.0;
+      inFront = smoothstep(-bo, bo, vo - (g - moversCode.x) / moversCode.y * moversCode.z);
+    }
   }
 
   if (down > 0.0) {  // the pixel shows the ground at (gx, gz)
@@ -433,8 +447,11 @@ async function loadBackground(name) {
   // (the light stage) has the ground's gain per frame and no sun; constant light has no frames, so nothing changes.
   const lightFile = params.get('light') === 'off' ? null : await getOptionalJson(dir + 'light.json');
   const light = lightFile?.frames?.length ? lightFile.frames : null;
+  // Moving things (the movers stage, web/README.md): a busy video's layer rides in the band of its own copy of the atlas,
+  // played instead of the plate's; ?movers=0 (and ?occlusion=0) plays the same copy with the test off.
+  const movers = clip.movers?.path === 'frame_diff' ? clip.movers : null;
   // shortcut: the whole atlas is fetched into memory (python's http.server has no Range requests, Chrome cannot seek without them); upgrade for clips of more than a few hundred MB.
-  const src = URL.createObjectURL(await getBlob(dir + 'atlas.mp4'));
+  const src = URL.createObjectURL(await getBlob(dir + (movers ? 'movers/atlas.mp4' : 'atlas.mp4')));
   // Occlusion (web/README.md): the ground-row test when depth/rows.json says the rows are usable; it needs no camera, so
   // "occlusion": "off" (a guard for the metric test) does not apply. Otherwise the metric test with the depth picture,
   // when web/clips/<bg>.json has its scale, unless clip.json says "occlusion": "off" (an uncertain camera) and there is no
@@ -473,6 +490,13 @@ async function loadBackground(name) {
   gl.uniform1i(u('useRows'), useRows ? 1 : 0);
   gl.uniform1i(u('useDepth'), depthTex && !useRows ? 1 : 0);
   bg.occlusion = depthTex ? (useRows ? 'rows' : 'metric') : null;
+  bg.movers = movers && occlusion !== '0' && params.get('movers') !== '0';
+  gl.uniform1i(u('useMovers'), bg.movers ? 1 : 0);
+  if (movers) {
+    gl.uniform4fv(u('moversRect'), movers.layer);
+    gl.uniform1f(u('moversScale'), movers.scale);
+    gl.uniform3f(u('moversCode'), movers.row_code.offset, movers.row_code.span, movers.row_code.rows);
+  }
   bg.rowsAvailable = rows?.rows_ok === true;
   for (const t of gbTex) gl.deleteTexture(t);
   gbTex = gbBitmaps ? gbBitmaps.map((bitmap, k) => textureFrom(bitmap, 4 + k)) : [];
@@ -817,7 +841,7 @@ function showInfo() {
     gain ? 'gain ' + gain.map(g => g.toFixed(3)).join(' ') : 'constant'}` : '';
   const bgLine = turn[0] || turn[1] ? `\nbackground: ${bg.gbuffer ? `relit from the ${bg.gbuffer} G-buffer`
     : `not relit (no ${params.get('gbuffer') ?? 'estimated'} G-buffer: prep/gbuffer.py; or ?bgrelight=0)`}` : '';
-  const prepared = bg.clip.prepared ? `${uncertain}${bg.occlusion === 'rows' ? '\nhiding behind things: by ground row (no camera needed)' : ''}\ncamera: estimated (${bg.clip.scale_source ?? ''})${(bg.clip.warnings ?? []).map(w => '\nwarning: ' + w).join('')}` : '';
+  const prepared = bg.clip.prepared ? `${uncertain}${bg.occlusion === 'rows' ? '\nhiding behind things: by ground row (no camera needed)' : ''}${bg.clip.movers ? `\nmoving things: ${bg.clip.movers.path === 'frame_diff' ? (bg.movers ? 'hide the object, frame by frame' : 'found, test off') : 'none (estimated once)'}` : ''}\ncamera: estimated (${bg.clip.scale_source ?? ''})${(bg.clip.warnings ?? []).map(w => '\nwarning: ' + w).join('')}` : '';
   overlay.textContent = `${errorText}object ${obj.name}  background ${bg.name}
 X ${state.x.toFixed(2)}  Z ${state.z.toFixed(2)}  ${(1000 / ms).toFixed(1)} fps
 foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
@@ -937,7 +961,7 @@ function report() {
                       sun_default: setup.sun === DEFAULT_SUN, shadow_default: setup.shadow === DEFAULT_SHADOW,
                       sun_from: sunFrom(), sun_confidence: bg.clip.sun_confidence ?? null },
     switches: Object.fromEntries(['shadow', 'mask', 'occlusion', 'light', 'bgrelight'].map(k => [k, params.get(k)])),
-    occlusion: !!depthTex, occlusion_test: bg?.occlusion ?? null, depth_available: !!bg?.settings?.depth || !!bg?.rowsAvailable, gbuffer: bg?.gbuffer ?? null,
+    occlusion: !!depthTex, occlusion_test: bg?.occlusion ?? null, movers: bg?.movers ?? null, depth_available: !!bg?.settings?.depth || !!bg?.rowsAvailable, gbuffer: bg?.gbuffer ?? null,
     live: obj?.live ? { source: obj.live.source, method: obj.live.method, settings: obj.live.settings, found: obj.live.found } : null,
     light: bg?.lightFile?.source === 'estimated' ? (bg.light ? 'estimated' : 'steady') : bg?.light ? 'render' : 'steady',
   }, location.origin);

@@ -17,7 +17,7 @@ How the project fits together, which part to change for what, and the rules that
  tools/evaluate.py --config <name> on bench/v1.json ──► results/<name>.v1.json ──► --compare, docs/results.md
 ```
 
-- A **stage** is one step of the preparation (plate, camera, light, rows, shadow, gbuffer, depth for the background; matte, normals for the object). Its output is fixed by its **contract** in [`docs/CONTRACTS.md`](docs/CONTRACTS.md).
+- A **stage** is one step of the preparation (plate, camera, light, movers, rows, shadow, gbuffer, depth for the background; matte, normals for the object). Its output is fixed by its **contract** in [`docs/CONTRACTS.md`](docs/CONTRACTS.md).
 - A **method** is one way of doing a stage: one file `prep/<stage>/<method>.py`.
 - A **config** names a method for every stage; `configs/default.json` is today's choice, any other config lists only what differs.
 - The **store** keeps every stage output under a key of everything that made it, so configs share what they agree on and a change reruns only what depends on it. A **run** is the folder the page reads.
@@ -33,6 +33,7 @@ Each area can be improved alone: keep its contract, then show its score did not 
 | camera | `prep/camera/` | contract `camera` | `camera.*` | `tools/evaluate.py --config <name>` |
 | light over time | `prep/light/` | contract `light` | `light.*` | the same |
 | hiding behind things | `prep/rows/`, `prep/depth/` | contracts `rows`, `depth` | `rows.order_pct`, `depth.*`, `end_to_end.occlusion_*` | the same |
+| moving things hiding the object | `prep/movers/`, the movers test in `web/main.js` | contract `movers` | `end_to_end.movers_right_pct` (bench v3) | `tools/evaluate.py --config <name> --bench v3` |
 | shadow | `prep/shadow/` | contract `shadow` | `shadow.*` | the same |
 | clean plate | `prep/plate/` | contract `plate` | every video score, indirectly | the same |
 | prepared cut-out | `prep/matte/` | contract `matte` | `cutout.*`, `cost.object_seconds_per_frame` | the same |
