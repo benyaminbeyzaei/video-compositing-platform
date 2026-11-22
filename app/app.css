@@ -206,7 +206,7 @@ code { font: 0.92em ui-monospace, "SF Mono", Menlo, monospace; background: var(-
 .changed { font-size: var(--small); color: var(--accent); }
 .changed::before { content: "● "; }
 .facts dt[title] { text-decoration: underline dotted; cursor: help; }
-.verdict { border-left: 3px solid var(--accent); padding: 4px 0 4px 10px; font-weight: 600; margin-top: 4px; }
+.verdict { border-left: 3px solid var(--accent); padding: 4px 0 4px 10px; margin-top: 4px; }
 .config details { padding-top: 12px; margin-top: 4px; }
 .table-wrap { overflow-x: auto; max-width: 100%; }
 table { border-collapse: collapse; font-size: var(--small); font-variant-numeric: tabular-nums; }
