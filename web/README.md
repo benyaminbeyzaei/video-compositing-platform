@@ -263,7 +263,36 @@ On `eval-park-bg` (park-v1's background prepared as a plain video, camera confid
 | behind the bench (Z 7.3, X −3.2 → −0.2) | 6, 6 (legs and gaps) | 0.215, 0.217 | 0.007 | 0.000 (behind the seat) |
 | in front of the bench (Z 6.1) | 0, 0 | 1.000, 1.000 | 0.000 | 1.000 |
 
-It cannot handle ground that is not flat or not visible, things that do not touch the ground inside the picture (a branch from above), things whose ground in front is hidden, moving things or a moving camera; and sparse leaves come out of the depth models as one solid shape.
+It cannot handle ground that is not flat or not visible, things that do not touch the ground inside the picture (a branch from above), things whose ground in front is hidden (moving things: below) or a moving camera; and sparse leaves come out of the depth models as one solid shape.
+
+### Moving things (plan 041)
+
+A prepared background whose `clip.json` has `"movers": {"path": "frame_diff", ...}` (the movers stage, `prep/README.md`,
+Moving things) carries, for every frame, a layer of the things that move. It is packed into the black band of the atlas
+video: the page plays `movers/atlas.mp4`, a copy of the plate's atlas with the layer in its band, instead of
+`atlas.mp4`. Its picture rows decode bit for bit as the plate's atlas does (all 150 frames of park-movers-v1), so only
+the band differs. So nothing new is fetched beside the video (the copy is 2 % larger: 4.03 against 3.95 MB on
+park-movers-v1), there is no second video to keep in sync (each frame's layer arrives with that frame and its frame
+code), and the shader reads one more texel per pixel from the texture it already has.
+
+- **Packing**: the layer is the picture shrunk by `scale` (2 for 1280 × 720: 640 × 360 at `layer` = `[0, 720, 640, 360]`,
+  left of the frame code), one grey value per layer pixel: `offset + round(span * row / rows)` with offset 64, span 191,
+  rows = height − 1, where `row` is the moving thing's ground row (the picture row where it touches the ground); black
+  (below 32) is nothing moving. The shader reads green with `texelFetch` at `layer.xy + floor(pixel / scale)`.
+- **Precision**: one grey level is 3.8 rows at 720 lines. Through H.264 (`render/encoding.py` `ENCODE`) the read value is
+  off by 1 level at the median and by up to 7 levels for 1 % of the layer pixels (5 levels 2 px inside the blobs), on
+  park-movers-v1; no layer pixel is lost, 246 of 3.3 million band pixels outside the layer read as moving. The outline is
+  2 px coarse.
+- **The test**: where a moving thing shows, the ground-row test above with its ground row (and its own band `b` of the
+  object's foot), and the pixel is not ground (no cast shadow drawn on the thing). It runs with either occlusion test,
+  and also when the background has neither.
+- `?movers=0` and `?occlusion=0` play the same copy with the test off, so the picture is otherwise identical. With
+  `"path": "none"` (or no `movers`), the page loads `atlas.mp4` and nothing else, exactly as before. The H overlay says
+  which path the video took.
+- **Cost**: on this laptop (headless Chrome, Intel graphics through Vulkan, `tools/bench.mjs --window headless --runs 3`)
+  park-movers-v1's page has a median of 33.3 ms and a 95th percentile of 33.4 ms between new video frames with the layer,
+  with `?movers=0` and with the `none` path alike: the 30 fps budget (33.3 ms, plus the 1 ms clock jitter the verdict
+  allows) is met.
 
 ## Shadow darkness
 

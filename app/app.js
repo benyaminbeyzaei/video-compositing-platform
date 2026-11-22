@@ -239,8 +239,8 @@ const LIMITS = {
   'bg-estimated': [
     'The field of view comes from one model and can be far off while the confidence still says “high”, because the confidence judges only the horizon. On the meadow it is 80.7 % too long.',
     'A video does not show absolute size: the camera height is DepthPro’s guess or 1.6 m, so the object’s size has to be set by hand on the stage.',
-    'The page assumes a fixed camera and a still scene: one frozen depth picture, nothing that moves in front of the object.',
-    'Hiding behind things compares image rows on flat ground. It fails where the ground is not flat or not visible, for things that do not touch the ground inside the picture (a branch from above gets the depth model’s guess), for things whose ground in front is hidden, and for anything that moves, or a moving camera.',
+    'The page assumes a fixed camera and one frozen depth picture; only a busy video gets its moving things frame by frame (Moving things, below).',
+    'Hiding behind things compares image rows on flat ground. It fails where the ground is not flat or not visible, for things that do not touch the ground inside the picture (a branch from above gets the depth model’s guess), for things whose ground in front is hidden, and for a moving camera. Things that move hide the object only on the frame-by-frame path, and only where they touch the ground inside the picture.',
     'Depth from one picture makes sparse leaves one solid shape, so the object also disappears where the ground shows between them.',
   ],
   'bg-exact': [
@@ -315,6 +315,11 @@ function processBackground(item, v) {
     p('On flat ground, farther means higher in the picture, so every pixel gets the row at which the ground is as far away as it is: the lawn its own row, a tree trunk the row where it meets the lawn. The object is hidden where such a row lies below its feet in the picture (nearer than they are), so no camera is needed, and correcting the horizon or the field of view changes nothing here.') +
     p(v.rows.rows_ok ? `From DepthPro and Depth Anything V2 Large, each tied to the rows of the ground it finds (${Math.round(100 * v.rows.ground_share)} % of the picture; half of its pixels within ${v.rows.leftover_rows.join(' and ')} rows of the curve). Black: beyond the ground, never in front.`
       : `Not used: ${esc(v.rows.reason)}. The ground is not flat or not found, so hiding falls back to the depth picture above.`)));
+
+  if (v.movers) out.push(step('Moving things', v.pictures.movers ? picture(v.pictures.movers, 'The busiest frame, its moving things in red') : '<div class="steady">None</div>',
+    v.movers.path === 'frame_diff'
+      ? p(`Every frame is compared with the clean plate; what differs, and is not a shadow, is a moving thing. Each one hides the object where it touches the ground below the object’s feet, the same row test as above, frame by frame. Why this path: ${esc(v.movers.reason)}.`)
+      : p(`Not looked for frame by frame, so things that move never hide the object and the page loads nothing extra. Why: ${esc(v.movers.reason)}.`)));
 
   const sh = v.shadow;
   if (sh && v.pictures.shadow) {

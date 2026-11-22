@@ -7,6 +7,7 @@
 | background | `plate` | clean plate, atlas video with frame code, size, frame rate, frame count, camera motion | `median` |
 | background | `camera` | focal length, principal point, height, tilt, confidence, the single estimates, warnings | `sky_and_depth`; `moge2`, `geocalib`, `depthpro2` (cluster only: Cluster methods, below) |
 | background | `light` | gain per frame and channel | `ground_ratio` |
+| background | `movers` | things that move, per frame, with the ground row where each touches the ground; or "none" | `auto` (default), `none`, `frame_diff` |
 | background | `rows` | ground row per pixel, for going behind things without a camera | `depth_models`; `depthpro2` (cluster only: Cluster methods, below) |
 | background | `shadow` | sun direction, shadow darkness per channel, shadow mask | `scene` |
 | background | `gbuffer` | depth and normals for relighting the background | `from_depth` |
@@ -23,7 +24,7 @@ prep/.venv/bin/python prep/stage.py <stage> <method> --in name=path ... --out <f
 prep/.venv/bin/python prep/stage.py light ground_ratio --in plate=data/prepared/p026-park-bg --in camera=data/prepared/p026-park-bg --out /tmp/light
 ```
 
-The inputs are the video (`video=`) or the folders of earlier stages (`plate=`, `camera=`, `rows=`, `matte=`); `docs/CONTRACTS.md` lists each stage's inputs, params and outputs.
+The inputs are the video (`video=`, read by plate and movers) or the folders of earlier stages (`plate=`, `camera=`, `rows=`, `matte=`); `docs/CONTRACTS.md` lists each stage's inputs, params and outputs.
 
 After stages run by hand, `prep/.venv/bin/python prep/assemble.py <folder>` builds the folder's `clip.json`.
 
@@ -389,6 +390,59 @@ Better on ordering and edges in every scene. In the simulated passes the flip co
 With the old depth the trunk at 6.5 m hid the fox at 12.5 m almost entirely; it should be fully visible at the first position. The scripted park-v1 walk is too easy to tell depths apart (the overlap error barely moves), as plan 012 found.
 
 **What this means for a real video.** Every number above comes from our own renders: one grass texture, one park sky, our tree, bench, box and pole, and lenses of 20 to 35 mm. The thresholds (5 % ground tolerance, 0.35 slope rule) were tuned on them, and the choice among models was made on them. A real garden has no flat lawn edge to edge, leaves move and the camera is estimated, not known: on the garden plate (no truth) the new depth separates the sapling, the planting bed and the fence from the lawn far more clearly than the old one, but sends the upper foliage and fence too far (95th percentile 49 m), because beyond the ground's range the remap only continues a line, and that camera's confidence is low.
+
+## Moving things (plan 041)
+
+The clean plate is a median over time, so it has none of what moves, and every estimate made on it (rows, depth,
+shadow) has none either: on its own, the page draws the object over a ball rolling in front of it. The movers stage finds
+what moves, frame by frame, so it can hide the object. Two paths, chosen per video:
+
+- **`none`**, the cheap path: nothing moves. Everything stays estimated once and the page loads nothing extra. Right for
+  videos that hardly change.
+- **`frame_diff`**: each frame (at half size: the layer's size) against the plate times the light stage's gain for that
+  frame (relative to the plate: the gains over their median). A pixel moves where a channel differs by more than 0.1
+  (sRGB, 0..1) and it is not shadow-like: a darker pixel whose colour (r, g, b over their sum) moved by less than 0.1 is a
+  shadow, unless it is darker than 5 % of the expected brightness. The mask loses its specks (an opening), closes its holes
+  (two closings, holes filled) and splits into blobs; blobs under 40 layer pixels go. Each blob's pixels get its ground
+  row: the bottom edge of its lowest row. The layer rides in the black band of a copy of the plate's atlas
+  (`movers/atlas.mp4`, made again from the video with the same frames, encoding and frame code; the plate's own atlas is
+  left as it is), so the page plays one video as before and each frame's layer arrives with that frame. How it is packed
+  and read: `web/README.md`, Moving things.
+- **`auto`** (the default) measures the share of frames with a moving blob and the mean share of pixels in blobs, takes
+  `frame_diff` from 25 % of frames up to 3 % of pixels, `none` otherwise, and `none` without measuring when the plate
+  warns of a moving camera. Its measurement, choice and reason are in `movers/movers.json` and `clip.json`; the website's
+  background page shows them. A config forces a path with `"movers": {"method": "none"}` or `"frame_diff"` (configs
+  `movers-none`, `movers-frame-diff`).
+
+The thresholds, from the benchmark clips: lawn-v1, meadow-v1, park-v1 and lawn-sunmove-v1 measure 0 % of frames;
+lawn-cloud-v1 13 % (the cloud shadows, which the shadow rule mostly removes); park-movers-v1 100 % of frames and 0.95 % of
+pixels (the second fox is in every frame); park-dolly-v1 and park-pullback-v1, whose camera moves without the plate
+warning (1.0 and 2.2 px of shift), 100 % of frames but 4.6 % and 3.8 % of pixels: the whole picture drifts against the
+plate. On park-movers-v1 the mask finds 87 % of the true movers' pixels (`movers/NNNN.png`, at half size) with 94 %
+precision (every fifth frame); the ball's lowest row is within one layer row (2 px) of the truth's. The fox's shadow is left
+out; the ball's dark contact shadow is partly kept, at the ball's own ground row.
+
+Cost on this laptop (Intel Core Ultra, CPU only): `frame_diff` 17 s for 150 frames of 1280 × 720 (0.11 s per frame:
+detection, writing and checking the atlas copy), peak 577 MB; `auto` 28 s when it takes `frame_diff` (it measures first,
+then detects again while writing), a few seconds when it takes `none`; `none` nothing. The page: the same frame time with
+and without the layer (`web/README.md`, Moving things).
+
+**Limits** (stated, not solved):
+
+- Things that do not touch the ground inside the picture: a bird, a ball in the air, a thing cut by the picture's lower
+  edge. Their lowest pixel is taken as their ground row, which is wrong.
+- Moving things that touch each other or a still thing of the same colour become one blob with one ground row, the
+  lowest; the farther one can then wrongly hide the object.
+- A moving camera: the plate is wrong anyway, and the whole picture differs from it. `auto` takes `none` there when the
+  plate warns, or when more than 3 % of pixels move; a slow dolly under both limits would get a wrong layer.
+- Shadows cast by moving things onto the object are not drawn, and shadows on the ground are dropped only as far as the
+  colour rule allows (a strong coloured bounce light breaks it).
+- A busy scene with many large movers (a crowd) passes 3 % of pixels and gets `none` under `auto`; force `frame_diff`.
+- A thing that stands still for most of the video is in the plate; while it moves, the plate shows it in its resting
+  place too, so both places differ and both become blobs.
+- The layer is half size and the ground row is coded in 8 bits: about 4 rows per grey level, and the video coding adds
+  1 level (median) to 7 (1 % of pixels); things whose ground rows are within about 20 rows of the object's foot row can
+  be misjudged at some pixels.
 
 ## Ground rows for occlusion (plan 024)
 

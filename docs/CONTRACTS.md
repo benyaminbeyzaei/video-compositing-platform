@@ -33,7 +33,7 @@ Method: `median`. Inputs: `video` (a video file). Params: none.
 | `plate.png` | RGB, `width` x `height`: the per-pixel median of 30 evenly spaced frames |
 | `plate.json` | `source` (the video's file name), `input` (`path`, `size` in bytes, `mtime` in s since 1970), `width`, `height` (px), `fps`, `frames` (frame count after the frame-rate conversion, all frame codes read back), `camera_motion_px` (largest shift of a frame against the plate, px), `warnings` (list of text: the camera moves more than 3 px), `atlas` (`width`, `height`, `background` = `[0, 0, width, height]`, `frame_code` = `[x, y, w, h]` of the code area, `code_bits` = 12, `code_square` = 32) |
 
-Read by: light (`atlas.mp4`, `plate.png`, `plate.json`), camera, rows, shadow, gbuffer, depth (`plate.png`), assemble (all of `plate.json`), the page (`atlas.mp4`; the rest through `clip.json`).
+Read by: light (`atlas.mp4`, `plate.png`, `plate.json`), movers (`plate.png`, `plate.json`), camera, rows, shadow, gbuffer, depth (`plate.png`), assemble (all of `plate.json`), the page (`atlas.mp4`; the rest through `clip.json`).
 Check: every key, `plate.png` of `width` x `height`, `atlas.mp4` of `atlas.width` x `atlas.height`, `fps` in 1..240,
 `frames` in 1..4096.
 
@@ -66,6 +66,25 @@ Method: `ground_ratio`. Inputs: `plate`, `camera`. Params: none.
 
 Read by: the page (the light over time). Check: `source` and `frames`, constant with no frames or frames with three
 gains each in 0..100.
+
+### movers
+
+Methods: `none` (nothing moves: today's path, the page loads nothing extra), `frame_diff` (per frame against the plate)
+and `auto` (the default: measures how much moves and takes one of the two). Inputs: `video` (the background video),
+`plate`, `light`. Params: none. CPU only, no model.
+
+| Output | Format |
+|---|---|
+| `movers/movers.json` | `path`: `"none"` or `"frame_diff"`; `method`: the method that ran; `reason` (text: why this path); `measured` (`frame_diff` and `auto`; `auto` only when it measured): `frames_share` (share of frames with a moving blob, 0..1), `pixel_share` (mean share of pixels in moving blobs, 0..1). With `frame_diff` also `atlas` (`width`, `height`: the plate's atlas size), `layer` (`[x, y, w, h]` in atlas pixels: the layer's place in the band, `y` = the picture's height), `scale` (the picture shrunk by this for the layer, at least 2), `row_code` (`offset`, `span`, `rows`: a layer pixel's grey `g` is `offset + round(span * row / rows)` with `row` the moving thing's ground row in picture pixels; `g` below `offset / 2`: nothing moves) |
+| `movers/atlas.mp4` | `frame_diff` only: the plate's atlas made again from the video (the same frames, size, encoding and frame code), with the layer of each frame in its band at `layer` |
+| `movers/movers.png` | `frame_diff` only: RGB, the layer's size: the frame with the most moving pixels, its moving things tinted red |
+
+A moving thing is a blob of pixels that differ from the plate (times the light stage's gain for the frame) by more
+than noise and are not shadow-like (darker with the ground's colour); its ground row is the row of its lowest pixel.
+Read by: assemble (all of `movers.json`, as `clip.json` `movers`), the page (`movers/atlas.mp4` instead of `atlas.mp4`
+when the path is `frame_diff`).
+Check: `path`, `method`, `reason`; `path` none or frame_diff; `measured` shares in 0..1; with frame_diff every key,
+`movers/atlas.mp4` of `atlas.width` x `atlas.height` holding `layer`, and `movers/movers.png`.
 
 ### rows
 
@@ -162,7 +181,7 @@ Built by `prep/assemble.py` only, every time `prep/run.py` builds a run.
 
 | Folder | Keys, in order, and where they come from |
 |---|---|
-| background | `name` (the folder's name), `prepared: true`, plate.json's `source`, `input`, `version` (1 from `prep/run.py`; older folders in `data/prepared/` may have more), plate.json's `width`, `height`, `fps`, `frames`, camera.json's `camera`, `confidence`, `horizon_spread_px`, `occlusion`, plate.json's `camera_motion_px`, camera.json's `scale_source`, `estimates`, `warnings` (camera.json's, then plate.json's), `sun` (null until the shadow stage ran), plate.json's `atlas`, then every key of shadow.json |
+| background | `name` (the folder's name), `prepared: true`, plate.json's `source`, `input`, `version` (1 from `prep/run.py`; older folders in `data/prepared/` may have more), plate.json's `width`, `height`, `fps`, `frames`, camera.json's `camera`, `confidence`, `horizon_spread_px`, `occlusion`, plate.json's `camera_motion_px`, camera.json's `scale_source`, `estimates`, `warnings` (camera.json's, then plate.json's), `sun` (null until the shadow stage ran), plate.json's `atlas`, then every key of shadow.json, then `movers` (all of movers/movers.json, once the movers stage ran) |
 | object | `name`, `prepared: true`, every key of matte.json but `object_sheet`, `sun: null`, `object_sheet`, `input` (the original object video's record, `prep/run.py`; left out for a folder made before records whose cut-out was not made again) |
 
 The page, `app/` (through `tools/build_catalog.py`) and the tools read these keys; their meaning is the stage's.

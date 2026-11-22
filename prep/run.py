@@ -27,7 +27,8 @@ STORE, RUNS, MODELS = f"{DATA}/store", f"{DATA}/runs", f"{DATA}/store/models"
 CONFIGS = os.path.join(ROOT, "configs")
 VIDEO_DIRS = (f"{DATA}/inputs", f"{DATA}/prepared/inputs")
 # every stage in the order it runs, with what it reads: earlier stages' outputs or "video"
-INPUTS = {"plate": ["video"], "camera": ["plate"], "light": ["plate", "camera"], "rows": ["plate"],
+INPUTS = {"plate": ["video"], "camera": ["plate"], "light": ["plate", "camera"], "movers": ["video", "plate", "light"],
+          "rows": ["plate"],
           "shadow": ["plate", "camera", "rows"], "gbuffer": ["plate", "camera"], "depth": ["plate", "camera"],
           "matte": ["video"], "normals": ["matte"]}
 OBJECT = ("matte", "normals")
@@ -224,7 +225,7 @@ def set_camera_height(folder, h):
 
 def frame_count(stage, inputs, out):
     """The frames a frame-by-frame stage worked through, else None."""
-    if stage == "light":
+    if stage in ("light", "movers"):
         return json.load(open(f"{inputs['plate']}/plate.json"))["frames"]
     if stage in OBJECT:
         return json.load(open(f"{out if stage == 'matte' else inputs['matte']}/matte.json"))["loop"]
@@ -365,7 +366,7 @@ def prepare(config_name, background, obj=None, force=(), dry=None, runtime=None)
         extra = {**({"cache": MODELS} if s in MODEL_STAGES else {}),
                  **({"setup": settings.get(s, {}).get("setup", {})} if s in SETUP_STAGES else {}),
                  **({"height": obj_set["object_height"]} if s == "matte" and "object_height" in obj_set else {})}
-        if s == "plate":
+        if s in ("plate", "movers"):
             inputs["video"] = bg_video
         if s == "matte":
             inputs["video"] = obj_video if dry else object_input(obj_video, fps, f"{out}.input")

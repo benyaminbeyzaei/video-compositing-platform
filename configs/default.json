@@ -6,6 +6,7 @@
     "plate": {"method": "median", "params": {}},
     "camera": {"method": "sky_and_depth", "params": {}, "runtime": "cluster"},
     "light": {"method": "ground_ratio", "params": {}},
+    "movers": {"method": "auto", "params": {}},
     "rows": {"method": "depth_models", "params": {}, "runtime": "cluster"},
     "shadow": {"method": "scene", "params": {}, "runtime": "cluster"},
     "gbuffer": {"method": "from_depth", "params": {"depth_method": "agree", "exact": false}, "runtime": "cluster"},

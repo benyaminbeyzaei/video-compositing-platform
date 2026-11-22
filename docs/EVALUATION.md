@@ -73,13 +73,36 @@ the clean plate smears the tree and the bench, the camera errors grow, and the d
 or a sideways move with parallax gives at most 2.2 px of shift. The v2 summary averages over more clips than v1's, so a v1
 and a v2 number are never compared.
 
+### v3: moving things in front and behind (plan 041)
+
+`bench/v3.json` is v2 plus one score, `movers`, on park-movers-v1 (the one clip with moving things and a fixed camera;
+park-pullback-v1 has moving things too, but its camera moves, which the movers stage does not handle). It answers: where
+a moving thing overlaps the object, is the right one in front?
+
+- **The walk**: park-movers-v1's own walk barely meets the movers on the page, because the estimated camera is far off
+  (focal length 2164 px against the true 1244). So the case has a walk of its own, `bench/v3-park-movers-walk.json`, in
+  the clip's true metres with the true foot pixel per frame: frames 0-59 at z = 10 m beside the second fox (z = 12 m, so
+  the object is in front), 60-89 forward, 90-149 at z = 7 m over the rolling ball (z = 6.2 m, so the ball is in front).
+  It is walked with the foot on its true screen pixel, turned into metres with the page's own camera
+  (`tools/evaluate.py` `screen_walk`), so the overlaps happen where the truth has them.
+- **The score**: three captures along that walk without the cast shadow: the page (`shadow=0`), with hiding off
+  (`shadow=0&occlusion=0`: the object over everything) and without the object (`noobject=1`). The object is drawn where
+  the second differs from the third; it is shown where the page is nearer the second than the third. Overlap pixels:
+  drawn and inside the truth's `movers/NNNN.png`. The truth has the object in front where its distance along the
+  camera axis (its card at its true position) is smaller than the exact depth `depth/NNNN.exr` there. `movers_right_pct`
+  is the share of overlap pixels shown the right way round; the result also splits it into the pixels where the object
+  is truly in front and truly behind.
+
+Every v2 score is computed as in v2, so a case the movers stage does not change gives the same numbers in both.
+
 ## The result file
 
 Top level: `config` and `resolved` (the config with every stage filled in), `bench`, `versions` (each stage method's
 `VERSION`), `date`, `machine` (CPU, cores, memory, GPU of the machine that ran the scores). Then `cases` (per case:
 `stages`, `end_to_end`, `cost`, and the `runs` used; `cost.stages` has one row per stage of each run: the video, seconds,
 seconds per frame where it applies, memory, device and machine), `summary` (one number per score below, over the cases) and
-`real_time`. A case whose runs `prep/run.py` cannot make (a method's own output that breaks a later stage) keeps only
+`real_time`. A case from videos also has `movers`: the background's movers record (the path it took, `none` or
+`frame_diff`, and why). A case whose runs `prep/run.py` cannot make (a method's own output that breaks a later stage) keeps only
 `error` and adds nothing to the summary, so that config's means are over fewer cases.
 
 ## The scores
@@ -107,6 +130,7 @@ Lower is better unless the table says higher. This table is `BETTER` in `tools/e
 | `end_to_end.overlap` | lower | the colour difference where the object box overlaps the trees and bench of park-v1 |
 | `end_to_end.occlusion_share_error` | lower | walking the object past the trunk and bench (four passes, `tools/occlusion_pass.mjs`), the mean difference between the visible share of the object on the page and the true visible share |
 | `end_to_end.occlusion_flips_off` | lower | the summed difference between the page's and the truth's number of visibility flips (a pass behind something gives 2) |
+| `end_to_end.movers_right_pct` | higher | where a moving thing overlaps the object on park-movers-v1 (bench v3), the share of those pixels where the right one is in front: the object over a thing behind it, the thing over the object when it is nearer (v3, above) |
 | `cost.object_seconds_per_frame` | lower | seconds per frame of the object stages of a prepared config (the cut-out and the normals), from the run's records |
 | `cost.page_frame_ms_p95` | lower | 95th percentile of the time between new video frames on the page, headless Chrome on the graphics chip (`?bench=1`) |
 

@@ -283,6 +283,14 @@ def background(name, item):
                        o / 'shadow.jpg')
         v['pictures']['shadow'] = rel(o / 'shadow.jpg')
 
+    movers = clip.get('movers')  # the movers stage: which path the video took and why
+    if prepared and movers:
+        v['movers'] = {k: movers.get(k) for k in ('path', 'method', 'reason', 'measured')}
+        if (d / 'movers' / 'movers.png').exists():
+            if stale(o / 'movers.jpg', d / 'movers' / 'movers.png'):
+                save(Image.open(d / 'movers' / 'movers.png').convert('RGB'), o / 'movers.jpg')
+            v['pictures']['movers'] = rel(o / 'movers.jpg')
+
     light_file = d / 'light.json'
     light = json.loads(light_file.read_text()) if light_file.exists() else None
     v['light'] = {'series': light_series(light), 'estimated': prepared and light is not None}
@@ -291,10 +299,10 @@ def background(name, item):
         turn = math.degrees(math.atan2(b[0], b[2]) - math.atan2(a[0], a[2]))  # round the vertical
         v['light']['sun_turn_deg'] = round(abs((turn + 180) % 360 - 180), 1)
 
-    atlas = o / 'atlas.jpg'
-    if stale(atlas, d / 'atlas.mp4'):
+    atlas, played = o / 'atlas.jpg', d / ('movers/atlas.mp4' if (d / 'movers' / 'atlas.mp4').exists() else 'atlas.mp4')
+    if stale(atlas, played):  # the video the page plays: with moving things, the copy with their layer in the band
         # frame 85 (binary 1010101), so the frame code shows white squares; frame 0's are all black
-        ffmpeg('-i', d / 'atlas.mp4', '-frames:v', 1, '-vf', rf'select=eq(n\,85),scale={WIDE}:-2', '-q:v', 3, atlas)
+        ffmpeg('-i', played, '-frames:v', 1, '-vf', rf'select=eq(n\,85),scale={WIDE}:-2', '-q:v', 3, atlas)
     v['pictures']['atlas'] = rel(atlas)
     if (d / 'reference.mp4').exists():
         v['reference'] = rel(d / 'reference.mp4')
