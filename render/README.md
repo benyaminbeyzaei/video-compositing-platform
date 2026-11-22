@@ -17,7 +17,7 @@ All three scripts take the same options (below) and write the same files; the co
 blender -b -P render/lawn_v1.py -- --out data/clips/lawn-v1
 ```
 
-This builds the scene from nothing (no `.blend` file, no downloads), renders every frame with Cycles on the CPU and encodes the videos. Measured on this machine (14 CPU threads, 32 samples with OpenImageDenoise): about 10 s per background or reference frame and 6 s per object frame. The lawn-v1 frames took 56 min 48 s in total (rendered in two parts), and the encoding about 5 s. Blender prints harmless "cannot change mount namespace" lines.
+This builds the scene from nothing (no `.blend` file, no downloads), renders every frame with Cycles on the CPU and encodes the videos. Measured on the development laptop (14 CPU threads, 32 samples with OpenImageDenoise): about 10 s per background or reference frame and 6 s per object frame. The lawn-v1 frames took 56 min 48 s in total (rendered in two parts), and the encoding about 5 s. Blender prints harmless "cannot change mount namespace" lines.
 
 Options, for tests and partial runs:
 

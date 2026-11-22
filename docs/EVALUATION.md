@@ -21,7 +21,7 @@ headless, runs every score and writes the result. Captures and their numbers are
 reused: the exact clips' under `exact/`, a prepared pair's under `runs/<hash of its runs' store keys>/`, so two configs
 with the same outputs share them, and a changed stage gives a new folder. To measure again, delete the folder.
 
-A first run of the default config, with every stage output already in the store, took about 40 minutes on this laptop,
+A first run of the default config, with every stage output already in the store, took about 40 minutes on the development laptop,
 nearly all of it captures; a run whose captures exist takes a few minutes (the shadow stills, about 10 minutes, are
 also kept per method). A config with a new method runs that stage first (times in `prep/README.md`).
 

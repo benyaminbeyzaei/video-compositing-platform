@@ -13,9 +13,19 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--autoplay-po
 let failed = false;
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) failed = true; };
 const problems = [], optional = new Set();
+// Every real config has run (plan 034), so the pages get the catalogue plus one made-up config with no runs that never ran,
+// for the notices that show the commands to make and score it.
+const FAKE = 'never-run';
+async function withFakeConfig(route) {
+  const catalog = await (await route.fetch()).json();
+  const c = catalog.configs.find(c => c.name === 'depth-fit');
+  catalog.configs.push({ ...c, name: FAKE, title: 'Never run', untested: true, runs: {}, cost: null, result: null });
+  await route.fulfill({ json: catalog });
+}
 
 async function open(hash = '', { width = 1440, height = 900, scheme = 'light' } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: scheme });
+  if (!opt.shots) await page.route('**/data/catalog/catalog.json', withFakeConfig);  // screenshots show the real catalogue
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
   // The embedded page (web/) asks for optional files and takes a 404 as "not there" (track.json, light.json,
   // web/clips/<bg>.json, a normal sheet), and drops its own blob URLs on a switch; those are listed, not counted.
@@ -79,8 +89,8 @@ if (opt.shots) {
   await page.selectOption('#library-config', 'depth-fit');
   check(await page.$eval('.card[data-shelf="bg"][data-item="park"]', c => c.querySelector('[data-version="depth-fit.park-v1"]') !== null),
     'the Library shows the chosen config’s run of the park');
-  await page.selectOption('#library-config', 'camera-moge2');
-  check((await page.textContent('.card[data-shelf="bg"][data-item="park"] .run-missing')).includes('--config camera-moge2 --background park-v1'),
+  await page.selectOption('#library-config', FAKE);
+  check((await page.textContent('.card[data-shelf="bg"][data-item="park"] .run-missing')).includes(`--config ${FAKE} --background park-v1`),
     'a missing run shows the command to make it');
   await page.selectOption('#library-config', 'default');
 
@@ -95,7 +105,7 @@ if (opt.shots) {
   check(card('default').verdict.startsWith('Real time on Intel') && card('default').verdict.includes('cut-out needs'), `default: "${card('default').verdict}"`);
   check(card('live-chroma').badge === 'Live' && card('live-chroma').verdict.includes('page needs'), `live-chroma: "${card('live-chroma').verdict}"`);
   check(card('depth-fit').text.includes('Depth for hiding fit changed'), 'depth-fit marks its changed stage');
-  check(card('camera-moge2').text.includes('Untested') && card('camera-moge2').verdict.includes('never run') && card('camera-moge2').text.includes('prep/run.py --config camera-moge2'),
+  check(card(FAKE).text.includes('Untested') && card(FAKE).verdict.includes('never run') && card(FAKE).text.includes(`prep/run.py --config ${FAKE}`),
     'an untested config says so and shows the command to run it');
   await page.click('#config-default summary');
   check(await page.$$eval('#config-default table.stages tbody tr', rs => rs.length) === 9, 'opening a card shows the table of its nine stages');
@@ -189,8 +199,8 @@ if (opt.shots) {
     `switching default -> depth-fit keeps the object's place: (${before.x.toFixed(2)}, ${before.z.toFixed(2)}) -> (${after.x.toFixed(2)}, ${after.z.toFixed(2)})`);
   check((await page.textContent('#cost')).includes('Real time on'), `the cost line: "${(await page.textContent('#cost')).trim()}"`);
   // A config with no run of this background: the command, not a blank frame.
-  await page.selectOption('#pick-config', 'camera-moge2');
-  check(await page.$eval('#notice', n => !n.hidden && n.textContent.includes('prep/run.py --config camera-moge2 --background park-v1')),
+  await page.selectOption('#pick-config', FAKE);
+  check(await page.$eval('#notice', (n, name) => !n.hidden && n.textContent.includes(`prep/run.py --config ${name} --background park-v1`), FAKE),
     'a config without a run shows the command to make it over the stage');
   // The live config with the test video: the keyed object on the park, in the same place; a threshold changes the cut-out.
   await page.selectOption('#pick-config', 'live-chroma');
@@ -213,6 +223,8 @@ if (opt.shots) {
   await lf().evaluate(() => window.obj.live.video.play());
   check(await page.$eval('#reference', e => e.disabled), 'no reference for a background from a plain video');
   await page.selectOption('#pick-bg', 'park-v1');
+  // The page reports its state while a switch loads; picking again before it lands makes the Stage go back (a follow-up).
+  await page.frames()[1].waitForFunction(() => window.bg?.name === 'park-v1', null, { timeout: 30000 });
   await page.selectOption('#pick-obj', 'park-v1');
   await page.waitForTimeout(300);
   await page.click('#reference');
