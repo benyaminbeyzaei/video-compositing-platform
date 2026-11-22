@@ -114,14 +114,14 @@ if (opt.shots) {
     `${configs.length} config cards, each with a type, its methods and a verdict`);
   const card = id => configs.find(c => c.id === 'config-' + id);
   check(card('default').verdict.startsWith('Not real time: prepared ahead.') && card('default').verdict.includes('Cutting the object out takes')
-    && card('default').verdict.includes('on the laptop (Intel'), `default: "${card('default').verdict}"`);
+    && card('default').verdict.includes('on the cluster ('), `default: "${card('default').verdict}"`);
   check(card('live-chroma').badge === 'Live' && card('live-chroma').verdict.startsWith('Real time: no on the laptop (')
     && card('live-chroma').verdict.includes('the page draws 19 of 20 frames within'), `live-chroma: "${card('live-chroma').verdict}"`);
   check(card('depthpro2').cost.startsWith('Preparation took') && card('depthpro2').cost.includes('ran on the cluster (')
     && card('depthpro2').cost.includes('the rest on the laptop ('), `depthpro2 names the machine of each stage: "${card('depthpro2').cost}"`);
   const jargon = configs.filter(c => /park-v1|budget|percentile|p95/i.test(c.verdict + c.cost)).map(c => c.id);
   check(!jargon.length, `no folder names, "budget" or "percentile" in the real-time and cost text${jargon.length ? `: ${jargon}` : ''}`);
-  check(card('depth-fit').text.includes('Depth for hiding fit changed'), 'depth-fit marks its changed stage');
+  check(card('depth-fit').text.includes('Depth for hiding fit on cluster changed'), 'depth-fit marks its changed stage');
   check(card(FAKE).text.includes('Untested') && card(FAKE).verdict.includes('never run') && card(FAKE).text.includes(`prep/run.py --config ${FAKE}`),
     'an untested config says so and shows the command to run it');
   await page.click('#config-default summary');

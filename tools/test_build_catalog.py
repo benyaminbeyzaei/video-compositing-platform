@@ -14,4 +14,6 @@ def test_resolve_keeps_the_default_where_the_method_is_the_same():
     out = bc.resolve({'stages': {'camera': {'method': 'moge2', 'runtime': 'cluster'}}}, default)
     assert out['camera'] == {'method': 'moge2', 'params': {}, 'runtime': 'cluster'}
     assert out['matte'] == default['matte']
+    assert bc.resolve({'stages': {'camera': {'method': 'moge2'}}}, {**default, 'camera': {**default['camera'], 'runtime': 'cluster'}}
+                      )['camera']['runtime'] == 'cluster'  # the default's runtime, also for another method
     assert 'matte' not in bc.resolve({'kind': 'live'}, default)  # a live object is cut out by the page

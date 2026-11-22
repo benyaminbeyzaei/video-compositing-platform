@@ -267,7 +267,7 @@ function processBackground(item, v) {
     p('Every estimate below is made on this one picture.')));
 
   const confidence = v.confidence === 'low'
-    ? `The confidence is low: the horizon estimates disagree, so the page starts from their middle, a 55° view and 1.6 m${v.rows?.rows_ok ? '. Hiding behind things does not depend on it' : ', and keeps hiding behind things off until you check the set-up'}.`
+    ? 'The confidence is low: the horizon estimates disagree, so check the horizon by hand. The camera below is still the method’s own estimate.'
     : 'The confidence is high: the horizon estimates agree. It says nothing about the field of view.';
   const vs = (a, b, f) => t && !v.camera_copied ? `${f(a)} <span class="muted">(true ${f(b)})</span>` : f(a);
   out.push(step('Camera', picture(v.pictures.horizon, 'The scene with its horizon drawn as a line'),

@@ -426,15 +426,16 @@ def score_texts():
 
 def resolve(config, default):
     """The stages of a config with no run or result yet, as prep/run.py resolves them (without its checks and the methods'
-    default params): the default's entry for a stage it does not name or names with the default's method."""
+    default params): the default's entry for a stage it does not name or names with the default's method, and the
+    default's runtime for a stage that names none."""
     stages = {}
-    for s, base in default.items():
+    for s, d in default.items():
         if config.get('kind') == 'live' and s in ('matte', 'normals'):  # a live object is cut out by the page
             continue
         e = config.get('stages', {}).get(s, {})
-        base = base if e.get('method', base['method']) == base['method'] else {}
+        base = d if e.get('method', d['method']) == d['method'] else {}
         stages[s] = {'method': e.get('method', base.get('method')), 'params': {**base.get('params', {}), **e.get('params', {})},
-                     'runtime': e.get('runtime', base.get('runtime', 'local'))}
+                     'runtime': e.get('runtime', d.get('runtime', 'local'))}
     return stages
 
 

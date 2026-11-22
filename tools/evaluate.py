@@ -198,7 +198,14 @@ def evaluate(config, bench, port):
                 r["end_to_end"]["plain"]["occlusion"] = cached(folder / "occlusion-plain.json", lambda: occlusion(
                     clip, clip, b["passes"][clip], truth, port, False, "occlusion=0"))
         elif case["inputs"] == "videos":
-            bg_run, obj_run = prepare(config, case)
+            try:
+                bg_run, obj_run = prepare(config, case)
+            except subprocess.CalledProcessError as e:  # a method's own output can break a later stage: a result, kept
+                err = (e.stderr or b"").decode().strip()  # set only when the runs existed and the output was captured
+                print(err)
+                r["error"] = f"prep/run.py failed (exit {e.returncode}){': ' + err.splitlines()[-1] if err else ''}; no run, so no scores for this case"
+                cases[name] = r
+                continue
             clip = Path(truth).name
             r["runs"] = [str(bg_run)] + ([str(obj_run)] if obj_run else [])
             if "camera" in case["scores"]:

@@ -79,20 +79,20 @@ def test_combine():
            "depthpro_line": {"horizon_v": 262.0}, "dav2_line": {"horizon_v": 266.0},
            "sky_edge": {"horizon_v": 186.0, "strength_ratio": 46.0}}
     cam, warnings, scale, fields = combine(est, W, H)
-    assert cam["f"] == 1225 and cam["h"] == 1.6 and scale.startswith("default") and len(warnings) == 2, (cam, warnings)
+    assert cam["f"] == 1225 and cam["h"] == 0.015 and scale.startswith("depthpro plane") and len(warnings) == 2, (cam, warnings)
     assert fields == {"confidence": "high", "horizon_spread_px": 80}, fields  # depth rows agree with each other
     assert abs(CY - cam["f"] * math.tan(math.radians(cam["theta_deg"])) - 186) < 1e-9  # theta from the sky edge
     est["sky_edge"]["strength_ratio"] = 1.5  # unclear edge: median of the depth-based rows
     cam, _, _, _ = combine(est, W, H)
     assert abs(CY - cam["f"] * math.tan(math.radians(cam["theta_deg"])) - 264) < 1e-9
-    est["depthpro_plane"]["f"] = 2174.0  # field of view 33 deg: replaced by 55 deg
+    est["depthpro_plane"]["f"] = 2174.0  # field of view 33 deg: kept, with a warning
     cam, warnings, _, _ = combine(est, W, H)
-    assert abs(math.degrees(2 * math.atan(W / 2 / cam["f"])) - 55) < 1e-9 and "field of view" in warnings[0], warnings
-    est["dav2_line"]["horizon_v"] = 130.0  # depth rows disagree and the sky edge is unclear: low, the plausible start
+    assert cam["f"] == 2174 and "field of view" in warnings[0], warnings
+    est["dav2_line"]["horizon_v"] = 130.0  # depth rows disagree and the sky edge is unclear: low, the estimate unchanged
     cam, warnings, scale, fields = combine(est, W, H)
-    assert fields == {"confidence": "low", "horizon_spread_px": 134, "occlusion": "off"}, fields
-    assert cam["h"] == 1.6 and abs(math.degrees(2 * math.atan(W / 2 / cam["f"])) - 55) < 1e-9
-    assert abs(CY - cam["f"] * math.tan(math.radians(cam["theta_deg"])) - 224) < 1e-9  # median of 264, 262, 130, 186
+    assert fields == {"confidence": "low", "horizon_spread_px": 134}, fields
+    assert cam["f"] == 2174 and cam["h"] == 0.015 and any("uncertain" in x for x in warnings), warnings
+    assert abs(CY - cam["f"] * math.tan(math.radians(cam["theta_deg"])) - 262) < 1e-9  # median of 264, 262, 130
     est["sky_edge"]["strength_ratio"] = 0  # no edge across the picture: its row is not an estimate
     _, _, _, fields = combine(est, W, H)
     assert fields["horizon_spread_px"] == 134 and fields["confidence"] == "low", fields

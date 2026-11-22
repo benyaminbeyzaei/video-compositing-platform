@@ -25,12 +25,12 @@
    "rows": {
     "method": "depth_models",
     "params": {},
-    "runtime": "local"
+    "runtime": "cluster"
    },
    "shadow": {
     "method": "scene",
     "params": {},
-    "runtime": "local"
+    "runtime": "cluster"
    },
    "gbuffer": {
     "method": "from_depth",
@@ -38,24 +38,24 @@
      "depth_method": "agree",
      "exact": false
     },
-    "runtime": "local"
+    "runtime": "cluster"
    },
    "depth": {
     "method": "agree",
     "params": {},
-    "runtime": "local"
+    "runtime": "cluster"
    },
    "matte": {
     "method": "birefnet",
     "params": {},
-    "runtime": "local"
+    "runtime": "cluster"
    },
    "normals": {
     "method": "model",
     "params": {
      "smooth": true
     },
-    "runtime": "local"
+    "runtime": "cluster"
    }
   },
   "untested": false
@@ -63,7 +63,7 @@
  "bench": "v1",
  "versions": {
   "plate": 1,
-  "camera": 1,
+  "camera": 2,
   "light": 1,
   "rows": 1,
   "shadow": 1,
@@ -72,7 +72,7 @@
   "matte": 1,
   "normals": 1
  },
- "date": "2026-11-21 22:28",
+ "date": "2026-11-22 14:51",
  "machine": {
   "cpu": "Intel(R) Core(TM) Ultra 5 235U",
   "cores": 14,
@@ -515,47 +515,47 @@
   "park-v1 from videos": {
    "stages": {
     "camera": {
-     "horizon_px": -11.252018330153277,
-     "f_pct": -1.206633470054308,
-     "theta_deg": 0.6270067583511576,
-     "h_ratio": 0.9411764705882354,
-     "foot_mean_px": 14.084365758349195,
-     "foot_max_px": 15.74563309208045,
-     "height_mean_pct": 1.180243242233669,
-     "height_max_pct": 1.3586534375024217,
+     "horizon_px": -23.933168208618525,
+     "f_pct": 4.0459837232317275,
+     "theta_deg": 0.6448034714456146,
+     "h_ratio": 1.1965083455952878,
+     "foot_mean_px": 14.907881366438271,
+     "foot_max_px": 19.60972068310063,
+     "height_mean_pct": 4.074931415737031,
+     "height_max_pct": 4.134427644949068,
      "confidence": "low"
     },
     "shadow": {
-     "compass_error": 22.76104408341905,
-     "height_error": 6.4227303674367775,
+     "compass_error": 16.761038554255066,
+     "height_error": 4.422707688063959,
      "darkness_error": 0.07133333333333336
     },
     "cutout": {
-     "alpha": 0.19251543283462524,
-     "alpha_edge": 13.390852928161621,
-     "alpha_flicker": 0.16653336584568024,
-     "colour": 0.2626684308052063,
-     "colour_edge": 9.89661979675293,
+     "alpha": 0.19253972172737122,
+     "alpha_edge": 13.392677307128906,
+     "alpha_flicker": 0.16655415296554565,
+     "colour": 0.2626704275608063,
+     "colour_edge": 9.896784782409668,
      "foot_px": 17.996264114546467,
-     "shadow_kept": 0.004335975980814307
+     "shadow_kept": 0.00433454602574245
     }
    },
    "end_to_end": {
     "plain": {
-     "box": 7.014083073844584,
-     "box_max": 8.383701298701299,
-     "flicker": -0.6990778077952813,
-     "flicker_max": 3.1866939700243986,
-     "overlap": 6.4316266735674485,
-     "overlap_max": 19.863604140082234,
-     "detail": 0.9853097006036503,
+     "box": 5.857279348660851,
+     "box_max": 7.2605519480519485,
+     "flicker": -1.4898756767592578,
+     "flicker_max": 2.310088738798006,
+     "overlap": 5.122781123962773,
+     "overlap_max": 14.3859045981951,
+     "detail": 1.1089835515624782,
      "query": "obj=camera-moge2.park-v1-obj&bg=camera-moge2.park-v1&shadow=0&mask=hard&occlusion=0&light=off",
      "occlusion": {
       "passes": [
        {
         "flips": 0,
-        "truth_flips": 4,
-        "share_error": 0.102
+        "truth_flips": 2,
+        "share_error": 0.095
        },
        {
         "flips": 0,
@@ -564,8 +564,8 @@
        },
        {
         "flips": 0,
-        "truth_flips": 6,
-        "share_error": 0.357
+        "truth_flips": 8,
+        "share_error": 0.272
        },
        {
         "flips": 0,
@@ -573,25 +573,25 @@
         "share_error": 0.0
        }
       ],
-      "share_error": 0.11474999999999999,
+      "share_error": 0.09175,
       "flips_off": 10
      }
     },
     "ours": {
-     "box": 6.907791315047522,
-     "box_max": 8.274253246753247,
-     "flicker": -0.6894897286444925,
-     "flicker_max": 1.2255310439600604,
-     "overlap": 5.352477161345082,
-     "overlap_max": 19.56798525450163,
-     "detail": 0.8866714634996575,
+     "box": 5.816608382859933,
+     "box_max": 7.263311688311688,
+     "flicker": -1.4440553799042208,
+     "flicker_max": 0.2801934471941443,
+     "overlap": 4.25998562265987,
+     "overlap_max": 14.161867927231055,
+     "detail": 1.0126355639535018,
      "query": "obj=camera-moge2.park-v1-obj&bg=camera-moge2.park-v1",
      "occlusion": {
       "passes": [
        {
-        "flips": 4,
-        "truth_flips": 4,
-        "share_error": 0.005
+        "flips": 2,
+        "truth_flips": 2,
+        "share_error": 0.003
        },
        {
         "flips": 0,
@@ -599,9 +599,9 @@
         "share_error": 0.0
        },
        {
-        "flips": 4,
-        "truth_flips": 6,
-        "share_error": 0.004
+        "flips": 6,
+        "truth_flips": 8,
+        "share_error": 0.007
        },
        {
         "flips": 0,
@@ -609,11 +609,11 @@
         "share_error": 0.0
        }
       ],
-      "share_error": 0.0022500000000000003,
+      "share_error": 0.0025,
       "flips_off": 2
      }
     },
-    "walk_scale": 0.9411764705882354
+    "walk_scale": 1.1965083455952878
    },
    "cost": {
     "stages": [
@@ -635,7 +635,7 @@
       "stage": "camera",
       "method": "moge2",
       "runtime": "cluster",
-      "seconds": 58.37,
+      "seconds": 53.14,
       "peak_mb": 7583,
       "gpu_peak_mb": 2910,
       "gpu_process_mb": 3754,
@@ -651,10 +651,10 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 9.88,
-      "seconds_per_frame": 0.066,
+      "seconds": 11.03,
+      "seconds_per_frame": 0.074,
       "frames": 150,
-      "peak_mb": 276,
+      "peak_mb": 280,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -666,89 +666,92 @@
      {
       "stage": "rows",
       "method": "depth_models",
-      "runtime": "local",
-      "seconds": 1.57,
-      "peak_mb": 181,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 1.66,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "shadow",
       "method": "scene",
-      "runtime": "local",
-      "seconds": 43.26,
-      "peak_mb": 369,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 51.66,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "gbuffer",
       "method": "from_depth",
-      "runtime": "local",
-      "seconds": 3.43,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 4.35,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "depth",
       "method": "agree",
-      "runtime": "local",
-      "seconds": 2.1,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 2.23,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "matte",
       "method": "birefnet",
-      "runtime": "local",
-      "seconds": 533.37,
-      "seconds_per_frame": 17.779,
+      "runtime": "cluster",
+      "seconds": 61.33,
+      "seconds_per_frame": 2.044,
       "frames": 30,
-      "peak_mb": 13934,
-      "device": "cpu",
+      "peak_mb": 1909,
+      "gpu_process_mb": 15812,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "normals",
       "method": "model",
-      "runtime": "local",
-      "seconds": 30.42,
-      "seconds_per_frame": 1.014,
+      "runtime": "cluster",
+      "seconds": 22.35,
+      "seconds_per_frame": 0.745,
       "frames": 30,
-      "peak_mb": 976,
-      "device": "cpu",
+      "peak_mb": 1588,
+      "gpu_peak_mb": 209,
+      "gpu_process_mb": 798,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      }
     ],
@@ -758,8 +761,8 @@
      "frame_ms_p95": 33.4,
      "skipped": 0,
      "display_ms_median": 16.7,
-     "display_ms_p95": 16.7,
-     "load": 1.86,
+     "display_ms_p95": 16.8,
+     "load": 2.72,
      "renderer": "ANGLE (Intel, Vulkan 1.4.318 (Intel(R) Graphics (ARL) (0x00007D41)), Intel open-source Mesa driver)"
     }
    },
@@ -782,34 +785,34 @@
      "confidence": "high"
     },
     "cutout": {
-     "alpha": 0.22383257746696472,
-     "alpha_edge": 12.07364273071289,
-     "alpha_flicker": 0.21629807353019714,
-     "colour": 0.40316277742385864,
-     "colour_edge": 10.897683143615723,
+     "alpha": 0.22382786870002747,
+     "alpha_edge": 12.0733060836792,
+     "alpha_flicker": 0.2162906974554062,
+     "colour": 0.40317535400390625,
+     "colour_edge": 10.89838981628418,
      "foot_px": 26.047634773900512,
-     "shadow_kept": 0.0013475182683014184
+     "shadow_kept": 0.0013466696799117423
     }
    },
    "end_to_end": {
     "plain": {
-     "box": 11.331070633683776,
-     "box_max": 14.978083966576412,
-     "flicker": -1.4510106319320994,
-     "flicker_max": 0.7419596720296022,
+     "box": 11.330993636949989,
+     "box_max": 14.977982065391446,
+     "flicker": -1.4511188093695198,
+     "flicker_max": 0.7417151612955815,
      "overlap": null,
      "overlap_max": null,
-     "detail": 0.4843345719852859,
+     "detail": 0.48432860609433576,
      "query": "obj=camera-moge2.meadow-v1-obj&bg=camera-moge2.meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
-     "box": 12.064934266571766,
-     "box_max": 16.68758810713828,
-     "flicker": -1.2422653401742132,
-     "flicker_max": 1.1715440172633986,
+     "box": 12.116461154937381,
+     "box_max": 16.80795046776881,
+     "flicker": -1.217118316050125,
+     "flicker_max": 1.2282335843572465,
      "overlap": null,
      "overlap_max": null,
-     "detail": 0.46459836915233965,
+     "detail": 0.4645910591251029,
      "query": "obj=camera-moge2.meadow-v1-obj&bg=camera-moge2.meadow-v1"
     },
     "walk_scale": 0.9167022131424976
@@ -834,10 +837,10 @@
       "stage": "camera",
       "method": "moge2",
       "runtime": "cluster",
-      "seconds": 26.86,
+      "seconds": 36.33,
       "peak_mb": 7228,
       "gpu_peak_mb": 2910,
-      "gpu_process_mb": 3756,
+      "gpu_process_mb": 3754,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -850,10 +853,10 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 9.33,
-      "seconds_per_frame": 0.062,
+      "seconds": 18.34,
+      "seconds_per_frame": 0.122,
       "frames": 150,
-      "peak_mb": 340,
+      "peak_mb": 284,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -865,89 +868,92 @@
      {
       "stage": "rows",
       "method": "depth_models",
-      "runtime": "local",
-      "seconds": 2.14,
-      "peak_mb": 188,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 2.88,
+      "peak_mb": 457,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "shadow",
       "method": "scene",
-      "runtime": "local",
-      "seconds": 34.47,
-      "peak_mb": 359,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 37.73,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "gbuffer",
       "method": "from_depth",
-      "runtime": "local",
-      "seconds": 3.4,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 4.37,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "depth",
       "method": "agree",
-      "runtime": "local",
-      "seconds": 2.07,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 2.11,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "matte",
       "method": "birefnet",
-      "runtime": "local",
-      "seconds": 539.72,
-      "seconds_per_frame": 17.991,
+      "runtime": "cluster",
+      "seconds": 16.52,
+      "seconds_per_frame": 0.551,
       "frames": 30,
-      "peak_mb": 13957,
-      "device": "cpu",
+      "peak_mb": 1885,
+      "gpu_process_mb": 15814,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "normals",
       "method": "model",
-      "runtime": "local",
-      "seconds": 27.9,
-      "seconds_per_frame": 0.93,
+      "runtime": "cluster",
+      "seconds": 23.23,
+      "seconds_per_frame": 0.774,
       "frames": 30,
-      "peak_mb": 960,
-      "device": "cpu",
+      "peak_mb": 1591,
+      "gpu_peak_mb": 209,
+      "gpu_process_mb": 798,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      }
     ]
@@ -960,14 +966,14 @@
   "lawn-v1 from video": {
    "stages": {
     "camera": {
-     "horizon_px": -12.212344049557828,
-     "f_pct": -1.206633470054308,
-     "theta_deg": 0.6534823735538602,
-     "h_ratio": 1.0,
-     "foot_mean_px": 15.278464687413088,
-     "foot_max_px": 16.920039385042518,
-     "height_mean_pct": 1.1893404467913387,
-     "height_max_pct": 1.2855655770966035,
+     "horizon_px": 0.8952609629760104,
+     "f_pct": 14.576452800205786,
+     "theta_deg": -1.0424085203391549,
+     "h_ratio": 0.5376476767179958,
+     "foot_mean_px": 49.08475763003241,
+     "foot_max_px": 77.07761362857958,
+     "height_mean_pct": 14.606563686051091,
+     "height_max_pct": 14.784999805656152,
      "confidence": "low"
     },
     "light": {
@@ -999,7 +1005,7 @@
       "stage": "camera",
       "method": "moge2",
       "runtime": "cluster",
-      "seconds": 57.91,
+      "seconds": 14.96,
       "peak_mb": 7643,
       "gpu_peak_mb": 2910,
       "gpu_process_mb": 3754,
@@ -1015,10 +1021,10 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 9.91,
-      "seconds_per_frame": 0.066,
+      "seconds": 16.43,
+      "seconds_per_frame": 0.11,
       "frames": 150,
-      "peak_mb": 280,
+      "peak_mb": 276,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -1030,57 +1036,57 @@
      {
       "stage": "rows",
       "method": "depth_models",
-      "runtime": "local",
-      "seconds": 17.99,
-      "peak_mb": 2828,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 1.46,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "shadow",
       "method": "scene",
-      "runtime": "local",
-      "seconds": 1.82,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 2.2,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "gbuffer",
       "method": "from_depth",
-      "runtime": "local",
-      "seconds": 3.0,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 3.67,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "depth",
       "method": "agree",
-      "runtime": "local",
-      "seconds": 1.76,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 2.19,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      }
     ]
@@ -1092,20 +1098,20 @@
   "lawn-cloud-v1 from video": {
    "stages": {
     "camera": {
-     "horizon_px": -16.003261432010646,
-     "f_pct": -1.206633470054308,
-     "theta_deg": 0.8260736290843091,
-     "h_ratio": 1.0,
-     "foot_mean_px": 18.947008867424973,
-     "foot_max_px": 20.540716643222574,
-     "height_mean_pct": 1.1804545294962436,
-     "height_max_pct": 1.3020878549715675,
+     "horizon_px": 0.8952609629760104,
+     "f_pct": 11.098335811070047,
+     "theta_deg": -0.8268246655939784,
+     "h_ratio": 0.42387499536287765,
+     "foot_mean_px": 37.52509195780065,
+     "foot_max_px": 58.80460933228556,
+     "height_mean_pct": 11.115422633960444,
+     "height_max_pct": 11.252608446218716,
      "confidence": "low"
     },
     "light": {
-     "max": 0.02983310363959768,
+     "max": 0.02647332396277846,
      "at": 104,
-     "mean": 0.015222339997949766,
+     "mean": 0.012556642423721103,
      "lag": 0,
      "constant": false
     }
@@ -1131,8 +1137,8 @@
       "stage": "camera",
       "method": "moge2",
       "runtime": "cluster",
-      "seconds": 26.28,
-      "peak_mb": 7643,
+      "seconds": 11.69,
+      "peak_mb": 7642,
       "gpu_peak_mb": 2910,
       "gpu_process_mb": 3754,
       "device": "cuda",
@@ -1147,10 +1153,10 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 10.01,
-      "seconds_per_frame": 0.067,
+      "seconds": 18.71,
+      "seconds_per_frame": 0.125,
       "frames": 150,
-      "peak_mb": 294,
+      "peak_mb": 276,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -1162,57 +1168,57 @@
      {
       "stage": "rows",
       "method": "depth_models",
-      "runtime": "local",
-      "seconds": 13.82,
-      "peak_mb": 2799,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 1.56,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "shadow",
       "method": "scene",
-      "runtime": "local",
-      "seconds": 1.71,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 1.85,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "gbuffer",
       "method": "from_depth",
-      "runtime": "local",
-      "seconds": 3.05,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 3.53,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "depth",
       "method": "agree",
-      "runtime": "local",
-      "seconds": 1.8,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 1.74,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      }
     ]
@@ -1224,20 +1230,20 @@
   "lawn-sunmove-v1 from video": {
    "stages": {
     "camera": {
-     "horizon_px": -15.11274062636167,
-     "f_pct": -1.206633470054308,
-     "theta_deg": 0.7855447686745816,
-     "h_ratio": 1.0,
-     "foot_mean_px": 18.083906511946708,
-     "foot_max_px": 19.686468554933917,
-     "height_mean_pct": 1.182703397358756,
-     "height_max_pct": 1.298370342932842,
+     "horizon_px": 0.8952609629760104,
+     "f_pct": 15.667655127389102,
+     "theta_deg": -1.107411670033314,
+     "h_ratio": 0.48208312156979793,
+     "foot_mean_px": 52.713201871337,
+     "foot_max_px": 82.8129734455156,
+     "height_mean_pct": 15.702501663470667,
+     "height_max_pct": 15.89389340607572,
      "confidence": "low"
     },
     "light": {
-     "max": 0.2902116289870591,
+     "max": 0.2921189849910577,
      "at": 149,
-     "mean": 0.10246126397188454,
+     "mean": 0.10254625855981626,
      "lag": null,
      "constant": false
     }
@@ -1263,7 +1269,7 @@
       "stage": "camera",
       "method": "moge2",
       "runtime": "cluster",
-      "seconds": 20.36,
+      "seconds": 11.3,
       "peak_mb": 7643,
       "gpu_peak_mb": 2910,
       "gpu_process_mb": 3754,
@@ -1279,10 +1285,10 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 10.46,
-      "seconds_per_frame": 0.07,
+      "seconds": 15.77,
+      "seconds_per_frame": 0.105,
       "frames": 150,
-      "peak_mb": 276,
+      "peak_mb": 281,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -1294,57 +1300,57 @@
      {
       "stage": "rows",
       "method": "depth_models",
-      "runtime": "local",
-      "seconds": 20.71,
-      "peak_mb": 2809,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 1.34,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "shadow",
       "method": "scene",
-      "runtime": "local",
-      "seconds": 1.85,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 1.88,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "gbuffer",
       "method": "from_depth",
-      "runtime": "local",
-      "seconds": 3.08,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 3.13,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      },
      {
       "stage": "depth",
       "method": "agree",
-      "runtime": "local",
-      "seconds": 1.75,
-      "peak_mb": 238,
-      "device": "cpu",
+      "runtime": "cluster",
+      "seconds": 1.79,
+      "peak_mb": 458,
+      "device": "cuda",
       "machine": {
-       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
-       "cores": 14,
-       "memory_mb": 31520,
-       "gpu": null
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
       }
      }
     ]
@@ -1453,30 +1459,30 @@
   }
  },
  "summary": {
-  "camera.horizon_px": 11.04349395384915,
-  "camera.tilt_deg": 0.7676598055297987,
-  "camera.f_pct": 4.590389234812017,
-  "camera.walk_px": 25.058724491041808,
+  "camera.horizon_px": 5.451211285741778,
+  "camera.tilt_deg": 0.9135279650794293,
+  "camera.f_pct": 12.702767951147903,
+  "camera.walk_px": 42.62616189113668,
   "depth.order_pct": 94.14827217515256,
   "depth.edge_px": 4.373682388911403,
-  "rows.order_pct": 94.41841488270096,
-  "cutout.alpha": 0.20817400515079498,
-  "cutout.alpha_edge": 12.732247829437256,
-  "cutout.alpha_flicker": 0.1914157196879387,
-  "light.max_diff": 0.10668157754221892,
-  "light.mean_diff": 0.03922786798994477,
+  "rows.order_pct": 94.41841488270094,
+  "cutout.alpha": 0.20818379521369934,
+  "cutout.alpha_edge": 12.732991695404053,
+  "cutout.alpha_flicker": 0.19142242521047592,
+  "light.max_diff": 0.10619743631794538,
+  "light.mean_diff": 0.038367633661179124,
   "shadow.stills_compass_deg": 18.42280200323649,
   "shadow.stills_height_deg": 6.1237364976908095,
   "shadow.stills_darkness": 0.07933333333333337,
-  "shadow.video_compass_deg": 22.76104408341905,
-  "shadow.video_height_deg": 6.4227303674367775,
+  "shadow.video_compass_deg": 16.761038554255066,
+  "shadow.video_height_deg": 4.422707688063959,
   "shadow.video_darkness": 0.07133333333333336,
-  "end_to_end.box": 9.486362790809643,
-  "end_to_end.flicker": 0.9658775344093529,
-  "end_to_end.overlap": 5.352477161345082,
-  "end_to_end.occlusion_share_error": 0.0022500000000000003,
+  "end_to_end.box": 8.966534768898658,
+  "end_to_end.flicker": 1.330586847977173,
+  "end_to_end.overlap": 4.25998562265987,
+  "end_to_end.occlusion_share_error": 0.0025,
   "end_to_end.occlusion_flips_off": 2.0,
-  "cost.object_seconds_per_frame": 18.793,
+  "cost.object_seconds_per_frame": 2.789,
   "cost.page_frame_ms_p95": 33.4
  },
  "real_time": {
@@ -1490,16 +1496,16 @@
   "budget_ms": 33.33,
   "object_stages": {
    "matte": {
-    "seconds_per_frame": 17.779,
-    "fps": 0.056,
+    "seconds_per_frame": 2.044,
+    "fps": 0.489,
     "fast_enough": false,
-    "times_over_budget": 533.37
+    "times_over_budget": 61.32
    },
    "normals": {
-    "seconds_per_frame": 1.014,
-    "fps": 0.986,
+    "seconds_per_frame": 0.745,
+    "fps": 1.342,
     "fast_enough": false,
-    "times_over_budget": 30.42
+    "times_over_budget": 22.35
    }
   },
   "page": {

@@ -32,7 +32,7 @@ captured frame by frame with `tools/capture.mjs` along the clip's scripted walk 
 | meadow-v1 | ours, no occlusion | 7.648 / 11.955 | 0.224 / 1.591 | - | 0.958 |
 | meadow-v1 | ours, no relighting | 7.648 / 11.955 | 0.224 / 1.591 | - | 0.958 |
 | meadow-v1 | ours | 7.648 / 11.955 | 0.224 / 1.591 | - | 0.958 |
-| meadow-v1 | ours from plain videos | 9.588 / 14.585 | -5.866 / -3.602 | - | 0.403 |
+| meadow-v1 | ours from plain videos | 9.584 / 14.569 | -5.868 / -3.609 | - | 0.403 |
 | park-v1 | bare background (no object) | 5.256 / 6.994 | -3.781 / -0.084 | 3.849 / 14.172 | 0.535 |
 | park-v1 | plain composite (baseline) | 4.862 / 6.619 | -0.237 / 3.744 | 4.424 / 11.638 | 1.254 |
 | park-v1 | ours, no shadow | 4.596 / 6.540 | -0.556 / 0.882 | 3.061 / 11.638 | 1.250 |
@@ -40,7 +40,7 @@ captured frame by frame with `tools/capture.mjs` along the clip's scripted walk 
 | park-v1 | ours, no occlusion | 4.668 / 6.308 | -0.050 / 3.827 | 4.813 / 11.570 | 1.255 |
 | park-v1 | ours, no relighting | 4.416 / 6.308 | -0.315 / 0.927 | 3.068 / 11.570 | 1.250 |
 | park-v1 | ours | 4.416 / 6.308 | -0.315 / 0.927 | 3.068 / 11.570 | 1.250 |
-| park-v1 | ours from plain videos | 6.148 / 7.644 | -0.636 / 0.919 | 4.429 / 14.814 | 1.090 |
+| park-v1 | ours from plain videos | 5.267 / 6.857 | -3.756 / -0.053 | 4.226 / 14.258 | 0.535 |
 | lawn-cloud-v1 | bare background (no object) | 6.825 / 8.165 | -2.259 / 0.392 | - | 0.460 |
 | lawn-cloud-v1 | plain composite (baseline) | 4.143 / 4.989 | 0.755 / 2.455 | - | 1.133 |
 | lawn-cloud-v1 | ours, no shadow | 3.278 / 4.257 | 0.273 / 1.161 | - | 0.841 |
@@ -62,35 +62,35 @@ One column per result file: the summary scores (`docs/EVALUATION.md`, The scores
 the real-time verdict, which holds only for the machine named in the file. Compare two with
 `.venv/bin/python tools/evaluate.py --compare <config> <config>`.
 
-| score | better | default | depth-fit | live-chroma |
-|---|---|---|---|---|
-| kind | | prepared | prepared | live |
-| camera.horizon_px | lower | 3.4602 | 3.4602 | 3.4602 |
-| camera.tilt_deg | lower | 0.8430 | 0.8430 | 0.8430 |
-| camera.f_pct | lower | 18.8641 | 18.8641 | 18.8641 |
-| camera.walk_px | lower | 62.5275 | 62.5275 | 62.5275 |
-| depth.order_pct | higher | 94.1483 | 90.5075 | 94.1483 |
-| depth.edge_px | lower | 4.3737 | 23.4803 | 4.3737 |
-| rows.order_pct | higher | 94.4184 | 94.4184 | 94.4184 |
-| cutout.alpha | lower | 0.2082 | 0.2082 | 0.3264 |
-| cutout.alpha_edge | lower | 12.7322 | 12.7322 | 15.0144 |
-| cutout.alpha_flicker | lower | 0.1914 | 0.1914 | - |
-| light.max_diff | lower | 0.1062 | 0.1062 | 0.1062 |
-| light.mean_diff | lower | 0.0384 | 0.0384 | 0.0384 |
-| shadow.stills_compass_deg | lower | 18.4228 | 18.4228 | 18.4228 |
-| shadow.stills_height_deg | lower | 6.1237 | 6.1237 | 6.1237 |
-| shadow.stills_darkness | lower | 0.0793 | 0.0793 | 0.0793 |
-| shadow.video_compass_deg | lower | 19.7610 | 19.7610 | 19.7610 |
-| shadow.video_height_deg | lower | 0.5773 | 0.5773 | 0.5773 |
-| shadow.video_darkness | lower | 0.0713 | 0.0713 | 0.0713 |
-| end_to_end.box | lower | 7.8679 | 7.8679 | - |
-| end_to_end.flicker | lower | 3.2510 | 3.2510 | - |
-| end_to_end.overlap | lower | 4.4288 | 4.4288 | - |
-| end_to_end.occlusion_share_error | lower | 0.0027 | 0.0027 | - |
-| end_to_end.occlusion_flips_off | lower | 0.0000 | 0.0000 | - |
-| cost.object_seconds_per_frame | lower | 18.7930 | 18.7930 | - |
-| cost.page_frame_ms_p95 | lower | 33.4000 | 33.4000 | 50.0000 |
-| **real time** | | no (prepared ahead) | no (prepared ahead) | no |
+| score | better | camera-geocalib | camera-moge2 | default | depth-fit | depthpro2 | live-chroma |
+|---|---|---|---|---|---|---|---|
+| kind | | prepared | prepared | prepared | prepared | prepared | live |
+| camera.horizon_px | lower | 15.7377 | 5.4512 | 3.6825 | 3.6825 | 4.0732 | 3.6825 |
+| camera.tilt_deg | lower | 1.5082 | 0.9135 | 1.6678 | 1.6678 | 2.6915 | 1.6678 |
+| camera.f_pct | lower | 24.4301 | 12.7028 | 33.5781 | 33.5781 | 53.8444 | 33.5781 |
+| camera.walk_px | lower | 70.9014 | 42.6262 | 109.3212 | 109.3212 | 181.7059 | 109.3212 |
+| depth.order_pct | higher | 94.1483 | 94.1483 | 94.1483 | 90.5075 | - | 94.1483 |
+| depth.edge_px | lower | 4.3737 | 4.3737 | 4.3737 | 23.4803 | - | 4.3737 |
+| rows.order_pct | higher | 94.4184 | 94.4184 | 94.4184 | 94.4184 | - | 94.4184 |
+| cutout.alpha | lower | 0.2082 | 0.2082 | 0.2082 | 0.2082 | 0.2082 | 0.3264 |
+| cutout.alpha_edge | lower | 12.7330 | 12.7330 | 12.7330 | 12.7330 | 12.7330 | 15.0144 |
+| cutout.alpha_flicker | lower | 0.1914 | 0.1914 | 0.1914 | 0.1914 | 0.1914 | - |
+| light.max_diff | lower | - | 0.1062 | 0.1062 | 0.1062 | 0.1062 | 0.1062 |
+| light.mean_diff | lower | - | 0.0384 | 0.0384 | 0.0384 | 0.0384 | 0.0384 |
+| shadow.stills_compass_deg | lower | 18.4228 | 18.4228 | 18.4228 | 18.4228 | 18.4228 | 18.4228 |
+| shadow.stills_height_deg | lower | 6.1237 | 6.1237 | 6.1237 | 6.1237 | 6.1237 | 6.1237 |
+| shadow.stills_darkness | lower | 0.0793 | 0.0793 | 0.0793 | 0.0793 | 0.0793 | 0.0793 |
+| shadow.video_compass_deg | lower | 6.7610 | 16.7610 | 7.2389 | 7.2389 | 4.7610 | 7.2389 |
+| shadow.video_height_deg | lower | 1.5773 | 4.4227 | 9.5773 | 9.5773 | 0.5773 | 9.5773 |
+| shadow.video_darkness | lower | 0.0713 | 0.0713 | 0.0713 | 0.0713 | 0.0793 | 0.0713 |
+| end_to_end.box | lower | 8.6404 | 8.9665 | 7.4258 | 7.4258 | 8.7251 | - |
+| end_to_end.flicker | lower | 1.4713 | 1.3306 | 4.8121 | 4.8121 | 1.4135 | - |
+| end_to_end.overlap | lower | 5.0719 | 4.2600 | 4.2256 | 4.2256 | 4.7588 | - |
+| end_to_end.occlusion_share_error | lower | 0.0025 | 0.0025 | 0.0027 | 0.0027 | 0.0015 | - |
+| end_to_end.occlusion_flips_off | lower | 0.0000 | 2.0000 | 0.0000 | 0.0000 | 0.0000 | - |
+| cost.object_seconds_per_frame | lower | 2.7890 | 2.7890 | 2.7890 | 2.7890 | 2.7890 | - |
+| cost.page_frame_ms_p95 | lower | 33.4000 | 33.4000 | 33.4000 | 33.4000 | 33.4000 | 50.0000 |
+| **real time** | | no (prepared ahead) | no (prepared ahead) | no (prepared ahead) | no (prepared ahead) | no (prepared ahead) | no |
 
 ## Light estimated from a plain video (plan 019)
 
