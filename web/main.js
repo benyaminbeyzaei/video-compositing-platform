@@ -461,7 +461,7 @@ async function loadBackground(name) {
   video.muted = true;
   video.loop = true;
   video.playsInline = true;
-  bg = { name, clip, track, settings, light, lightFile };
+  bg = { name, dir, clip, track, settings, light, lightFile };
   if (clip.confidence === 'low') overlay.hidden = false;  // so the user sees the hint without pressing H
   if (depthTex) gl.deleteTexture(depthTex);
   depthTex = null;
@@ -675,6 +675,8 @@ function switchTo(objName, bgName, reload = false) {  // reload: the same backgr
   wanted = { obj: objName, bg: bgName };
   pending++;
   switching = switching.then(async () => {
+    for (const name of [objName, bgName]) if (name !== 'live' && !DIRS[name])
+      throw new Error(`${name} is not in web/clips.json or web/clips.local.json: run tools/build_catalog.py`);
     const newBg = reload || bgName !== bg?.name;
     if (objName !== obj?.name) await loadObject(objName);
     if (newBg) await loadBackground(bgName);
