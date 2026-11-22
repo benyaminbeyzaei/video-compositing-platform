@@ -187,6 +187,8 @@ code { font: 0.92em ui-monospace, "SF Mono", Menlo, monospace; background: var(-
 .config-pick + p { margin-top: 6px; }
 .notice { position: absolute; inset: 0; display: grid; align-content: center; gap: 8px; padding: 16px 24px; background: var(--surface); color: var(--text); overflow: auto; }
 .notice p { font-size: var(--body); color: var(--text); }
+.onscreen { margin: 0 0 4px; max-width: 90ch; }
+.onscreen.failed { background: var(--accent-soft); padding: 8px 12px; border-radius: var(--radius); }
 .cost { color: var(--muted); margin: 0 0 12px; max-width: 90ch; }
 .cost b { color: var(--text); }
 .slider { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: var(--small); align-items: center; }
