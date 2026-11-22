@@ -54,13 +54,14 @@ function normalize() {
   choose('obj', selection.obj);
 }
 const writeHash = () => history.replaceState(null, '', `#stage/${selection.bg}/${selection.obj}/${selection.config}`);
-const SWITCHES = [  // [id, label, hint, hint when the switch cannot act on this pair]
+const SWITCHES = [  // [id, label, hint, hint when the switch cannot act on this pair]; Light shows the first three, Show the rest
   ['shadow', 'Shadow', '', ''],
-  ['occlusion', 'Hide behind things', 'From the depth picture.', 'This background has no depth for hiding.'],
   ['light', 'Light changes from the video', 'Off: the first frame’s light throughout.', 'The light in this clip is steady.'],
   ['bgrelight', 'Background follows your light', 'Seen once you turn the light.', ''],
+  ['occlusion', 'Hide behind things', 'From the depth picture.', 'This background has no depth for hiding.'],
   ['plain', 'Plain composite', 'The baseline: a hard-edged cut-out, nothing else.', ''],
 ];
+const switches = list => list.map(([id, label, hint]) => `<label class="switch"><input type="checkbox" data-switch="${id}"> ${label}<span>${hint}</span></label>`).join('');
 const PLAIN = { shadow: '0', mask: 'hard', occlusion: '0', light: 'off' };
 const SETUP = [  // [label, key down, label down, key up, label up]
   ['Horizon', 'BracketLeft', 'Up', 'BracketRight', 'Down'],
@@ -89,8 +90,7 @@ export function renderStage(main) {
     <label class="field">Background<select id="pick-bg">${options('bg', selection.bg)}</select></label>
     <label class="field">Object<select id="pick-obj">${options('obj', selection.obj)}</select></label>
   </div>
-  <p class="small onscreen" id="onscreen" role="status"></p>
-  <p class="small cost" id="cost"></p>
+  <p class="onscreen" id="onscreen" role="status"></p>
   <div class="screens" id="screens">
     <figure class="screen"><iframe id="frame" title="The object on the background, live"></iframe>
       <div class="overlay" id="notice" role="status" hidden></div></figure>
@@ -98,9 +98,10 @@ export function renderStage(main) {
       <figcaption>Reference: Blender’s render, on its own walk</figcaption></figure>
   </div>
   <div class="status" aria-live="polite"><p class="alert" id="error" hidden></p><p class="pos" id="pos">Loading the scene…</p><p class="muted" id="estimated"></p></div>
+  <p class="small cost" id="cost"></p>
 </div>
 <div class="panel">
-  <fieldset><legend>Move</legend>
+  <fieldset><legend>Move the object</legend>
     <div class="pad">
       <button type="button" class="up" data-hold="KeyW">Away (W)</button>
       <button type="button" class="left" data-hold="KeyA">Left (A)</button>
@@ -115,6 +116,7 @@ export function renderStage(main) {
       <button type="button" data-press="Digit9">Lower (9)</button><button type="button" data-press="Digit0">Higher (0)</button>
     </div>
     <p><span id="turn">The scene’s own light.</span> <button type="button" data-press="KeyL">Reset (L)</button></p>
+    ${switches(SWITCHES.slice(0, 3))}
   </fieldset>
   <fieldset id="live-panel" hidden><legend>Live key</legend>
     <label class="slider">Backdrop colour<input type="color" data-live="key" value="#00b140"><output></output></label>
@@ -123,8 +125,8 @@ export function renderStage(main) {
     <label class="slider">Green spill removed<input type="range" data-live="spill" min="0" max="1" step="0.05"><output></output></label>
     <p>Each pixel’s colour distance to the backdrop decides how see-through it is: raise the first for an uneven backdrop, lower the second if the object turns see-through.</p>
   </fieldset>
-  <fieldset id="show"><legend>Show</legend>
-    ${SWITCHES.map(([id, label, hint]) => `<label class="switch"><input type="checkbox" data-switch="${id}"> ${label}<span>${hint}</span></label>`).join('')}
+  <fieldset><legend>What is drawn</legend>
+    ${switches(SWITCHES.slice(3))}
     <label class="switch"><input type="checkbox" id="reference"> Reference beside it<span id="ref-hint"></span></label>
   </fieldset>
   <details><summary>Set-up</summary>
@@ -156,7 +158,7 @@ export function renderStage(main) {
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
     b.addEventListener('click', e => { if (e.detail === 0) { key('keydown', b.dataset.hold); setTimeout(up, 250); } });
   });
-  main.querySelector('#show').addEventListener('change', e => {
+  main.querySelector('.panel').addEventListener('change', e => {
     const id = e.target.dataset.switch, on = e.target.checked;
     if (!id) return;
     if (id === 'plain' && on) beforePlain = Object.fromEntries(Object.keys(PLAIN).map(k => [k, state.switches?.[k] ?? null]));

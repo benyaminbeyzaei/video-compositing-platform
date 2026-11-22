@@ -99,6 +99,7 @@ if (opt.shots) {
     await page.goto(base + '#' + view);
     const times = await page.textContent('table.stages:has(caption:text("with this config"))');
     check(/Total/.test(times) && /the (cluster|laptop) \(/.test(times), `${view} shows the time of every stage and the total`);
+    check(await page.$$eval('.pair.even figure:has(video) + figure:has(img)', f => f.length) === 1, `${view} opens with the original next to what the steps make`);
   }
   // The Library follows the config chosen at the top: the park card shows that config's run, or the command to make it.
   await page.goto(base + '#library');
@@ -127,6 +128,9 @@ if (opt.shots) {
   const jargon = configs.filter(c => /park-v1|budget|percentile|p95/i.test(c.verdict + c.cost)).map(c => c.id);
   check(!jargon.length, `no folder names, "budget" or "percentile" in the real-time and cost text${jargon.length ? `: ${jargon}` : ''}`);
   check(card('depth-fit').text.includes('Depth for hiding fit on cluster changed'), 'depth-fit marks its changed stage');
+  const front = await page.$eval('#config-depth-fit .config-body', b => ({ methods: b.querySelectorAll('.methods li').length, text: b.textContent }));
+  check(front.methods === 1 && front.text.includes('Depth for hiding') && front.text.includes('▼ worse'),
+    `depth-fit shows only its changed stage up front, with its scores against the default (${front.methods} method lines)`);
   check(card(FAKE).text.includes('Untested') && card(FAKE).verdict.includes('never run') && card(FAKE).text.includes(`prep/run.py --config ${FAKE}`),
     'an untested config says so and shows the command to run it');
   await page.click('#config-default summary');
@@ -139,6 +143,8 @@ if (opt.shots) {
     ?.querySelectorAll('td') ?? [])].map(t => t.textContent), key);
   const col = (await page.$$eval('.compare-table thead th', hs => hs.map(h => h.textContent))).findIndex(t => t.startsWith('Depth by scale fit')) - 1;
   const [horizon, order, edge] = [await row('camera.horizon_px'), await row('depth.order_pct'), await row('depth.edge_px')];
+  check(await page.$eval('.compare-table', t => getComputedStyle(t.querySelector('thead th')).position === 'sticky'
+    && getComputedStyle(t.querySelector('tbody th[scope="row"]')).position === 'sticky'), 'Compare keeps its header row and score column in view');
   check(horizon[col].includes('same'), `camera.horizon_px: depth-fit "${horizon[col]}"`);
   check(order[col].includes('worse') && parseFloat(order[col]) < parseFloat(order[0]), `depth.order_pct (higher is better): default ${order[0]}, depth-fit "${order[col]}"`);
   check(edge[col].includes('worse') && parseFloat(edge[col]) > parseFloat(edge[0]), `depth.edge_px (lower is better): default ${edge[0]}, depth-fit "${edge[col]}"`);

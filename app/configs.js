@@ -1,6 +1,6 @@
 // The Configs and Compare views: every config's methods, cost, real-time verdict and scores (catalog.configs, made by
 // tools/build_catalog.py from configs/, data/runs/ and results/). Score explanations come from docs/EVALUATION.md.
-import { esc, commandBox, runName, getCatalog, sentence, kindLabel, intro, facts, table } from './app.js';
+import { esc, commandBox, runCommand, runName, getCatalog, sentence, kindLabel, intro, facts, table } from './app.js';
 
 let catalog = null;
 const STAGES = { plate: 'Clean plate', camera: 'Camera', light: 'Light over time', rows: 'Ground rows', shadow: 'Light direction',
@@ -34,7 +34,7 @@ function place(c, machine) {
 // measured on, and a short form with one number for the Stage and Compare.
 function realTime(c) {
   const rt = c.result?.real_time;
-  if (!rt) return { head: 'Real time: not known.', text: c.untested ? 'This config has never run.' : 'It has not been measured yet: no result file.' };
+  if (!rt) return { brief: 'Not known', head: 'Real time: not known.', text: c.untested ? 'This config has never run.' : 'It has not been measured yet: no result file.' };
   const need = `${Math.round(rt.budget_ms)} ms`, page = rt.page.frame_ms_p95, browser = place(c, c.result.machine);
   const drawn = `the page draws 19 of 20 frames within ${page} ms`;
   const [slow, s] = Object.entries(rt.object_stages).sort((a, b) => b[1].seconds_per_frame - a[1].seconds_per_frame)[0];
@@ -42,17 +42,17 @@ function realTime(c) {
   if (c.kind === 'prepared') {
     const where = place(c, c.cost?.stages.find(r => r.stage === slow)?.machine ?? c.result.machine);
     const perFrame = `${what} takes ${time(s.seconds_per_frame)} per frame on ${where}.`;
-    return { head: 'Not real time: prepared ahead.',
+    return { brief: 'No, prepared ahead', head: 'Not real time: prepared ahead.',
       text: `The videos are processed once, before playing; after that the page plays live. ${perFrame} Real time would need ${need} per frame or less.`,
       short: perFrame };
   }
   const key = `${what} takes ${time(s.seconds_per_frame)} per frame`;
-  if (rt.real_time === 'yes') return { head: `Real time: yes on ${browser}.`,
+  if (rt.real_time === 'yes') return { brief: 'Yes', head: `Real time: yes on ${browser}.`,
     text: `${key} and ${drawn}; real time needs ${need} or less.`, short: `19 of 20 frames are drawn within ${page} ms.` };
   const over = ms => `${Math.round(ms - rt.budget_ms)} ms too slow`;
   const why = !s.fast_enough ? `${key}, ${over(s.seconds_per_frame * 1000)}.`
     : `${what} is fast enough (${time(s.seconds_per_frame)} per frame), but ${drawn}, ${over(page)}.`;
-  return { head: `Real time: no on ${browser}.`, text: `${why} Real time needs ${need} per frame or less.`,
+  return { brief: `No, ${over(!s.fast_enough ? s.seconds_per_frame * 1000 : page)}`, head: `Real time: no on ${browser}.`, text: `${why} Real time needs ${need} per frame or less.`,
     short: !s.fast_enough ? `${key}.` : `${sentence(drawn)}.` };
 }
 
@@ -72,12 +72,22 @@ function preparation(c) {
     esc(stageName(slow.stage))} (${esc(time(slow.seconds))}). ${esc(ran)}`;
 }
 
-function methods(c) {
-  const changed = ' <span class="badge">changed</span>';
-  const rows = c.stages.map(s => `<li><span class="muted">${esc(stageTitle(s.stage))}</span> <code>${esc(s.method)}</code>${
-    s.runtime !== 'local' ? ` <span class="muted">on ${esc(s.runtime)}</span>` : ''}${s.differs ? changed : ''}</li>`);
-  if (c.live) rows.push(`<li><span class="muted">Cut-out</span> <code>${esc(c.live.method)}</code> <span class="muted">live, in the browser</span>${changed}</li>`);
-  return `<ul class="methods">${rows.join('')}</ul>`;
+// The method of every stage, or only the ones that differ from the default (marked "changed" in the full list).
+function methods(c, onlyChanged = false) {
+  const row = (stage, method, where, changed) => `<li><span class="muted">${esc(stageTitle(stage))}</span> <code>${esc(method)}</code>${
+    where ? ` <span class="muted">${esc(where)}</span>` : ''}${changed && !onlyChanged ? ' <span class="badge">changed</span>' : ''}</li>`;
+  const rows = c.stages.filter(s => s.differs || !onlyChanged).map(s => row(s.stage, s.method, s.runtime !== 'local' && `on ${s.runtime}`, s.differs));
+  if (c.live) rows.push(row('matte', c.live.method, 'live, in the browser', true));
+  return rows.length ? `<ul class="methods">${rows.join('')}</ul>` : '<p class="muted">The same methods as the default.</p>';
+}
+
+// The difference to the default by which way is better for the score: "▲ better −0.4", "▼ worse +2", "same" or nothing.
+function diff(key, x, b) {
+  if (x === null || x === undefined || b === null || b === undefined) return '';
+  const d = x - b;
+  if (Math.abs(d) < 1e-9) return '<span class="mark">same</span>';
+  const better = (d < 0) === (catalog.scores[key].better === 'lower');
+  return `<span class="mark ${better ? 'better">▲ better' : 'worse">▼ worse'}</span> ${d > 0 ? '+' : '−'}${num(Math.abs(d))}`;
 }
 
 function stageTable(c) {
@@ -85,48 +95,56 @@ function stageTable(c) {
   const rows = c.stages.map(s => {
     const r = records[s.stage], params = Object.keys(s.params ?? {}).length ? JSON.stringify(s.params) : '–';
     return `<tr><th scope="row">${esc(stageTitle(s.stage))}</th><td><code>${esc(s.method)}</code></td><td><code>${esc(params)}</code></td>
-      <td>${r ? time(r.seconds) : `not run${s.runtime !== 'local' ? ` (${esc(s.runtime)})` : ''}`}</td><td>${r?.seconds_per_frame ? time(r.seconds_per_frame) : '–'}</td>
-      <td>${r ? memory(r.peak_mb) : '–'}</td><td>${device(r?.device)}</td></tr>`;
+      <td class="num">${r ? time(r.seconds) : `not run${s.runtime !== 'local' ? ` (${esc(s.runtime)})` : ''}`}</td><td class="num">${r?.seconds_per_frame ? time(r.seconds_per_frame) : '–'}</td>
+      <td class="num">${r ? memory(r.peak_mb) : '–'}</td><td>${device(r?.device)}</td></tr>`;
   });
   const key = c.result?.real_time.object_stages['live chroma key']?.seconds_per_frame;
   if (c.live) rows.push(`<tr><th scope="row">Cut-out</th><td><code>${esc(c.live.method)}</code></td><td><code>${esc(JSON.stringify(c.live.params))}</code></td>
     <td colspan="4">on every frame in the browser: ${key ? `${time(key)} per frame` : 'not measured'}</td></tr>`);
   return table(`Every stage for ${esc(caseName(c))}${c.cost ? ` on ${esc(c.cost.machines.join(' and '))}` : ''}`,
-    ['Stage', 'Method', 'Settings', 'Seconds', 'Per frame', 'Memory', 'Device'], `<tbody>${rows.join('')}</tbody>`, 'stages');
+    ['Stage', 'Method', 'Settings', '<th scope="col" class="num">Seconds</th>', '<th scope="col" class="num">Per frame</th>', '<th scope="col" class="num">Memory</th>', 'Device'], `<tbody>${rows.join('')}</tbody>`, 'stages');
 }
 
 // One run's time per stage (the Library's item page): seconds, per frame, device, where it ran, and the total.
 export function stageTimes(rows, what) {
   return `<section class="section"><h2>Time per stage</h2>${table(`Preparing ${esc(what)} with this config`,
-    ['Stage', 'Seconds', 'Per frame', 'Device', 'Ran on'],
-    `<tbody>${rows.map(r => `<tr><th scope="row">${esc(stageTitle(r.stage))}</th><td>${time(r.seconds)}</td>
-      <td>${r.seconds_per_frame ? time(r.seconds_per_frame) : '–'}</td><td>${device(r.device)}</td><td>${esc(ranOn(r))}</td></tr>`).join('')}</tbody>
-    <tfoot><tr><th scope="row">Total</th><td colspan="4">${time(rows.reduce((t, r) => t + r.seconds, 0))}</td></tr></tfoot>`, 'stages')}</section>`;
+    ['Stage', '<th scope="col" class="num">Seconds</th>', '<th scope="col" class="num">Per frame</th>', 'Device', 'Ran on'],
+    `<tbody>${rows.map(r => `<tr><th scope="row">${esc(stageTitle(r.stage))}</th><td class="num">${time(r.seconds)}</td>
+      <td class="num">${r.seconds_per_frame ? time(r.seconds_per_frame) : '–'}</td><td>${device(r.device)}</td><td>${esc(ranOn(r))}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><th scope="row">Total</th><td class="num">${time(rows.reduce((t, r) => t + r.seconds, 0))}</td><td colspan="3"></td></tr></tfoot>`, 'stages compact')}</section>`;
 }
 
-function card(c) {
-  const result = c.result;
-  const scores = result ? `${facts(HEADLINE.map(([k, label, unit = '']) =>
-    [`<span title="${scoreHelp(k)}">${label}</span>`, `${num(result.summary[k])}${result.summary[k] === null ? '' : unit}`]))}
-    <p class="small muted">Bench ${esc(result.bench)}, ${esc(result.date)}. <a href="#compare">All scores</a></p>`
+// A config in one short card: what differs from the default, the headline scores against it, and a fact row for real time and
+// cost; the full sentences, every method and the per-stage table are behind the disclosure.
+function card(c, base) {
+  const r = c.result, isBase = c === base;
+  const scores = r ? `<table class="scores compact"><tbody>${HEADLINE.map(([k, label, unit = '']) => `<tr><th scope="row"><span title="${scoreHelp(k)}">${label}</span></th>
+      <td class="num">${num(r.summary[k])}${r.summary[k] === null ? '' : unit}</td>${isBase ? '' : `<td>${diff(k, r.summary[k], base?.result?.summary[k])}</td>`}</tr>`).join('')}</tbody></table>
+    <p class="small muted">Bench ${esc(r.bench)}, ${esc(r.date)}. <a href="#compare">All scores</a></p>`
     : `<p class="small">${c.untested ? 'Untested: its methods have never run, so there are no scores yet.' : 'No scores yet.'} To score it, with a page server running:</p>
        ${commandBox(`.venv/bin/python tools/evaluate.py --config ${c.name} --port 8000`)}`;
   const bg = catalog.cost_case.background, obj = catalog.cost_case.object;
   const make = !c.runs[bg] || (c.kind === 'prepared' && !c.runs[obj])
-    ? `prep/.venv/bin/python prep/run.py --config ${c.name} --background ${bg}${c.kind === 'prepared' ? ` --object ${obj}` : ''}` : null;
-  const cost = !make ? `<p>${preparation(c)}</p>`
-    : `<p class="small">Not prepared for ${esc(caseName(c))} yet. To make it, run from the repository root:</p>${commandBox(make)}`;
+    ? runCommand(c.name, catalog[c.kind === 'prepared' ? 'objects' : 'backgrounds'].find(i => i.video === (c.kind === 'prepared' ? obj : bg))) : null;
+  const runtimes = [...new Set(c.cost?.stages.map(x => x.runtime === 'local' ? 'laptop' : x.runtime))];
+  const cost = make ? `<p class="small">Not prepared for ${esc(caseName(c))} yet. To make it, run from the repository root:</p>${commandBox(make)}`
+    : facts([['Preparation', time(c.cost.seconds)], ['Longest step', `${esc(stageName(c.cost.slowest.stage))}, ${time(c.cost.slowest.seconds)}`],
+        ['Ran on', `<span title="${esc(c.cost.machines.join('; '))}">${esc(list(runtimes))}</span>`]]);
   return `<li class="config card-box" id="config-${esc(c.name)}">
-  <div class="config-head"><h2>${esc(c.title)}</h2><span class="badge">${kindLabel(c)}</span>${c.untested ? '<span class="badge quiet">Untested</span>' : ''}</div>
-  <p class="muted">${esc(c.description)}</p>
-  <h3>Methods</h3>${methods(c)}
-  <h3>Scores</h3>${scores}
-  <h3>Real time and cost</h3>
-  <p class="verdict">${verdict(c)}</p>
-  ${cost}
-  <details${c.name === opened ? ' open' : ''}><summary>Every stage: method, settings, time, memory</summary>${stageTable(c)}</details>
-  <p class="small"><a href="#stage/${esc(runName(catalog.backgrounds.find(i => i.video === bg), c.name))}/${c.kind === 'live' ? 'live:test'
-    : esc(runName(catalog.objects.find(i => i.video === obj), c.name))}/${esc(c.name)}">Try it on the Stage</a></p>
+  <div class="config-head"><h2>${esc(c.title)}</h2><span class="badge">${kindLabel(c)}</span>${c.untested ? '<span class="badge quiet">Untested</span>' : ''}
+    <a class="button" href="#stage/${esc(runName(catalog.backgrounds.find(i => i.video === bg), c.name))}/${c.kind === 'live' ? 'live:test'
+    : esc(runName(catalog.objects.find(i => i.video === obj), c.name))}/${esc(c.name)}">Try it on the Stage</a></div>
+  <p>${esc(c.description)}</p>
+  <div class="config-body">
+    <div><h3>${isBase ? 'Methods' : 'Differs from the default'}</h3>${methods(c, !isBase)}</div>
+    <div><h3>Scores${isBase ? '' : ' against the default'}</h3>${scores}</div>
+    <div><h3>Real time and cost</h3>${facts([['Real time', esc(realTime(c).brief)]])}${cost}</div>
+  </div>
+  <details${c.name === opened ? ' open' : ''}><summary>The verdict in full, ${isBase ? '' : 'every method, '}every stage’s time and memory</summary>
+    <p class="verdict">${verdict(c)}</p>
+    <p>${make ? 'Not prepared yet: the command is above.' : preparation(c)}</p>
+    ${isBase ? '' : `<h3>Every method</h3>${methods(c)}`}
+    ${stageTable(c)}</details>
 </li>`;
 }
 
@@ -134,10 +152,10 @@ let opened = null;
 export function renderConfigs(main, name) {
   catalog = getCatalog();
   opened = name;
-  main.innerHTML = `${intro('Configs', `A config names the method of every step that turns a video into something the page can show. <b>Prepared</b> configs do
-  every step ahead of time; <b>Live</b> configs cut the object out on every frame in the browser, from a camera or a video. Each card
-  says what the steps cost on the machine that ran them and whether the config keeps up with the video.`)}
-  <ul class="configs">${catalog.configs.map(card).join('')}</ul>`;
+  main.innerHTML = `${intro('Configs', 'A config names the method of every step that turns a video into something the page can show; each card says how it differs from the default.',
+  `<p class="small muted"><b>Prepared</b> configs do every step ahead of time; <b>Live</b> configs cut the object out on every frame in the browser,
+  from a camera or a video. Times and the real-time verdict hold for the machine named under “The verdict in full”.</p>`)}
+  <ul class="configs">${catalog.configs.map(c => card(c, catalog.configs.find(x => x.name === 'default'))).join('')}</ul>`;
   if (name) document.getElementById(`config-${name}`)?.scrollIntoView();
 }
 
@@ -152,14 +170,8 @@ function stageLink(c, key) {  // the case a score comes from, on the Stage with 
 }
 
 function cell(c, key, base) {
-  const x = c.result.summary[key], way = catalog.scores[key].better;
-  let diff = '';
-  if (c.name !== base.name && x !== null && base.result.summary[key] !== null) {
-    const d = x - base.result.summary[key];
-    diff = Math.abs(d) < 1e-9 ? '<span class="mark">same</span>'
-      : `<span class="mark ${(d < 0) === (way === 'lower') ? 'better">▲ better' : 'worse">▼ worse'}</span> <span class="muted">${d > 0 ? '+' : '−'}${num(Math.abs(d))}</span>`;
-  }
-  return `<td><a href="${stageLink(c, key)}" title="Open this case with ${esc(c.title)} on the Stage">${num(x)}</a>${diff ? `<br>${diff}` : ''}</td>`;
+  const x = c.result.summary[key], d = c === base ? '' : diff(key, x, base.result.summary[key]);
+  return `<td class="num${/better/.test(d) ? ' better' : /worse/.test(d) ? ' worse' : ''}"><a href="${stageLink(c, key)}" title="Open this case with ${esc(c.title)} on the Stage">${num(x)}</a>${d ? `<br><span class="small">${d}</span>` : ''}</td>`;
 }
 
 export function renderCompare(main) {
@@ -168,15 +180,15 @@ export function renderCompare(main) {
   const missing = catalog.configs.filter(c => !c.result);
   if (!base) { main.innerHTML = `<div class="empty">${intro('Compare', 'No result files yet: run <code>tools/evaluate.py</code>.')}</div>`; return; }
   const keys = Object.keys(catalog.scores);
-  const head = ['Score', ...scored.map(c => `<th scope="col"><a href="#configs/${esc(c.name)}">${esc(c.title)}</a><br><span class="muted">${kindLabel(c)}</span></th>`)];
+  const head = ['Score', ...scored.map(c => `<th scope="col" class="num"><a href="#configs/${esc(c.name)}">${esc(c.title)}</a><br><span class="muted">${kindLabel(c)}</span></th>`)];
   const body = GROUPS.map(([title, prefixes]) => `<tbody><tr class="group"><th scope="rowgroup" colspan="${scored.length + 1}">${title}</th></tr>${
     keys.filter(k => prefixes.includes(k.split('.')[0])).map(k => `<tr><th scope="row"><code>${esc(k)}</code>
       <span class="muted">${catalog.scores[k].better === 'lower' ? 'Lower' : 'Higher'} is better: ${esc(catalog.scores[k].text)}.</span></th>${scored.map(c => cell(c, k, base)).join('')}</tr>`).join('')}</tbody>`).join('')
     + `<tbody><tr class="group"><th scope="rowgroup" colspan="${scored.length + 1}">Real time</th></tr>
       <tr><th scope="row">Verdict <span class="muted">Only a live config whose key and page both fit in one video frame is real time; it holds for the machine named.</span></th>
       ${scored.map(c => `<td>${verdict(c, true)}</td>`).join('')}</tr></tbody>`;
-  main.innerHTML = `${intro('Compare', `Every config with a result file on bench ${esc(catalog.bench)}, against ${esc(base.title)}. ▲ marks the better side and ▼ the worse,
-  using which way is better for each score. Choose a number to open its case with that config on the Stage.`,
-  missing.length ? `<p class="small muted">No results yet: ${missing.map(c => `<a href="#configs/${esc(c.name)}">${esc(c.title)}</a>`).join(', ')}.</p>` : '')}
+  main.innerHTML = `${intro('Compare', `Every config with a result file on bench ${esc(catalog.bench)}, score by score, against ${esc(base.title)}.`,
+  `<p class="small muted">▲ better and ▼ worse follow which way is better for each score; the better cell is also tinted blue, the worse one warm.
+  Choose a number to open its case with that config on the Stage.</p>${missing.length ? `<p class="small muted">No results yet: ${missing.map(c => `<a href="#configs/${esc(c.name)}">${esc(c.title)}</a>`).join(', ')}.</p>` : ''}`)}
   ${table('', head, body, 'compare-table')}`;
 }
