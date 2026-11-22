@@ -1,0 +1,56 @@
+{
+  "name": "v2",
+  "about": "v1's cases plus three clips where things move (plan 038): moving scene objects with a fixed camera, a camera moving closer, a camera moving back and sideways. The new cases are scored from their background videos with the park-v1 object video; only the camera and the final picture have truth that fits a moving scene (docs/EVALUATION.md).",
+  "variants": {
+    "bare": ["bare background (no object)", "noobject=1"],
+    "plain": ["plain composite (baseline)", "shadow=0&mask=hard&occlusion=0&light=off"],
+    "no-shadow": ["ours, no shadow", "shadow=0"],
+    "hard-mask": ["ours, hard mask", "mask=hard"],
+    "no-occlusion": ["ours, no occlusion", "occlusion=0"],
+    "no-relight": ["ours, no relighting", "light=off"],
+    "ours": ["ours", ""]
+  },
+  "passes": {
+    "park-v1": [[0.2, 9.6, 2.2, 9.6], [0.2, 8.4, 2.2, 8.4], [-3.2, 7.3, -0.2, 7.3], [-3.2, 6.1, -0.2, 6.1]]
+  },
+  "cases": [
+    {"name": "lawn-v1", "inputs": "exact", "truth": "data/clips/lawn-v1", "walk": "data/clips/lawn-v1/track.json",
+     "variants": ["bare", "plain", "no-shadow", "hard-mask", "no-occlusion", "no-relight", "ours"], "scores": ["end_to_end"]},
+    {"name": "meadow-v1", "inputs": "exact", "truth": "data/clips/meadow-v1", "walk": "data/clips/meadow-v1/track.json",
+     "variants": ["bare", "plain", "no-shadow", "hard-mask", "no-occlusion", "no-relight", "ours"], "scores": ["end_to_end"]},
+    {"name": "park-v1", "inputs": "exact", "truth": "data/clips/park-v1", "walk": "data/clips/park-v1/track.json",
+     "variants": ["bare", "plain", "no-shadow", "hard-mask", "no-occlusion", "no-relight", "ours"], "scores": ["end_to_end", "occlusion"]},
+    {"name": "lawn-cloud-v1", "inputs": "exact", "truth": "data/clips/lawn-cloud-v1", "walk": "data/clips/lawn-cloud-v1/track.json",
+     "variants": ["bare", "plain", "no-shadow", "hard-mask", "no-occlusion", "no-relight", "ours"], "scores": ["end_to_end"]},
+    {"name": "lawn-sunmove-v1", "inputs": "exact", "truth": "data/clips/lawn-sunmove-v1", "walk": "data/clips/lawn-sunmove-v1/track.json",
+     "variants": ["bare", "plain", "no-shadow", "hard-mask", "no-occlusion", "no-relight", "ours"], "scores": ["end_to_end"]},
+
+    {"name": "park-v1 from videos", "inputs": "videos", "truth": "data/clips/park-v1", "walk": "data/clips/park-v1/track.json",
+     "background": {"video": "park-v1", "frames": "data/clips/park-v1/background"},
+     "object": {"video": "park-v1-obj", "from": "data/clips/park-v1/object_backdrop.mp4", "object_height": 0.6},
+     "variants": ["plain", "ours"], "scores": ["camera", "shadow", "cutout", "end_to_end", "occlusion", "page_cost"]},
+    {"name": "meadow-v1 from videos", "inputs": "videos", "truth": "data/clips/meadow-v1", "walk": "data/clips/meadow-v1/track.json",
+     "background": {"video": "meadow-v1", "frames": "data/clips/meadow-v1/background"},
+     "object": {"video": "meadow-v1-obj", "from": "data/clips/meadow-v1/object_backdrop.mp4", "object_height": 0.6},
+     "variants": ["plain", "ours"], "scores": ["camera", "cutout", "end_to_end"]},
+    {"name": "lawn-v1 from video", "inputs": "videos", "truth": "data/clips/lawn-v1",
+     "background": {"video": "lawn-v1", "frames": "data/clips/lawn-v1/background"}, "scores": ["camera", "light"]},
+    {"name": "lawn-cloud-v1 from video", "inputs": "videos", "truth": "data/clips/lawn-cloud-v1",
+     "background": {"video": "lawn-cloud-v1", "frames": "data/clips/lawn-cloud-v1/background"}, "scores": ["camera", "light"]},
+    {"name": "lawn-sunmove-v1 from video", "inputs": "videos", "truth": "data/clips/lawn-sunmove-v1",
+     "background": {"video": "lawn-sunmove-v1", "frames": "data/clips/lawn-sunmove-v1/background"}, "scores": ["camera", "light"]},
+
+    {"name": "park-movers-v1 from videos", "inputs": "videos", "truth": "data/clips/park-movers-v1", "walk": "data/clips/park-movers-v1/track.json", "background": {"video": "park-movers-v1", "frames": "data/clips/park-movers-v1/background"}, "object": {"video": "park-v1-obj", "from": "data/clips/park-v1/object_backdrop.mp4", "object_height": 0.6}, "variants": ["plain", "ours"], "scores": ["camera", "end_to_end"], "notes": "Fixed camera; a ball rolls in front of the object's path and a second fox walks behind it. The plate's median over time sees the movers only briefly. The overlap error uses the per-frame occluders/ (static and moving)."},
+    {"name": "park-dolly-v1 from videos", "inputs": "videos", "truth": "data/clips/park-dolly-v1", "walk": "data/clips/park-dolly-v1/track.json", "background": {"video": "park-dolly-v1", "frames": "data/clips/park-dolly-v1/background"}, "object": {"video": "park-v1-obj", "from": "data/clips/park-v1/object_backdrop.mp4", "object_height": 0.6}, "variants": ["plain", "ours"], "scores": ["camera", "end_to_end"], "notes": "The camera moves 3 m forward. The camera score uses frame 0's height, tilt and lens (they never change) and the true foot pixel of every frame, so camera.walk_px measures what a single fixed camera gets wrong. The pipeline assumes a fixed camera: a bad result is expected."},
+    {"name": "park-pullback-v1 from videos", "inputs": "videos", "truth": "data/clips/park-pullback-v1", "walk": "data/clips/park-pullback-v1/track.json", "background": {"video": "park-pullback-v1", "frames": "data/clips/park-pullback-v1/background"}, "object": {"video": "park-v1-obj", "from": "data/clips/park-v1/object_backdrop.mp4", "object_height": 0.6}, "variants": ["plain", "ours"], "scores": ["camera", "end_to_end"], "notes": "The camera moves 2.5 m back and 1.2 m right; a fox walks behind a crate and comes out, a ball rolls out of the picture and back. Scored as park-dolly-v1."},
+
+    {"name": "depth stills", "inputs": "stills", "truth": "data/clips/depth-test-v1",
+     "stills": ["bench-box", "low-wide", "park-v1", "pole-bush", "two-trunks"], "scores": ["depth", "rows"]},
+    {"name": "shadow stills", "inputs": "stills", "truth": "data/clips/park-sunturn-v1 and data/clips/depth-test-v1",
+     "stills": ["park-sunturn 0 deg", "park-sunturn 15 deg", "park-sunturn 30 deg", "park-sunturn 45 deg",
+                "park-sunturn 60 deg", "two-trunks", "bench-box", "pole-bush", "low-wide"], "scores": ["shadow"]},
+
+    {"name": "live key", "inputs": "live", "truth": "data/live-test/lawn-v1", "background": "park-v1",
+     "frames": "0,5,10,15,20,25", "scores": ["cutout", "page_cost"]}
+  ]
+}

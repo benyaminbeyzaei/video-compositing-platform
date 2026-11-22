@@ -92,9 +92,10 @@ def captured(folder, query, port, truth, track=None):
         cmd = ["node", "tools/capture.mjs", str(folder.relative_to("data/out")), "--query", query, "--port", str(port)]
         subprocess.run(cmd + (["--track", str(track)] if track else []), check=True)
     if not numbers.exists():
-        mask = Path(f"{truth}/occluders/0000.png")
+        masks = sorted(Path(f"{truth}/occluders").glob("*.png"))  # one, or one per frame where things move
+        mask = masks if len(masks) > 1 else masks[0] if masks else None
         numbers.write_text(json.dumps(measure(folder, f"{truth}/reference", f"{truth}/track.json",
-                                              mask_file=mask if mask.exists() else None, clip_dir=truth), indent=2))
+                                              mask_file=mask, clip_dir=truth), indent=2))
     m = read(numbers)
     o = m.get("error_overlap")
     return {"box": m["error_box"]["mean"], "box_max": m["error_box"]["max"], "flicker": m["flicker"]["mean"],
@@ -144,11 +145,11 @@ def cached(path, make):
 
 # ---- cost and the real-time verdict ----
 def stage_costs(run):
-    """Per stage of a run (its run.json): seconds, seconds per frame where it applies, peak memory (and GPU memory on a
+    """Per stage of a run (its run.json): the video, seconds, seconds per frame where it applies, peak memory (and GPU memory on a
     GPU), device, machine."""
     keep = ("stage", "method", "runtime", "seconds", "seconds_per_frame", "frames", "peak_mb", "gpu_peak_mb", "gpu_process_mb",
             "device", "machine")
-    return [{k: r[k] for k in keep if k in r} for r in read(f"{run}/run.json")["cost"]["stages"]]
+    return [{"video": Path(run).name} | {k: r[k] for k in keep if k in r} for r in read(f"{run}/run.json")["cost"]["stages"]]
 
 
 def bench_page(query, port):

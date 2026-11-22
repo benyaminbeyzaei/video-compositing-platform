@@ -135,3 +135,17 @@ def test_detail_ratio_is_one_for_itself_and_lower_when_blurred():
     masks = [np.ones((H, W), bool)] * 2
     assert detail_ratio(sharp, sharp, masks) == pytest.approx(1.0)
     assert detail_ratio(blurred, sharp, masks) < 0.8
+
+
+def test_overlap_with_one_mask_per_frame_uses_each_frames_mask(ref, tmp_path):
+    frames, ref_dir, track = ref
+    empty, post = np.zeros((H, W), np.uint8), np.zeros((H, W), np.uint8)
+    post[:, 20:24] = 255
+    Image.fromarray(empty).save(tmp_path / "empty.png")
+    Image.fromarray(post).save(tmp_path / "post.png")
+    out = [f.copy() for f in frames]
+    for f in out:
+        f[:, 20:24] = 0
+    masks = [tmp_path / ("post.png" if i == 3 else "empty.png") for i in range(N)]  # the post is there on frame 3 only
+    r = measure(save(tmp_path / "out", out), ref_dir, track, mask_file=masks)
+    assert r["error_overlap"]["frames"] == 1 and r["error_overlap"]["max_frame"] == 3

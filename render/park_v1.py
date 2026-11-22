@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (ASSETS, Clip, add, add_markers, backdrop, bl, fox, grass_ground, grass_tufts, hdri_sun, main,
-                    material, outdoor_world, polyline, render, show, write_json)
+                    material, outdoor_world, polyline, render, set_camera, show, write_json)
 
 HDRI, HDRI_TURN = f"{ASSETS}/polyhaven/green_point_park/green_point_park_2k.hdr", 25  # sun behind-right
 SUN, SUN_ENERGY = hdri_sun(HDRI, HDRI_TURN)
@@ -76,8 +76,8 @@ def build(c, scale, occluders=PARK_OCCLUDERS):
 
 
 def depth(c, s, L, out, frames, scale):
-    """depth/0000.exr (zc of the background at each pixel centre) and occluders/0000.png."""
-    import OpenImageIO as oiio
+    """depth/0000.exr (zc of the background at each pixel centre) and occluders/0000.png. A clip whose background
+    moves (moving_v1.py) gets them for every frame, plus movers/NNNN.png: white where a moving scene object is."""
     saved = (s.cycles.samples, s.cycles.use_denoising, s.cycles.filter_width, s.render.filepath)
     show(L.figure, False)
     vl = s.view_layers[0]
@@ -88,6 +88,18 @@ def depth(c, s, L, out, frames, scale):
     s.render.image_settings.color_depth = "32"
     tmp = f"{out}/depth_raw.exr"
     s.render.filepath = tmp
+    for i, f in enumerate([0] if c.static_background else frames):
+        L.set_frame(f)
+        set_camera(c, f)
+        depth_frame(c, s, L, out, scale, tmp, f, check=i == 0)
+    s.cycles.samples, s.cycles.use_denoising, s.cycles.filter_width, s.render.filepath = saved
+    s.render.image_settings.media_type = "IMAGE"
+    s.render.image_settings.file_format, s.render.image_settings.color_depth = "PNG", "8"
+    vl.use_pass_z = vl.use_pass_object_index = False
+
+
+def depth_frame(c, s, L, out, scale, tmp, f, check):
+    import OpenImageIO as oiio
     bpy.ops.render.render(write_still=True)
     passes = {}  # Blender 5 writes each pass as its own EXR part (an OIIO subimage)
     for i in range(oiio.ImageInput.open(tmp).spec().get_int_attribute("oiio:subimages", 1)):
@@ -97,21 +109,23 @@ def depth(c, s, L, out, frames, scale):
     z = next(v for n, v in passes.items() if n.endswith("Depth.Z"))
     idx = next(v for n, v in passes.items() if n.endswith("Index.X"))
     os.remove(tmp)
-    s.cycles.samples, s.cycles.use_denoising, s.cycles.filter_width, s.render.filepath = saved
-    s.render.image_settings.media_type = "IMAGE"
-    s.render.image_settings.file_format, s.render.image_settings.color_depth = "PNG", "8"
-    vl.use_pass_z = vl.use_pass_object_index = False
     h, w = z.shape
     zc = z.copy()  # Cycles' depth pass already is the distance along the camera axis (checked below)
     zc[z > 1e9] = 1e10  # sky
-    for d in ("depth", "occluders"):
+    masks = {"occluders": idx > 0.5}  # pass index 1: static occluders, 2: moving scene objects
+    if not c.static_background:
+        masks["movers"] = idx > 1.5
+    for d in ("depth", *masks):
         os.makedirs(f"{out}/{d}", exist_ok=True)
     o = oiio.ImageBuf(oiio.ImageSpec(w, h, 1, oiio.FLOAT))
     o.set_pixels(oiio.ROI(), zc.astype(np.float32)[..., None])
-    o.write(f"{out}/depth/0000.exr")
-    m = oiio.ImageBuf(oiio.ImageSpec(w, h, 1, oiio.UINT8))
-    m.set_pixels(oiio.ROI(), np.where(idx > 0.5, 255, 0).astype(np.uint8)[..., None])
-    m.write(f"{out}/occluders/0000.png")
+    o.write(f"{out}/depth/{f:04d}.exr")
+    for d, mask in masks.items():
+        m = oiio.ImageBuf(oiio.ImageSpec(w, h, 1, oiio.UINT8))
+        m.set_pixels(oiio.ROI(), np.where(mask, 255, 0).astype(np.uint8)[..., None])
+        m.write(f"{out}/{d}/{f:04d}.png")
+    if not check:
+        return
     # Check on ground pixels: zc from the formula for the ground point seen through the pixel centre.
     t, worst = math.radians(c.theta_deg), 0
     for u, v in [(100, 540), (640, 500), (1000, 450), (300, 400), (1200, 540)]:  # above the tufts

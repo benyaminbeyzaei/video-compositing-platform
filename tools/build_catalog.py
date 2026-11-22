@@ -221,6 +221,7 @@ def background(name, item):
         source = Path(clip.get('input', {}).get('path') or DATA / 'prepared' / 'inputs' / clip['source'])
         videos(o, source)
         v['source'] = clip['source']
+        v['stage_times'] = stage_times(d)
     else:
         videos(o, None, d / 'background' / '%04d.png', clip['fps'])
         v['complexity'] = clip['complexity']
@@ -341,6 +342,7 @@ def obj(name, item, box):
     v.update({k: rel(o / f) for k, f in [('preview', 'preview.mp4'), ('poster', 'poster.jpg'), ('original', 'original.mp4')]})
     if prepared:
         v['source'] = clip['source']
+        v['stage_times'] = stage_times(d)
 
     first = d / 'object' / '0000.png'
     rgba = Image.open(first).convert('RGBA')
@@ -442,6 +444,13 @@ def resolve(config, default):
 def machine_name(m):
     cpu = re.sub(r'\((R|TM)\)', '', m['cpu']).replace('  ', ' ').strip()
     return f'{cpu}, {m["gpu"]}' if m.get('gpu') else f'{cpu}, no GPU'
+
+
+def stage_times(d):
+    """Seconds per stage of the run in folder d (its run.json), with the machine named, for the Library's item page."""
+    run = d / 'run.json'
+    return [{k: r.get(k) for k in ('stage', 'runtime', 'seconds', 'seconds_per_frame', 'device')}
+            | {'machine': machine_name(r['machine'])} for r in json.loads(run.read_text())['cost']['stages']] if run.exists() else None
 
 
 def configs(runs, settings):

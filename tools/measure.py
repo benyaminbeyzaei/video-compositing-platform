@@ -86,10 +86,11 @@ def measure(out_dir, ref_dir, track_file=None, times_file=None, mask_file=None, 
     }
 
     if mask_file is not None:  # error only where the object box overlaps the mask (an occluder), on frames with overlap
-        mask = np.asarray(Image.open(mask_file).convert("L")) > 127
+        # one mask, or a list of one per frame (a clip whose occluders move)
+        files = mask_file if isinstance(mask_file, list) else [mask_file] * n
         per = {}
         for i, (t, b, l, r) in enumerate(boxes):
-            m = mask[t:b, l:r]
+            m = (np.asarray(Image.open(files[i]).convert("L")) > 127)[t:b, l:r]
             if m.any():
                 per[i] = float(np.abs(out[i, t:b, l:r].astype(np.int16) - ref[i, t:b, l:r])[m].mean())
         if per:
