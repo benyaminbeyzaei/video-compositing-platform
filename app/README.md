@@ -10,6 +10,33 @@ A page for exploring the project rather than testing it. Four views, each with i
 
 The Stage does not draw anything itself: it embeds the live page `web/index.html?embed=1` in a frame and sends it the page's own keys (`web/README.md`). Plain HTML, CSS and JavaScript modules; no build step, no requests beyond the same server, so it works offline and through an SSH port forward.
 
+## Design
+
+A calm tool for five researchers, not a product page: no hero, slogans, decoration or entrance animations. Everything below lives at the top of `app/app.css`; component rules use only these tokens, never a literal colour or size.
+
+- **Colour:** `--bg`, `--surface`, `--text`, `--muted`, `--line`, `--accent` (links, the current view, what is chosen, "better"), `--accent-soft`, `--warn` and `--warn-soft` (errors and failed switches), `--media` (behind a picture), `--video`, `--scrim`, `--on-scrim`. Each has a light and a dark value; `prefers-contrast: more` makes muted text and lines full contrast, `prefers-reduced-transparency` makes the label over a picture solid. Meaning is never carried by colour alone: every state also has words (▲ better, "Could not show …", "Selected"). The article's `light.svg` (written by `tools/build_article.py`) repeats `--muted`, `--line` and `--accent` in both themes, because a picture cannot read the page's variables: change them together.
+- **Type:** the system font. `--size-small` 13 px (labels, controls, captions, tables), `--size-body` 15 px, `--size-read` 17 px (the article's running text), `--size-h2` 20 px, `--size-h1` 26 px. Headings are tighter in tracking and leading, small text a little looser. Sizes are in `rem`, so the browser's text size scales the page.
+- **Space:** `--space-1` to `--space-8` = 4, 8, 12, 16, 24, 32, 48, 64 px. Page width `--page` (1280 px), reading width `--measure` (about 70 characters). `--radius` 8 px, `--radius-small` 4 px, `--rule` the one hairline.
+- **Motion:** only press feedback (a button shrinks to 97 % for `--press`, 100 ms); nothing moves by itself. `prefers-reduced-motion` turns that off too, and previews then never play on hover.
+
+Which component for what (build it with the helper named, from `app.js` or `configs.js`):
+
+| Need | Use |
+|---|---|
+| A view's top: title, one sentence, extras | `intro(title, text, more)` → `.intro` |
+| Section that starts with a rule | `.section` |
+| Any table | `table(caption, headCells, tbodyHtml, cls)` → `.table-wrap` + `table` |
+| Label and value pairs | `facts(rows)` → `.facts` |
+| A boxed group (a config, the contents) | `.card-box` |
+| A picture card in a grid | `.grid` of `.card` with a `.media` box |
+| Picture or video with caption | `figure` + `figcaption` |
+| A text over a picture (missing file, notice) | `.overlay` |
+| Button, link that acts as one | `button` / `.button`, `.primary` once per view, `aria-pressed` for toggles, `.versions` for a segmented choice |
+| Label above a select | `.field` |
+| Type, "untested", "changed", "Selected" | `.badge` (`.badge.quiet` for the lesser) |
+| An error or a failed action | `.alert`; a verdict line is `.verdict` |
+| A command to run | `commandBox(cmd)` → `.command` with a Copy button |
+
 ## Build the catalogue and serve
 
 From the repository root (set-up as in the top-level `README.md`):

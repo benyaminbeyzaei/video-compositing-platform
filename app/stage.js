@@ -3,7 +3,7 @@
 // from a camera or a test video (web/README.md, Live object): the frame is loaded with ?live= and the key's settings are
 // sent as `live` messages.
 import { esc, url, find, selection, choose, chooseConfig, configOf, configOptions, visible, runName, versionLabel, missingText,
-  getCatalog } from './app.js';
+  getCatalog, kindLabel, liveTitle, intro } from './app.js';
 import { verdict } from './configs.js';
 
 let frame = null, state = {}, beforePlain = { shadow: null, mask: null, occlusion: null, light: null };  // beforePlain: the four switches as they were before Plain composite
@@ -82,21 +82,22 @@ export function renderStage(main) {
   loadedKey = null;
   want = onScreen = phase = null;
   awaitLoad = loaded = false;
-  main.innerHTML = `<h1 class="sr-only">Stage</h1><div class="stage"><div>
+  main.innerHTML = `${intro('Stage', 'One config’s background and object together, live: walk the object, turn the light and switch what is shown.')}
+  <div class="stage"><div>
   <div class="pickers">
-    <label>Config<select id="pick-config">${configOptions(selection.config)}</select></label>
-    <label>Background<select id="pick-bg">${options('bg', selection.bg)}</select></label>
-    <label>Object<select id="pick-obj">${options('obj', selection.obj)}</select></label>
+    <label class="field">Config<select id="pick-config">${configOptions(selection.config)}</select></label>
+    <label class="field">Background<select id="pick-bg">${options('bg', selection.bg)}</select></label>
+    <label class="field">Object<select id="pick-obj">${options('obj', selection.obj)}</select></label>
   </div>
   <p class="small onscreen" id="onscreen" role="status"></p>
   <p class="small cost" id="cost"></p>
   <div class="screens" id="screens">
     <figure class="screen"><iframe id="frame" title="The object on the background, live"></iframe>
-      <div class="notice" id="notice" role="status" hidden></div></figure>
+      <div class="overlay" id="notice" role="status" hidden></div></figure>
     <figure class="screen" id="ref" hidden><video muted loop playsinline aria-label="Reference render"></video>
       <figcaption>Reference: Blender’s render, on its own walk</figcaption></figure>
   </div>
-  <div class="status" aria-live="polite"><p class="error" id="error" hidden></p><p class="pos" id="pos">Loading the scene…</p><p class="muted" id="estimated"></p></div>
+  <div class="status" aria-live="polite"><p class="alert" id="error" hidden></p><p class="pos" id="pos">Loading the scene…</p><p class="muted" id="estimated"></p></div>
 </div>
 <div class="panel">
   <fieldset><legend>Move</legend>
@@ -130,7 +131,7 @@ export function renderStage(main) {
     <p class="small muted">Correct what estimation gets wrong, mostly for backgrounds from a plain video: horizon first, then size and field of view. The shadow’s direction follows the Light buttons.</p>
     <div class="setup">${SETUP.map(([label, down, dl, up, ul]) => `<span>${label}</span><output id="v-${down}">–</output>
       <button type="button" data-press="${down}">${dl}</button><button type="button" data-press="${up}">${ul}</button>`).join('')}</div>
-    <div class="buttons" style="margin-top: 12px"><button type="button" id="save">Save (P)</button>
+    <div class="buttons"><button type="button" id="save">Save (P)</button>
       <button type="button" data-press="KeyR">Back to the estimates (R)</button></div>
     <div class="saved" id="saved" hidden><p class="small muted">Saved in this browser. To keep it in the project, paste this into
       <code>.venv/bin/python tools/save_setup.py <span id="save-bg"></span></code>:</p><textarea readonly aria-label="Saved set-up"></textarea></div>
@@ -183,7 +184,7 @@ function apply() {
   for (const shelf of ['bg', 'obj']) document.getElementById(`pick-${shelf}`).innerHTML = options(shelf, selection[shelf]);
   document.getElementById('pick-config').value = selection.config;
   const c = configOf(selection.config);
-  document.getElementById('cost').innerHTML = `<b>${esc(c.title)}</b> (${c.kind === 'live' ? 'Live' : 'Prepared'}): ${verdict(c, true)} <a href="#configs/${esc(c.name)}">Details</a>`;
+  document.getElementById('cost').innerHTML = `<b>${esc(c.title)}</b> (${kindLabel(c)}): ${verdict(c, true)} <a href="#configs/${esc(c.name)}">Details</a>`;
   document.getElementById('live-panel').hidden = !isLive(selection.obj);
   showReference();
   const b = find('bg', selection.bg), o = isLive(selection.obj) ? null : find('obj', selection.obj);
@@ -222,8 +223,7 @@ function settle(pair) {  // the frame finished the switch: it shows `pair` (null
 }
 
 function describe(shelf, name) {  // a clip in plain words, with the config that made it
-  if (name === 'live') return selection.obj === 'live:camera' ? 'the camera, cut out live'
-    : `${getCatalog().live_sources.find(s => 'live:' + s.id === selection.obj)?.title ?? 'a video'}, cut out live`;
+  if (name === 'live') return selection.obj === 'live:camera' ? 'the camera, cut out live' : `${liveTitle(selection.obj) ?? 'a video'}, cut out live`;
   const f = find(shelf, name);
   return f?.v ? `${f.item.title} (${f.v.config ? `made by “${configOf(f.v.config).title}”` : versionLabel(f.v)})` : name;
 }
@@ -232,7 +232,7 @@ const pairText = p => `${describe('obj', p.obj)} on ${describe('bg', p.bg)}`;
 function showOnScreen() {  // the line above the picture: what is loading, on screen, or could not be shown
   const line = document.getElementById('onscreen');
   line.hidden = !phase;
-  line.classList.toggle('failed', phase === 'failed');
+  line.classList.toggle('alert', phase === 'failed');
   line.textContent = phase === 'loading' ? `Loading ${pairText(want)}…`
     : phase === 'shown' ? `On screen: ${pairText(onScreen)}.`
     : phase === 'failed' ? `Could not show ${pairText(want)}. ${onScreen ? `Still on screen: ${pairText(onScreen)}.` : 'Nothing is on screen.'}` : '';
