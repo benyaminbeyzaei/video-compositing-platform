@@ -43,8 +43,8 @@ def font(size):
     return ImageFont.load_default(size)
 
 
-def result(config):
-    return json.loads((ROOT / 'results' / f'{config}.v1.json').read_text())
+def result(config, bench='v1'):
+    return json.loads((ROOT / 'results' / f'{config}.{bench}.json').read_text())
 
 
 def same(drawn, reported, what, source='result file'):
@@ -71,9 +71,9 @@ def loop(inp, name, width, seconds=5, framerate=None):
            '-preset', 'slow', '-movflags', '+faststart', OUT / name)
 
 
-def capture_folder(config):
-    """The folder tools/evaluate.py captured this config's park pair into: named after its runs' store keys."""
-    runs = result(config)['cases'][CASE]['runs']
+def capture_folder(config, case=CASE, bench='v1'):
+    """The folder tools/evaluate.py captured this config's pair into: named after its runs' store keys."""
+    runs = result(config, bench)['cases'][case]['runs']
     keys = [json.loads((ROOT / r / 'run.json').read_text())['keys'] for r in runs]
     return EVAL / 'runs' / hashlib.sha1(json.dumps(keys, sort_keys=True).encode()).hexdigest()[:12]
 
@@ -251,11 +251,42 @@ def camera_figures():
     jpeg(walk, 'eval-walk.jpg')
 
 
+HARDER = {'park-movers-v1': 100, 'park-dolly-v1': 140, 'park-pullback-v1': 140}  # each clip and the frame shown
+
+
+def harder_figures(config='camera-moge2'):
+    """The clips where things move (bench v2), each prepared by one config: its clean plate next to its composite at one
+    frame with the true object box (yellow); the box mean and the walk error are measured again and checked against
+    results/<config>.v2.json."""
+    for clip, frame in HARDER.items():
+        case, truth = f'{clip} from videos', DATA / 'clips' / clip
+        c = result(config, 'v2')['cases'][case]
+        run = ROOT / c['runs'][0]
+        folder = capture_folder(config, case, 'v2') / 'ours'
+        _, mean, _ = score_tile(folder, truth, c['end_to_end']['ours']['box'], f'{clip}, {TITLES[config]}', frame=frame)
+        s = score_background.score(run, clip)
+        same(s['foot_mean_px'], c['stages']['camera']['foot_mean_px'], f'{clip}, {config}, walk px')
+        motion = json.loads((run / 'plate.json').read_text())['camera_motion_px']
+        out = load_frames(folder)
+        t, b, l, r = object_boxes(truth / 'track.json', *out.shape[:3])[frame]
+        composite = Image.fromarray(out[frame])
+        ImageDraw.Draw(composite).rectangle([l, t, r - 1, b - 1], outline=(255, 210, 0), width=3)
+        plate = Image.open(run / 'plate.png').convert('RGB')
+        both = Image.new('RGB', (plate.width * 2 + 12, plate.height), (28, 28, 30))
+        both.paste(plate, (0, 0))
+        both.paste(composite, (plate.width + 12, 0))
+        both = both.resize((both.width // 2, both.height // 2), Image.LANCZOS)
+        jpeg(label(both, [f'{clip}: the clean plate (left), frame {frame} with the true box (right)',
+                          f'{TITLES[config]}: object box {mean:.3f}, feet {s["foot_mean_px"]:.0f} px off, '
+                          f'plate motion check {motion:.1f} px']), f'harder-{clip}.jpg')
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     stages()
     evaluation()
     camera_figures()
+    harder_figures()
     total = sum(f.stat().st_size for f in OUT.iterdir())
     print(f'{OUT.relative_to(ROOT)}: {len(list(OUT.iterdir()))} files, {total / 1e6:.1f} MB')
     if total > 20e6:
