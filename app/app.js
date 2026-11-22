@@ -40,7 +40,7 @@ export const liveTitle = name => name === 'live:camera' ? 'Camera' : catalog.liv
 
 // The parts every view is built from: a page intro (title, one sentence, more), a list of facts, a table.
 export const intro = (title, text, more = '') => `<div class="intro"><h1>${title}</h1><p class="muted">${text}</p>${more}</div>`;
-export const facts = rows => `<dl class="facts">${rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+export const facts = rows => rows.some(Boolean) ? `<dl class="facts">${rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : '';
 export const table = (caption, head, body, cls = '') => `<div class="table-wrap"><table${cls ? ` class="${cls}"` : ''}>${
   caption ? `<caption>${caption}</caption>` : ''}<thead><tr>${head.map(h => h.startsWith('<th') ? h : `<th scope="col">${h}</th>`).join('')}</tr></thead>${body}</table></div>`;
 
@@ -156,10 +156,9 @@ function shelfHtml(shelf, heading, lead) {
 
 function renderLibrary() {
   const c = configOf(selection.config);
-  main.innerHTML = `${intro('Library', `Every background and object, and how each was made: choose one of each, then press Compose to walk
-  the object around the scene with the keyboard. Each card says what was measured and what was guessed.`,
+  main.innerHTML = `${intro('Library', 'Every background and object, and how each was made: choose one of each, then press Compose to walk the object around the scene.',
   `<label class="field">Processed by the config<select id="library-config">${configOptions(c.name)}</select></label>
-  <p class="small muted">${esc(c.description)} <a href="#configs/${esc(c.name)}">About this config</a></p>`)}
+  <p class="small"><a href="#configs/${esc(c.name)}">What “${esc(c.title)}” does</a></p>`)}
   ${shelfHtml('bg', 'Backgrounds', 'The scene the object walks in.')}
   ${shelfHtml('obj', 'Objects', 'The thing that is put into the scene. Any object works on any background.')}`;
 }
@@ -203,8 +202,10 @@ const deg = x => `${x.toFixed(1)}°`;
 const withTruth = (shown, truth) => truth ? `${shown} <span class="muted">(true ${truth})</span>` : shown;  // an estimate beside the render's value
 const picture = (path, alt, cls = '') => `<figure class="${cls}"><img src="${url(path)}" alt="${esc(alt)}"></figure>`;
 let stepNo = 0;
-const step = (title, media, body) => `<section class="step"><div>${media}</div><div class="text">
-  <p class="small muted">Step ${++stepNo}</p><h3>${title}</h3>${body}</div></section>`;
+// A step as a tile in the grid: its picture, number and name, the measured values, and how it was made behind a disclosure.
+// A warning (a failed or guessed step) goes in `note`, which stays visible.
+const step = (title, media, text, rows = [], note = '') => `<section class="step">${media}<h3><span class="muted">${++stepNo}</span> ${title}</h3>${facts(rows)}${note}
+  <details><summary>How it works</summary>${text}</details></section>`;
 const p = text => `<p>${text}</p>`;
 
 function compare(exact, estimated, what, cls = '') {
@@ -282,13 +283,13 @@ function processBackground(item, v) {
       : v.camera_copied ? p('For this test the camera was copied from the render, so it is exact and only the light below is estimated. The blue line is the horizon.')
       : p('Apple DepthPro estimates depth and the focal length from the plate. A plane fitted to the ground gives the tilt and the camera’s height; the horizon comes from where the sky meets the ground, or from the depth when that edge is unclear.') +
         p(`The blue line is the estimated horizon${t ? '; the dashed white line is the true one from the render' : ''}.`)) +
-    facts([['Field of view', vs(c.fov_deg, t?.fov_deg, deg)],
+    (est && !v.camera_copied ? p(confidence) : ''), [['Field of view', vs(c.fov_deg, t?.fov_deg, deg)],
       ['Horizon', vs(c.horizon_row, t?.horizon_row, r => `row ${Math.round(r)} of ${v.height}`)],
       ['Camera height', vs(c.height_m, t?.height_m, h => `${h.toFixed(2)} m`)],
       est && !v.camera_copied && ['Height from', esc(v.scale_source)],
       est && !v.camera_copied && ['Confidence', v.confidence],
-      est && ['Camera movement', v.camera_motion_px ? `up to ${v.camera_motion_px} px; the page assumes none` : 'none measured']]) +
-    (est && !v.camera_copied ? p(confidence) : '') +
+      est && ['Camera movement', v.camera_motion_px ? `up to ${v.camera_motion_px} px; the page assumes none` : 'none measured']],
+    (est && !v.camera_copied && v.confidence === 'low' ? '<p class="small alert">Low confidence: check the horizon by hand.</p>' : '') +
     (est && v.warnings.length ? `<p class="small muted">Notes written by the preparation:</p><ul class="notes">${v.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '')));
 
   const twinDepth = twin?.pictures.depth;
@@ -314,7 +315,8 @@ function processBackground(item, v) {
   if (v.pictures.rows) out.push(step('Ground rows', picture(v.pictures.rows, 'Each pixel as the picture row where the ground is as far away'),
     p('On flat ground, farther means higher in the picture, so every pixel gets the row at which the ground is as far away as it is: the lawn its own row, a tree trunk the row where it meets the lawn. The object is hidden where such a row lies below its feet in the picture (nearer than they are), so no camera is needed, and correcting the horizon or the field of view changes nothing here.') +
     p(v.rows.rows_ok ? `From DepthPro and Depth Anything V2 Large, each tied to the rows of the ground it finds (${Math.round(100 * v.rows.ground_share)} % of the picture; half of its pixels within ${v.rows.leftover_rows.join(' and ')} rows of the curve). Black: beyond the ground, never in front.`
-      : `Not used: ${esc(v.rows.reason)}. The ground is not flat or not found, so hiding falls back to the depth picture above.`)));
+      : `Not used: ${esc(v.rows.reason)}. The ground is not flat or not found, so hiding falls back to the depth picture above.`),
+    [['Used for hiding', v.rows.rows_ok ? 'yes' : 'no']], v.rows.rows_ok ? '' : `<p class="small alert">Not used: ${esc(v.rows.reason)}; hiding uses the depth picture.</p>`));
 
   if (v.movers) out.push(step('Moving things', v.pictures.movers ? picture(v.pictures.movers, 'The busiest frame, its moving things in red') : '<div class="steady">None</div>',
     v.movers.path === 'frame_diff'
@@ -331,10 +333,10 @@ function processBackground(item, v) {
       p('Ground that is darker than the lit ground beside it, by a similar factor in all three colours, is outlined: the cast shadows, but also dark soil or plants.') +
       (sh.sun_source === 'estimated'
         ? p(`Suns from every direction are tried; for each, the standing things in the depth cast shadows on the ground, and the sun whose shadows best cover the outlined ground wins. The blue arrow is where the object’s shadow will point${sh.true_angles ? ', the dashed white one the true direction from the render' : ''}. ${check[sh.sun_confidence] ?? ''}`)
-        : p(`No direction was found (${esc(sh.sun_reason)}), so the object’s shadow starts in a default direction: set it with ; and ' on the stage.`)) +
-      facts([['Sun', sh.angles ? withTruth(sun(sh.angles), sh.true_angles && sun(sh.true_angles)) : 'not visible, default'],
+        : p(`No direction was found (${esc(sh.sun_reason)}), so the object’s shadow starts in a default direction: set it with ; and ' on the stage.`)),
+      [['Sun', sh.angles ? withTruth(sun(sh.angles), sh.true_angles && sun(sh.true_angles)) : `not found (${esc(sh.sun_reason)}), a default`],
         sh.angles && ['Confidence', sh.sun_confidence],
-        ['Shadow darkness', withTruth(`${rgb(sh.shadow)}${sh.shadow_source === 'estimated' ? '' : ' (default)'}`, sh.true_shadow && rgb(sh.true_shadow))]])));
+        ['Shadow darkness', withTruth(`${rgb(sh.shadow)}${sh.shadow_source === 'estimated' ? '' : ' (default)'}`, sh.true_shadow && rgb(sh.true_shadow))]]));
   }
 
   if (v.pictures.normals) out.push(step('Surface direction', picture(v.pictures.normals, 'Surface directions as colours'),
@@ -361,22 +363,21 @@ function processBackground(item, v) {
 function processObject(item, v) {
   const twin = twinOf(item, v);
   const est = v.kind === 'estimated', out = [];
-  out.push(step('Cut-out', picture(v.pictures.cutout, 'The object cut out, on a checkerboard', 'square'), est
-    ? p('BiRefNet, an image segmentation model, separates the object from its backdrop in every frame. It takes about 17 s per frame on this laptop’s processor.') +
-      facts([['Loop', `${v.loop} frames`], ['Source', esc(v.source)]])
-    : p('Rendered on a transparent background, so there is nothing to cut out.') + facts([['Loop', `${v.loop} frames`]])));
-  out.push(step('Mask', twin ? compare(est ? twin.pictures.mask : v.pictures.mask, est ? v.pictures.mask : twin.pictures.mask, 'Mask', 'square')
-    : picture(v.pictures.mask, 'The mask: white is object, black is backdrop', 'square'),
+  out.push(step('Cut-out', picture(v.pictures.cutout, 'The object cut out, on a checkerboard'), est
+    ? p('BiRefNet, an image segmentation model, separates the object from its backdrop in every frame. It takes about 17 s per frame on this laptop’s processor.')
+    : p('Rendered on a transparent background, so there is nothing to cut out.'), [['Loop', `${v.loop} frames`], est && ['Source', esc(v.source)]]));
+  out.push(step('Mask', twin ? compare(est ? twin.pictures.mask : v.pictures.mask, est ? v.pictures.mask : twin.pictures.mask, 'Mask')
+    : picture(v.pictures.mask, 'The mask: white is object, black is backdrop'),
     p('The transparency alone: white is object, black is backdrop, grey is an edge pixel that is partly both.') +
     (twin ? p('Drag the slider to compare the exact mask with the estimated one.') : '')));
-  if (est) out.push(step('Cleaned edge', picture(v.pictures.edge, 'A close-up of the edge, four times larger', 'square pixelated'),
+  if (est) out.push(step('Cleaned edge', picture(v.pictures.edge, 'A close-up of the edge, four times larger', 'pixelated'),
     p('A close-up of the top edge, four times larger. Edge pixels mix the object with the old backdrop; a foreground estimate (pymatting) removes the backdrop colour from them, so no fringe of it shows on a new background.')));
-  out.push(step('Foot point and size', picture(v.pictures.foot, 'The object with its foot point and height marked', 'square'),
+  out.push(step('Foot point and size', picture(v.pictures.foot, 'The object with its foot point and height marked'),
     (est ? p('The cross is the foot point: the middle of the lowest mask row, the median over all frames, so it cannot wobble.') +
         p(`The bar is the object’s height, ${v.height_m} m. It is given by hand, because a video does not show real size; it sets ${v.px_per_m} pixels per metre.`)
-      : p('The cross is where the object’s ground position falls in the picture; the bar is its height in the scene.')) +
-    facts([['Height', `${v.height_m} m${est ? ' (given)' : ''}`], ['Scale', `${v.px_per_m} px per metre`]])));
-  out.push(step('Surface direction', v.pictures.normals ? picture(v.pictures.normals, 'Surface directions as colours', 'square') : '<div class="steady">None</div>',
+      : p('The cross is where the object’s ground position falls in the picture; the bar is its height in the scene.')),
+    [['Height', `${v.height_m} m${est ? ' (given)' : ''}`], ['Scale', `${v.px_per_m} px per metre`]]));
+  out.push(step('Surface direction', v.pictures.normals ? picture(v.pictures.normals, 'Surface directions as colours') : '<div class="steady">None</div>',
     v.normals === 'model' ? p('Depth Anything V2 Small on each cut-out gives a rough shape; its slope gives the direction each point faces. On the block figure these are 29.6° from the engine’s directions on average.') + p('Used when you turn the light on the stage.')
     : v.normals === 'exact' ? p('Exact surface directions from the renderer, used when you turn the light on the stage.')
     : p('No surface directions were made for this object, so turning the light changes its brightness as a whole, not side by side.')));
@@ -401,13 +402,20 @@ function renderProcess(shelf, name) {
     ? (est ? `<code>${esc(v.source)}</code>: ${v.frames} frames at ${v.fps} fps.` : `${v.frames} frames at ${v.fps} fps, ${v.width} × ${v.height} pixels.`)
     : (est ? `<code>${esc(v.source)}</code>. The object is filmed on its own, in front of a plain backdrop.` : `The rendered object on grey, a ${v.loop}-frame loop.`);
   const selected = selection[shelf] === v.name;
+  const made = shelf === 'obj' ? [v.pictures.cutout, `The cut-out${est ? ', by BiRefNet' : ', rendered on transparency'}`]
+    : v.pictures.depth ? [v.pictures.depth, `The depth, near is bright, ${est ? 'estimated from the video' : 'exact from the renderer'}`]
+    : [v.pictures.horizon, 'The camera’s horizon'];
   main.innerHTML = `<a class="back" href="#library">Back to the library</a>
   <div class="head"><div><p class="small muted">${sentence(NOUN[shelf])} · ${est ? 'from a plain video (estimated)' : 'rendered in Blender (exact)'}</p>
     <h1>${esc(item.title)}</h1><p class="lead muted">${lead}${by}</p></div>
     <div class="buttons">${toggle}<button type="button" id="use" aria-pressed="${selected}">${selected ? 'Selected' : `Use this ${NOUN[shelf]}`}</button></div></div>
-  <section class="step"><figure><video src="${url(v.original)}" poster="${url(v.poster)}" controls muted loop playsinline ${reduceMotion ? '' : 'autoplay'}></video></figure>
-    <div class="text"><p class="small muted">Input</p><h3>${est ? 'The original video' : 'The render'}</h3><p>${original}</p></div></section>
-  ${shelf === 'bg' ? processBackground(item, v) : processObject(item, v)}
+  <div class="pair even">
+    <figure><video src="${url(v.original)}" poster="${url(v.poster)}" controls muted loop playsinline ${reduceMotion ? '' : 'autoplay'}></video>
+      <figcaption><b>${est ? 'The original video.' : 'The render.'}</b> ${original}</figcaption></figure>
+    <figure><img src="${url(made[0])}" alt="${esc(made[1])}"><figcaption><b>What the steps make.</b> ${made[1]}.</figcaption></figure>
+  </div>
+  <h2 class="steps-head">Step by step</h2>
+  <div class="steps">${shelf === 'bg' ? processBackground(item, v) : processObject(item, v)}</div>
   ${v.stage_times ? stageTimes(v.stage_times, `“${item.title}”`) : ''}
   <section class="section limits"><h2>What can go wrong here</h2><ul>${LIMITS[`${shelf}-${v.kind}`].map(l => `<li>${l}</li>`).join('')}</ul></section>`;
   document.getElementById('use').addEventListener('click', () => {
