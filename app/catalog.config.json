@@ -37,6 +37,33 @@
       "video": "park-v1"
     },
     {
+      "id": "park-movers",
+      "title": "Park with a rolling ball and a second fox",
+      "description": "The park while a ball rolls across in front and a bigger fox walks by behind. The camera stays still.",
+      "versions": ["park-movers-v1"],
+      "reference_object": "park-v1",
+      "video": "park-movers-v1",
+      "tags": ["moving things"]
+    },
+    {
+      "id": "park-dolly",
+      "title": "Park, camera moving closer",
+      "description": "The park filmed while the camera moves 3 m forward, so a pole leaves the picture.",
+      "versions": ["park-dolly-v1"],
+      "reference_object": "park-v1",
+      "video": "park-dolly-v1",
+      "tags": ["moving camera"]
+    },
+    {
+      "id": "park-pullback",
+      "title": "Park, camera moving back",
+      "description": "The camera moves back and to the right while a fox walks behind a crate and a ball rolls out of view and back.",
+      "versions": ["park-pullback-v1"],
+      "reference_object": "park-v1",
+      "video": "park-pullback-v1",
+      "tags": ["moving camera", "moving things"]
+    },
+    {
       "id": "cloud",
       "title": "Lawn as a cloud passes",
       "description": "The empty lawn while the sun dims to a quarter and comes back over five seconds.",

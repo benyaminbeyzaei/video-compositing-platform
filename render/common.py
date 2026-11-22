@@ -19,25 +19,33 @@ class Clip:
 
     def __init__(self, name, complexity, cam_h, theta_deg, lens, sun, obj_height, ref_z, walk,
                  markers, samples=32, sun_energy=4.0, static_background=False, extra_json=None,
-                 light=None):
+                 light=None, cam_move=None):
         self.name, self.complexity, self.walk, self.markers = name, complexity, walk, markers
         self.cam_h, self.theta_deg, self.lens, self.sun = cam_h, theta_deg, lens, sun
         self.obj_height, self.ref_z, self.samples, self.sun_energy = obj_height, ref_z, samples, sun_energy
         self.static_background = static_background  # nothing moves: render one background frame, copy it
         self.extra_json = extra_json or {}
         self.light = light  # None: fixed light; else frame -> (sun, sun_strength, sky_strength), relative to frame 0
+        # None: fixed camera at (0, h, 0); else frame -> (x, z) of the camera on the ground, (0, 0) at frame 0;
+        # height, pitch and lens never change and the camera never turns
+        self.cam_move = cam_move
         self.f, self.cx, self.cy = lens * W / SENSOR, W / 2, H / 2
 
-    def project(self, x, y, z):
-        """The pinhole formula (pixel coordinates, continuous, origin top-left)."""
+    def cam_at(self, f):
+        return self.cam_move(f) if self.cam_move else (0.0, 0.0)
+
+    def project(self, x, y, z, f=0):
+        """The pinhole formula (pixel coordinates, continuous, origin top-left), camera of frame f."""
+        cx_, cz_ = self.cam_at(f)
+        x, z = x - cx_, z - cz_
         t = math.radians(self.theta_deg)
         yc = (self.cam_h - y) * math.cos(t) - z * math.sin(t)
         zc = (self.cam_h - y) * math.sin(t) + z * math.cos(t)
         return self.cx + self.f * x / zc, self.cy + self.f * yc / zc
 
-    def zc(self, y, z):
+    def zc(self, y, z, f=0):
         t = math.radians(self.theta_deg)
-        return (self.cam_h - y) * math.sin(t) + z * math.cos(t)
+        return (self.cam_h - y) * math.sin(t) + (z - self.cam_at(f)[1]) * math.cos(t)
 
     def tile_origin(self):
         """Top-left pixel of the tile: centred on the object at the reference position."""
@@ -104,6 +112,14 @@ def base_scene(c, scale):
     cy.use_denoising = True
     cy.max_bounces = 4
     r.threads_mode, r.threads = "FIXED", 14
+    if os.environ.get("RENDER_DEVICE"):  # OPTIX or CUDA: render on the GPU (render/cluster_render.sbatch)
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        prefs.compute_device_type = os.environ["RENDER_DEVICE"]
+        prefs.get_devices()
+        for d in prefs.devices:
+            d.use = d.type == prefs.compute_device_type
+        cy.device = "GPU"
+        print("render device:", [d.name for d in prefs.devices if d.use], flush=True)
 
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
     s.collection.objects.link(cam)
@@ -119,6 +135,12 @@ def base_scene(c, scale):
     sun.data.angle = math.radians(1.0)
     sun.rotation_euler = bl(*c.sun).to_track_quat("Z", "Y").to_euler()  # a sun shines along its -Z
     return s, cam
+
+
+def set_camera(c, f):
+    """Put the camera where it is on frame f (clips with a moving camera only)."""
+    if c.cam_move:
+        bpy.context.scene.camera.location = bl(c.cam_at(f)[0], c.cam_h, c.cam_at(f)[1])
 
 
 def set_light(c, f):
@@ -283,17 +305,19 @@ def fox(height, heading_deg):
     """The Quaternius fox, scaled to `height` metres, facing heading_deg (0 = away from the camera,
     90 = to the right), playing its walk cycle stretched to one LOOP. Returns (objects, place, set_frame)."""
     s = bpy.context.scene
-    before = set(s.objects)
+    before, actions = set(s.objects), set(bpy.data.actions)
     bpy.ops.import_scene.gltf(filepath=FOX)
     for o in set(s.objects) - before:
         if o.name.startswith("Icosphere"):  # a helper sphere shipped in the file, not part of the fox
             bpy.data.objects.remove(o)
     objs = list(set(s.objects) - before)
-    root, arm = bpy.data.objects["RootNode"], bpy.data.objects["AnimalArmature"]
+    # by prefix: a second fox in the same scene gets names ending in .001
+    root = next(o for o in objs if o.name.startswith("RootNode"))
+    arm = next(o for o in objs if o.name.startswith("AnimalArmature"))
     root.rotation_mode = "XYZ"
     root.rotation_euler = (0, 0, math.radians(180 - heading_deg))  # the model faces Blender -Y
     root.scale = (height / 2.6,) * 3  # the model is 2.6 units tall, feet at 0
-    walk = bpy.data.actions["AnimalArmature|Walk"]
+    walk = next(a for a in set(bpy.data.actions) - actions if a.name.startswith("AnimalArmature|Walk"))
     arm.animation_data.action = walk
     cycle = walk.frame_range[1] - walk.frame_range[0]
 
@@ -327,13 +351,13 @@ def load(path):
     return px.reshape(h, w, 4)[::-1]  # Blender stores rows bottom-up
 
 
-def marker_table(c, path, scale):
+def marker_table(c, path, scale, frame=0):
     px = load(path)
     weight = np.clip(np.minimum(px[..., 0], px[..., 2]) - px[..., 1], 0, None)  # magenta-ness
     worst = 0
     print("   X     Z   formula u,v        measured u,v       error px")
     for x, z in c.markers:
-        u, v = c.project(x, 0.05, z)
+        u, v = c.project(x, 0.05, z, frame)
         u, v = u * scale, v * scale
         r = 15
         wt = weight[int(v) - r:int(v) + r, int(u) - r:int(u) + r]
@@ -347,20 +371,24 @@ def marker_table(c, path, scale):
         e = math.hypot(mu - u, mv - v) / scale
         worst = max(worst, e)
         print(f"{x:4} {z:5}  {u:7.2f} {v:7.2f}   {mu:7.2f} {mv:7.2f}   {e:6.2f}")
-    print(f"marker check: worst error {worst:.2f} px (full-size pixels) -> {'PASS' if worst <= 1.5 else 'FAIL'}")
+    print(f"marker check (frame {frame}): worst error {worst:.2f} px (full-size pixels) -> {'PASS' if worst <= 1.5 else 'FAIL'}")
 
 
 def write_json(c, out, scene, cam):
     from bpy_extras.object_utils import world_to_camera_view
-    bpy.context.view_layer.update()  # the camera matrix must be current
     frames = []
     for f in range(N_FRAMES):
+        set_camera(c, f)
+        bpy.context.view_layer.update()  # the camera matrix must be current
         x, z = c.walk(f)
         uv = []
         for y in (0.0, c.obj_height):  # foot point and the point one object height above it
             p = world_to_camera_view(scene, cam, bl(x, y, z))  # x, y in 0..1 from bottom-left
             uv.append([round(p.x * W, 4), round((1 - p.y) * H, 4)])
         frames.append({"x": round(x, 6), "z": round(z, 6), "foot": uv[0], "head": uv[1]})
+        if c.cam_move:  # where the camera is on this frame (ground x, z; height, pitch, lens as in clip.json)
+            frames[-1]["camera"] = {"x": round(c.cam_at(f)[0], 6), "z": round(c.cam_at(f)[1], 6)}
+    set_camera(c, 0)
     with open(f"{out}/track.json", "w") as fh:
         json.dump({"frames": frames}, fh)
 
@@ -371,7 +399,8 @@ def write_json(c, out, scene, cam):
         "complexity": c.complexity,
         "width": W, "height": H, "fps": FPS, "frames": N_FRAMES,
         "camera": {"f": c.f, "cx": c.cx, "cy": c.cy, "h": c.cam_h, "theta_deg": c.theta_deg,
-                   "sensor_width_mm": SENSOR, "lens_mm": c.lens},
+                   "sensor_width_mm": SENSOR, "lens_mm": c.lens,
+                   **({"moves": "frame 0's camera; track.json has the camera of every frame"} if c.cam_move else {})},
         "sun": list(c.sun),
         "atlas": {"width": W, "height": H + TILE,  # rectangles are [x, y, width, height]
                   "background": [0, 0, W, H], "color": [0, H, TILE, TILE],
@@ -430,6 +459,7 @@ def backdrop(c, s, L, out, frames, scale):
                                      rotation=(math.radians(90), 0, 0))
     bpy.context.object.data.materials.append(grey)
     L.place(0, c.ref_z)
+    set_camera(c, 0)
     loop = [f for f in frames if f < LOOP]
     tmp = f"{out}/backdrop_full"
     for f in loop:
@@ -465,9 +495,10 @@ def main(c, build, extras=None):
     if a.only == "markers":
         show(L.figure, False)
         show(L.markers, True)
-        L.set_frame(0)
-        render(f"{out}/markers/0000.png")
-        marker_table(c, f"{out}/markers/0000.png", a.scale)
+        L.set_frame(frames[0])
+        set_camera(c, frames[0])
+        render(f"{out}/markers/{frames[0]:04d}.png")
+        marker_table(c, f"{out}/markers/{frames[0]:04d}.png", a.scale, frames[0])
         return
     if a.only == "encode":  # from frames already on disk
         write_json(c, out, s, cam)
@@ -481,6 +512,7 @@ def main(c, build, extras=None):
                 shutil.copyfile(f"{out}/background/{frames[0]:04d}.png", f"{out}/background/{f:04d}.png")
                 continue
             L.set_frame(f)
+            set_camera(c, f)
             set_light(c, f)
             render(f"{out}/background/{f:04d}.png")
 
@@ -489,6 +521,7 @@ def main(c, build, extras=None):
         for f in frames:
             L.set_frame(f)
             L.place(*c.walk(f))
+            set_camera(c, f)
             set_light(c, f)
             render(f"{out}/reference/{f:04d}.png")
 
@@ -498,6 +531,7 @@ def main(c, build, extras=None):
         s.render.film_transparent = True
         s.render.image_settings.color_mode = "RGBA"
         L.place(0, c.ref_z)
+        set_camera(c, 0)
         set_light(c, 0)  # an object video shows the object under one fixed light
         loop = [f for f in frames if f < LOOP]
         tmp = f"{out}/object_full"

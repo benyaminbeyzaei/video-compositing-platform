@@ -43,6 +43,26 @@ which scores apply:
 
 A `live` config has no prepared object, so its `videos` cases get the background scores only.
 
+### v2: things that move (plan 038)
+
+`bench/v2.json` is v1 with three more `videos` cases, the clips where things move (`render/README.md`):
+park-movers-v1 (a ball and a second fox move, fixed camera), park-dolly-v1 (the camera moves 3 m closer) and
+park-pullback-v1 (the camera moves back and sideways, things hide and come back). Each is prepared from its background
+video, with park-v1's object video (the same fox), and scored only on what has truth that fits a moving scene:
+
+- **camera**: height, tilt and lens never change in these clips, so `horizon_px`, `tilt_deg` and `f_pct` compare with
+  the one true value. `walk_px` projects the true walk with the one estimated camera against the true foot pixel of
+  every frame, which follows the moving camera: it shows directly how far a fixed camera is off on a moving shot.
+- **final picture** (`plain`, `ours`): box, flicker and the overlap error against the rendered reference. The overlap
+  uses `occluders/NNNN.png` of every frame when the truth has one per frame (static occluders and movers), else
+  `occluders/0000.png` as before.
+- Not scored: shadow and light (no measured darkness for these clips), the occlusion passes (they place the object
+  against one fixed depth picture), the cut-out (the same object video as park-v1's case).
+
+The pipeline assumes a fixed camera (one clean plate as a median over time, one camera per video), so bad numbers on
+the dolly and pull-back are the expected result, not a bug. The v2 summary averages over more clips than v1's, so a v1
+and a v2 number are never compared.
+
 ## The result file
 
 Top level: `config` and `resolved` (the config with every stage filled in), `bench`, `versions` (each stage method's
@@ -105,9 +125,9 @@ A rendered case needs a truth folder in `data/clips/<clip>/` as the Blender scri
 
 | score | files the truth folder needs |
 |---|---|
-| final picture | `atlas.mp4` and `clip.json` (the page plays them), `reference/NNNN.png` (the object really in the scene), `track.json` (the walk and the true foot and head pixels); `occluders/0000.png` adds the overlap error |
+| final picture | `atlas.mp4` and `clip.json` (the page plays them), `reference/NNNN.png` (the object really in the scene), `track.json` (the walk and the true foot and head pixels); `occluders/0000.png` (or one `occluders/NNNN.png` per frame where things move) adds the overlap error |
 | from videos | `background/NNNN.png` (encoded into the background video) and `object_backdrop.mp4` (the object in front of a plain backdrop); `object/` (exact RGBA tiles) for the cut-out score |
-| camera | `clip.json` `camera` and `object_height`, `track.json` |
+| camera | `clip.json` `camera` and `object_height`, `track.json` (with a moving camera its foot pixels follow the camera of each frame) |
 | light | `light.json` (true sun strength per frame) and the measured darkness in `web/clips/<clip>.json` |
 | shadow | `clip.json` `sun`; the darkness in `web/clips/<clip>.json` |
 | depth, rows, hiding | `depth/0000.exr` (exact depth) and `occluders/0000.png`; for the stills also the models' outputs, `prep/score_depth.py --run <model>` |

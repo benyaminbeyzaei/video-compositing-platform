@@ -92,9 +92,10 @@ def captured(folder, query, port, truth, track=None):
         cmd = ["node", "tools/capture.mjs", str(folder.relative_to("data/out")), "--query", query, "--port", str(port)]
         subprocess.run(cmd + (["--track", str(track)] if track else []), check=True)
     if not numbers.exists():
-        mask = Path(f"{truth}/occluders/0000.png")
+        masks = sorted(Path(f"{truth}/occluders").glob("*.png"))  # one, or one per frame where things move
+        mask = masks if len(masks) > 1 else masks[0] if masks else None
         numbers.write_text(json.dumps(measure(folder, f"{truth}/reference", f"{truth}/track.json",
-                                              mask_file=mask if mask.exists() else None, clip_dir=truth), indent=2))
+                                              mask_file=mask, clip_dir=truth), indent=2))
     m = read(numbers)
     o = m.get("error_overlap")
     return {"box": m["error_box"]["mean"], "box_max": m["error_box"]["max"], "flicker": m["flicker"]["mean"],

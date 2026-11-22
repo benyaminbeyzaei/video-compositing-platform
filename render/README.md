@@ -7,9 +7,12 @@
 | `park-v1` | 2 | `render/park_v1.py` | as meadow-v1, plus a tree and a bench the fox passes behind and in front of | 67 min 45 s |
 | `lawn-cloud-v1` | 1, changing light | `render/lawn_light_v1.py --light cloud` | lawn-v1 while a cloud passes over the sun | 2 h 03 min 41 s (CPU shared) |
 | `lawn-sunmove-v1` | 1, changing light | `render/lawn_light_v1.py --light sunmove` | lawn-v1 while the sun turns 60° | 1 h 29 min 25 s (CPU shared) |
+| `park-movers-v1` | 3 | `render/moving_v1.py --scene movers` | park-v1 with a ball rolling in front of the fox's path and a second fox walking behind it | 41 min 23 s for all three at once, one L40S (below) |
+| `park-dolly-v1` | 4 | `render/moving_v1.py --scene dolly` | park-v1's layout 1.5 m further away and a pole; the camera moves 3 m forward | (same job) |
+| `park-pullback-v1` | 4 | `render/moving_v1.py --scene pullback` | park-v1 with a crate for the bench; the camera moves back and right, a fox walks behind the crate, a ball rolls out of view and back | (same job) |
 | `park-sunturn-v1` | 2, five stills | `render/park_v1.py --sunturn` | park-v1 with the sun turned 0° to 60° in 15° steps, empty and with the fox | about 3.5 min |
 
-All three scripts take the same options (below) and write the same files; the code they share is in `render/common.py`. `meadow_v1.py` and `park_v1.py` read downloaded CC0 files from `data/assets/`, listed with their sources in `render/ASSETS.md`.
+All the scripts take the same options (below) and write the same files; the code they share is in `render/common.py`. `meadow_v1.py` and `park_v1.py` read downloaded CC0 files from `data/assets/`, listed with their sources in `render/ASSETS.md`.
 
 ## lawn-v1
 
@@ -74,6 +77,43 @@ The render times in the table were measured while another job shared the CPU (12
 - **`object_backdrop.mp4`:** the object's 30-frame loop at the reference position in front of a mid-grey floor and wall (sRGB 128), with its shadow, 512 × 512, the same encoding as the other videos. It shows what an object video looks like without an exact matte.
 - **park-v1 only:** `depth/0000.exr`, one float channel, the distance along the camera axis (`zc`, metres) of the background at each pixel centre (sky: 1e10), from Cycles' depth pass with one ray per pixel centre; and `occluders/0000.png`, white where the tree (trunk and leaves) or the bench is. A full run prints a depth check on five ground pixels against the formula. `--only depth` makes just these two files.
 - **Options** as for lawn-v1, plus `--only backdrop` (and `--only depth` for park-v1).
+
+## park-movers-v1, park-dolly-v1, park-pullback-v1 (things move, plan 038)
+
+```bash
+blender -b -P render/moving_v1.py -- --scene movers   --out data/clips/park-movers-v1
+blender -b -P render/moving_v1.py -- --scene dolly    --out data/clips/park-dolly-v1
+blender -b -P render/moving_v1.py -- --scene pullback --out data/clips/park-pullback-v1
+```
+
+park-v1's scene, sky, sun, camera height, tilt and lens, and the same fox walking park-v1's path (the dolly: the path
+and the layout 1.5 m further away). The scene list is `SCENES` in `render/moving_v1.py`; every value is also in each
+`clip.json` (`movers` lists each moving thing's size and its ground position at frames 0, 30, …, 149).
+
+| Clip | Camera | What moves or hides |
+|---|---|---|
+| `park-movers-v1` | fixed, as park-v1 | a ball (0.2 m radius, red and white) rolls left to right at z = 6.2 m over frames 30–140, in front of the fox about frame 100; a second fox 0.9 m tall walks right to left at z = 12 m, behind the fox about frame 51 |
+| `park-dolly-v1` | moves 3 m forward (z 0 → 3 m) at constant speed | a pole 3 m tall at (2.6, 7.0) leaves the picture on the right (gone from frame 112), the grass clumps leave it at the bottom; tree at (1.2, 10.5), bench at (−1.7, 8.2) |
+| `park-pullback-v1` | moves 2.5 m back and 1.2 m right ((0, 0) → (1.2, −2.5)) at constant speed | a crate (1.8 × 1.2 × 1.5 m, 0.8 m above the ground) stands in the bench's place, because the bench's open seat would show what is behind it; a fox 0.6 m tall walks left to right at z = 7.8 m, fully hidden behind the crate in frames 24–39 and shown again; a ball rolls right out of the picture (out of view in frames 47–86) and back |
+
+What is different from park-v1:
+
+- **The camera of every frame**: `track.json` frames have `"camera": {"x", "z"}`, the camera's ground position (the camera
+  only slides: height, tilt and lens never change and it never turns). `clip.json` `camera` is frame 0's, at (0, 0) as
+  in every clip, with `"moves"` saying so. The pinhole formula below takes X − camera x and Z − camera z.
+- **Every background frame is rendered** (`static_background` is off), and the full run writes `depth/NNNN.exr` and
+  `occluders/NNNN.png` for all 150 frames (static occluders and movers), plus **`movers/NNNN.png`**: white where a moving
+  scene object is. `--only depth` makes these three folders.
+- `object/`, `object_backdrop.mp4` and the tile use frame 0's camera, so the object video is park-v1's.
+- **GPU**: with `RENDER_DEVICE=OPTIX` (or `CUDA`) in the environment Cycles renders on the GPU; without it on the CPU as
+  before. `render/cluster_render.sbatch` renders all three clips on one cluster L40S (test frame first; Blender 5.3
+  unpacked in `~/vc/tools`, the cluster's own is 4.0). Job 3745123: the three full runs side by side on one L40S took
+  41 min 23 s (6 to 9 s per frame each, about 2.5 s per frame for the three together, 32 samples with denoising), then
+  about 10 min to copy the 2 GB of frames to the laptop.
+- **Checks**: `--only markers --frame-list 149` on the dolly measures the markers with frame 149's camera: worst error
+  0.26 px; the pull-back on frame 120: 0.21 px (both PASS, half size).
+- The pull-back's grass clumps end at the sides of the picture once the camera has moved back: they are placed only where
+  park-v1's camera sees them.
 
 ## park-sunturn-v1 (five stills, the sun turned)
 
