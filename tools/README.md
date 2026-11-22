@@ -80,6 +80,8 @@ Moved to the light stage, `prep/light/ground_ratio.py` (plan 019; plan 026 made 
 
 `build_catalog.py` writes `data/catalog/` for the studio client (`app/README.md`): the facts and small media for every item listed in `app/catalog.config.json`; it reads only `data/clips/` and `data/prepared/` and skips media that are up to date. `check_app.mjs` checks the client in Chrome (keyboard, Stage controls and switches, no console errors), or with `--shots <folder>` takes screenshots of every view at two widths in both themes.
 
+`build_article.py` remakes the pictures and loops of the story article (`app/article.html`) in `app/article/`, which are committed: the park pair's stage pictures from the catalogue (run `build_catalog.py` first), the two input videos and the final picture as short loops, and the evaluation pictures, drawn from `tools/evaluate.py`'s captured frames with `measure.py`'s box and difference; it stops if a number it draws differs from the result file's (about 3 minutes). Rerun it when the results change.
+
 ## What the numbers mean
 
 Colour differences are mean absolute differences on a 0-255 scale over the three colour channels.
