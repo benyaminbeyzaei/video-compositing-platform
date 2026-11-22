@@ -20,7 +20,7 @@
   </nav>
 </header>
 <main class="story">
-<!-- Every number below comes from a result file (results/*.v1.json), a run's files in data/runs/, or a plan's Result
+<!-- Every number below comes from a result file (results/*.v1.json, and results/*.v2.json for the harder clips), a run's files in data/runs/, or a plan's Result
      section. The pictures are made by tools/build_article.py, which checks every number it draws against the result files. -->
 <h1>How we put a fox into a park video</h1>
 <p class="lead muted">A walk through this project with one example: two plain videos go in, a fox walks around a park in the
@@ -37,6 +37,7 @@ change.</p>
     <li><a href="#platform">How it became a platform</a></li>
     <li><a href="#evaluation">How the evaluation works, in pictures</a></li>
     <li><a href="#best">What works best so far</a></li>
+    <li><a href="#moving">When things move: three harder clips</a></li>
     <li><a href="#next">What we would reconsider</a></li>
   </ol>
 </nav>
@@ -383,17 +384,56 @@ camera is worse on the park than the standard one was (its focal length error, o
 <a href="index.html#compare">Compare</a> page.</p>
 </section>
 
+<section id="moving">
+<h2>8. When things move: three harder clips</h2>
+<p>The park never moves: the camera stands still and only the light changes. So we rendered three harder versions of it, each
+prepared from its background video with the same fox video as before, and scored on the camera and the final picture (bench v2):</p>
+<ul>
+  <li><b>park-movers-v1:</b> the camera stands still; a ball rolls across in front of the fox's path and a second fox walks behind it.</li>
+  <li><b>park-dolly-v1:</b> the camera moves 3 m forward.</li>
+  <li><b>park-pullback-v1:</b> the camera moves 2.5 m back and 1.2 m to the right; a fox walks behind a crate and a ball rolls out of
+  the picture and back.</li>
+</ul>
+<p>The pictures use the MoGe-2 config, because its camera puts the fox where it belongs on the park (15 px off), so its box
+measures the fox and not the grass. Each shows the clean plate the page works from, and one frame of the result with the true
+fox's box in yellow.</p>
+<figure><img src="article/harder-park-movers-v1.jpg" alt="Left: the clean plate of park-movers-v1, with bench and tree and no ball or second fox. Right: frame 100 with the ball, the second fox and the inserted fox. MoGe-2 camera: object box 5.975, feet 16 px off, plate motion check 0.0 px" loading="lazy" width="1280" height="430">
+<figcaption>Things move, the camera does not: the clean plate has no trace of the ball or the second fox.</figcaption></figure>
+<figure><img src="article/harder-park-dolly-v1.jpg" alt="Left: the clean plate of park-dolly-v1, with the bench and tree smeared into streaks. Right: frame 140, where the inserted fox stands above the yellow box. MoGe-2 camera: object box 6.533, feet 127 px off, plate motion check 1.0 px" loading="lazy" width="1280" height="430">
+<figcaption>The camera moves closer: the plate smears and the fox lands away from its box.</figcaption></figure>
+<figure><img src="article/harder-park-pullback-v1.jpg" alt="Left: the clean plate of park-pullback-v1, with the crate blurred and the tree almost gone. Right: frame 140, the inserted fox to the right of the yellow box. MoGe-2 camera: object box 7.795, feet 90 px off, plate motion check 2.2 px" loading="lazy" width="1280" height="430">
+<figcaption>The camera moves back and sideways: the same, worse.</figcaption></figure>
+<p>What they show:</p>
+<ul>
+  <li><b>Moving things with a fixed camera work.</b> The clean plate takes each pixel's middle value over the whole video, and the
+  ball and the second fox stay in any one place only briefly, so they vanish from it. Every config's object box is within 3 % of
+  its park number (MoGe-2: 5.975 against 5.817).</li>
+  <li><b>A moving camera makes the picture worse.</b> The plate is a middle value of pictures that no longer line up, so the bench
+  and the tree become streaks, and the shadow, light and hiding stages all work from that smear. One camera is estimated for the
+  whole video, so the fox drifts from where it should stand: MoGe-2's feet are 127 px off on the dolly and 90 px on the pull-back,
+  against 15 px on the park and 16 px on park-movers-v1, where the camera stands still. Its object box goes from 5.817 to 6.533 and 7.795; the default's error where the fox overlaps
+  things goes from 4.23 to 7.08 and 13.04.</li>
+  <li><b>The pipeline does not notice.</b> The plate stage warns when the camera moves, but it only looks for the whole picture
+  shifting (by phase correlation), and warns above 3 px. Moving closer makes things grow from the middle rather than shift, and a
+  sideways move shifts near things more than far ones, so the largest whole-picture shift it finds is 1.0 px on the dolly and 2.2 px
+  on the pull-back. Neither clip gets a warning.</li>
+</ul>
+</section>
+
 <section id="next">
-<h2>8. What we would reconsider</h2>
+<h2>9. What we would reconsider</h2>
 <p>In our own judgement, each with its reason.</p>
 <ul class="spaced">
   <li><b>The fixed camera.</b> Everything assumes the camera does not move: one clean plate, one depth picture, one set of ground
-  rows. Most real footage moves. Supporting it means per-frame camera tracking and per-frame depth, which changes most stages. We
+  rows. Most real footage moves, and the harder clips above show what happens then: the plate smears, the fox drifts, and the
+  motion check stays silent. The first step is a check that notices; supporting it means per-frame camera tracking and per-frame depth, which changes most stages. We
   would decide early whether that is in scope.</li>
   <li><b>The camera methods are weaker than we first reported.</b> The safety rule hid how far off they are. The focal length is
   still 13 to 54 % off depending on the method, and it decides the fox's size. We would try combining methods (MoGe-2's focal
   length with the default's horizon), and let the viewer correct the camera by hand more easily.</li>
-  <li><b>The final-picture score rewards an empty box.</b> As shown above, a missing fox scores better than a nearly right one.
+  <li><b>The object-box score rewards a missing fox.</b> The main final-picture number compares only the box where the true fox
+  stands, so a fox drawn somewhere else leaves grass in the box, and grass is close to the truth: on the park, the default's
+  misplaced fox scores 5.267, nearly the 5.256 of no fox at all, and better than MoGe-2's nearly right fox (5.817).
   We would add a score that does not depend on where the fox lands, for example the box around where the page drew the fox,
   compared with a rendering at that place.</li>
   <li><b>Stages without a score of their own.</b> The clean plate is judged only through the other scores, and neither
