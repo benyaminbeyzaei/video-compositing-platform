@@ -46,7 +46,7 @@ param `weights`), the last three cluster only. Inputs: `plate`. Params: `cache` 
 
 | Output | Format |
 |---|---|
-| `camera.json` | `camera`: `f` (focal length, px), `cx`, `cy` (principal point, px), `h` (camera height, m), `theta_deg` (tilt down, degrees); `confidence`: `"high"` or `"low"`; `horizon_spread_px` (spread of the horizon rows, px); `occlusion`: `"off"` only when the confidence is low; `scale_source` (text: where `h` came from); `estimates` (every single estimate by method: `depthpro_plane` `{f, theta_deg, roll_deg, h, horizon_v, inlier_share}`, `depthpro_line` `{horizon_v, slope}`, `dav2_line` `{horizon_v}`, `sky_edge` `{horizon_v, strength_ratio, span}`; rows in px, angles in degrees); `warnings` (list of text) |
+| `camera.json` | `camera`: `f` (focal length, px), `cx`, `cy` (principal point, px), `h` (camera height, m), `theta_deg` (tilt down, degrees); `confidence`: `"high"` or `"low"` (information only: the camera is the method's own estimate either way, plan 036; folders made before it may also have `occlusion`: `"off"`); `horizon_spread_px` (spread of the horizon rows, px); `scale_source` (text: where `h` came from); `estimates` (every single estimate by method: `depthpro_plane` `{f, theta_deg, roll_deg, h, horizon_v, inlier_share}`, `depthpro_line` `{horizon_v, slope}`, `dav2_line` `{horizon_v}`, `sky_edge` `{horizon_v, strength_ratio, span}`; rows in px, angles in degrees); `warnings` (list of text) |
 
 A video's `camera_height` (`data/inputs/<video>.json`) makes `prep/run.py` replace `camera.h` here, set `scale_source`
 to `"given"` and drop the warning that starts with "camera height not measured": the user's correction of this stage's

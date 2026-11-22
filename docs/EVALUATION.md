@@ -25,6 +25,12 @@ A first run of the default config, with every stage output already in the store,
 nearly all of it captures; a run whose captures exist takes a few minutes (the shadow stills, about 10 minutes, are
 also kept per method). A config with a new method runs that stage first (times in `prep/README.md`).
 
+Every prepared config runs its model stages on the cluster's GPU (one NVIDIA L40S type, plan 036), so their stage costs
+compare; the command then needs `runtimes.local.json` (`prep/README.md`, Runtimes), or the store already holding those
+outputs (plan 036 made them in one job with `tools/cluster_batch.py`). The camera scores and the final picture rate the
+same camera: each method's own estimate, never a standard camera put in its place (up to plan 035 a low confidence did
+that, so the end-to-end scores of five configs on park-v1 came from one shared camera).
+
 The page benchmark runs without waiting for an idle machine (`tools/bench.mjs --no-wait`), so a busy machine gives
 slower page times; the result keeps the load beside them.
 
@@ -68,7 +74,8 @@ and a v2 number are never compared.
 Top level: `config` and `resolved` (the config with every stage filled in), `bench`, `versions` (each stage method's
 `VERSION`), `date`, `machine` (CPU, cores, memory, GPU of the machine that ran the scores). Then `cases` (per case:
 `stages`, `end_to_end`, `cost`, and the `runs` used), `summary` (one number per score below, over the cases) and
-`real_time`.
+`real_time`. A case whose runs `prep/run.py` cannot make (a method's own output that breaks a later stage) keeps only
+`error` and adds nothing to the summary, so that config's means are over fewer cases.
 
 ## The scores
 

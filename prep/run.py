@@ -3,6 +3,7 @@
 # each output in the store under a key of everything that produced it, so an output is made once and shared by every
 # config that agrees on it, and a changed setting reruns only what depends on it (prep/README.md, Configs and the store).
 # Run: prep/.venv/bin/python prep/run.py --config <name> --background <video> [--object <video>] [--force <stage>]
+#      ... --runtime local   every stage on this machine (no cluster); its outputs have their own store keys
 #      ... --dry-run [folder]   where each stage would run, and each cluster job's files, without running anything
 #      prep/.venv/bin/python prep/run.py --list              configs, videos and the runs that exist
 #      prep/.venv/bin/python prep/run.py --import-caches     once: copies the model outputs of data/prepared/*/cache/
@@ -47,10 +48,11 @@ def module(stage, method):
     return importlib.import_module(f"{stage}.{method}")
 
 
-def resolve(config, name):
+def resolve(config, name, runtime=None):
     """The config with every stage filled in: configs/default.json's entry for each stage it does not name (or names
-    with the same method), runtime local, the method's PARAMS for the params it leaves out. ValueError for any unknown
-    key, stage, method, param or runtime."""
+    with the same method), the default's runtime for the stage when it names none (else local), the method's PARAMS for
+    the params it leaves out. runtime: every stage on this runtime instead (--runtime local: a run without the
+    cluster). ValueError for any unknown key, stage, method, param or runtime."""
     def bad(why):
         raise ValueError(f"configs/{name}.json: {why}")
     default = json.load(open(f"{CONFIGS}/default.json"))["stages"]
@@ -70,7 +72,9 @@ def resolve(config, name):
         if set(entry) - ENTRY_KEYS:
             bad(f"stage {s}: unknown key {', '.join(sorted(set(entry) - ENTRY_KEYS))}; keys: {', '.join(sorted(ENTRY_KEYS))}")
         base = default[s] if entry.get("method", default[s]["method"]) == default[s]["method"] else {}
-        entry = {"runtime": "local", **base, **entry, "params": {**base.get("params", {}), **entry.get("params", {})}}
+        entry = {"runtime": default[s].get("runtime", "local"), **base, **entry,
+                 "params": {**base.get("params", {}), **entry.get("params", {})}}
+        entry["runtime"] = runtime or entry["runtime"]
         if entry["method"] not in methods(s):
             bad(f"stage {s}: no method {entry['method']!r}; methods: {', '.join(methods(s))}")
         if entry["runtime"] != "local":
@@ -97,11 +101,11 @@ def resolve(config, name):
     return out
 
 
-def load_config(name):
+def load_config(name, runtime=None):
     path = f"{CONFIGS}/{name}.json"
     if not os.path.exists(path):
         raise ValueError(f"no config {name}; configs: {', '.join(n for n in configs())}")
-    return resolve(json.load(open(path)), name)
+    return resolve(json.load(open(path)), name, runtime)
 
 
 def configs():
@@ -335,8 +339,8 @@ def run_tasks(tasks, dry=None):
     return ran
 
 
-def prepare(config_name, background, obj=None, force=(), dry=None):
-    config = load_config(config_name)
+def prepare(config_name, background, obj=None, force=(), dry=None, runtime=None):
+    config = load_config(config_name, runtime)
     if config["kind"] == "live" and obj:
         raise ValueError(f"{config_name} is a live config: the page cuts the object out live, so give no --object")
     if config["untested"]:
@@ -437,6 +441,7 @@ def main():
     p.add_argument("--dry-run", nargs="?", const=f"{DATA}/out/dry", metavar="FOLDER",
                    help="print where each stage would run and write each cluster job's files to FOLDER (default "
                         "data/out/dry); runs and contacts nothing")
+    p.add_argument("--runtime", help="run every stage on this runtime instead of the config's (local: without the cluster)")
     p.add_argument("--job", help=argparse.SUPPRESS)  # the cluster job script's call (prep/cluster.py)
     a = p.parse_args()
     sys.stdout.reconfigure(line_buffering=True)  # the stages' output and ours in order
@@ -449,7 +454,7 @@ def main():
             return run_job(a.job)
         if not (a.config and a.background):
             p.error("give --config and --background, or --list, or --import-caches")
-        prepare(a.config, a.background, a.object, a.force, a.dry_run and os.path.abspath(a.dry_run))
+        prepare(a.config, a.background, a.object, a.force, a.dry_run and os.path.abspath(a.dry_run), a.runtime)
     except ValueError as e:
         sys.exit(str(e))
 

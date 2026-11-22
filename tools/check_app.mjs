@@ -38,6 +38,17 @@ async function open(hash = '', { width = 1440, height = 900, scheme = 'light' } 
   return page;
 }
 const stageReady = page => page.waitForFunction(() => document.getElementById('pos')?.textContent.startsWith('Position'), null, { timeout: 30000 });
+// A switch landed: the frame shows the picked pair, a run comes from the chosen config's folder (data/runs/<config>/),
+// and the line above the picture names what is on screen.
+const landed = page => page.waitForFunction(() => {
+  const w = document.querySelector('iframe').contentWindow, pick = k => document.getElementById('pick-' + k).value;
+  const ours = dir => !dir.includes('/runs/') || dir.includes(`/runs/${pick('config')}/`);
+  return w.bg?.name === pick('bg') && ours(w.bg.dir) && document.getElementById('onscreen').textContent.startsWith('On screen:')
+    && (pick('obj').startsWith('live:') ? w.obj?.name === 'live' : w.obj?.name === pick('obj') && ours(w.obj.dir));
+}, null, { timeout: 30000 });
+// Held until the object has gone half a metre, at most 3 s: the page moves at most 0.1 s per refresh, and a busy machine
+// refreshes slowly (four times a second on the live stage).
+const walked = (frame, axis, from) => frame.waitForFunction(([a, v]) => window.state[a] > v + 0.5, [axis, from], { timeout: 3000 }).catch(() => {});
 const frameState = page => page.frames()[1].evaluate(() => ({ x: window.state.x, z: window.state.z }));
 // The sum of the frame's pixels at background frame 60, the object at walk position 60 (window.renderFrame stops the clock).
 const pixels = page => page.frames()[1].evaluate(async () => {
@@ -103,14 +114,14 @@ if (opt.shots) {
     `${configs.length} config cards, each with a type, its methods and a verdict`);
   const card = id => configs.find(c => c.id === 'config-' + id);
   check(card('default').verdict.startsWith('Not real time: prepared ahead.') && card('default').verdict.includes('Cutting the object out takes')
-    && card('default').verdict.includes('on the laptop (Intel'), `default: "${card('default').verdict}"`);
+    && card('default').verdict.includes('on the cluster ('), `default: "${card('default').verdict}"`);
   check(card('live-chroma').badge === 'Live' && card('live-chroma').verdict.startsWith('Real time: no on the laptop (')
     && card('live-chroma').verdict.includes('the page draws 19 of 20 frames within'), `live-chroma: "${card('live-chroma').verdict}"`);
   check(card('depthpro2').cost.startsWith('Preparation took') && card('depthpro2').cost.includes('ran on the cluster (')
     && card('depthpro2').cost.includes('the rest on the laptop ('), `depthpro2 names the machine of each stage: "${card('depthpro2').cost}"`);
   const jargon = configs.filter(c => /park-v1|budget|percentile|p95/i.test(c.verdict + c.cost)).map(c => c.id);
   check(!jargon.length, `no folder names, "budget" or "percentile" in the real-time and cost text${jargon.length ? `: ${jargon}` : ''}`);
-  check(card('depth-fit').text.includes('Depth for hiding fit changed'), 'depth-fit marks its changed stage');
+  check(card('depth-fit').text.includes('Depth for hiding fit on cluster changed'), 'depth-fit marks its changed stage');
   check(card(FAKE).text.includes('Untested') && card(FAKE).verdict.includes('never run') && card(FAKE).text.includes(`prep/run.py --config ${FAKE}`),
     'an untested config says so and shows the command to run it');
   await page.click('#config-default summary');
@@ -128,6 +139,7 @@ if (opt.shots) {
   check(edge[col].includes('worse') && parseFloat(edge[col]) > parseFloat(edge[0]), `depth.edge_px (lower is better): default ${edge[0]}, depth-fit "${edge[col]}"`);
   await page.click(`.compare-table tbody tr:has(code:text-is("depth.order_pct")) td:nth-of-type(${col + 1}) a`);
   await stageReady(page);
+  await landed(page);
   check(await page.frames()[1].evaluate(() => window.bg?.name === 'depth-fit.park-v1'), 'a Compare cell opens its case with that config on the Stage');
 
   // Stage: Compose shows the object; pad and keys move it; switches change the picture; light; status; switching; reference.
@@ -145,18 +157,19 @@ if (opt.shots) {
   let s0 = await frameState(page);
   const pad = await page.$('.pad .up');
   const box = await pad.boundingBox();
-  await page.mouse.move(box.x + 5, box.y + 5); await page.mouse.down(); await page.waitForTimeout(600); await page.mouse.up();
+  await page.mouse.move(box.x + 5, box.y + 5); await page.mouse.down(); await walked(f(), 'z', s0.z); await page.mouse.up();
   let s1 = await frameState(page);
   check(s1.z > s0.z + 0.5, `the on-screen pad moves it away: Z ${s0.z.toFixed(2)} -> ${s1.z.toFixed(2)}`);
   await page.locator('body').click({ position: { x: 5, y: 300 } });
-  await page.keyboard.down('KeyD'); await page.waitForTimeout(500); await page.keyboard.up('KeyD');
+  await page.keyboard.down('KeyD'); await walked(f(), 'x', s1.x); await page.keyboard.up('KeyD');
   const s2 = await frameState(page);
   check(s2.x > s1.x + 0.5, `the D key moves it right: X ${s1.x.toFixed(2)} -> ${s2.x.toFixed(2)}`);
   await page.frames()[1].evaluate(() => { dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' })); dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyO' })); });
   await page.waitForTimeout(500);
   check(await f().evaluate(() => window.bg.name === 'park-v1' && window.obj.name === 'park-v1'), 'embed=1: B and O inside the frame do not switch the pair');
   for (let k = 0; k < 6; k++) await page.click('[data-press="Semicolon"]');
-  await page.waitForFunction(() => document.getElementById('turn').textContent.startsWith('Turned'));
+  // The page reports at most five times a second: wait for the report after the sixth press.
+  await page.waitForFunction(() => document.getElementById('turn').textContent.startsWith('Turned 30° left'), null, { timeout: 5000 }).catch(() => {});
   const turned = await page.$eval('#turn', e => e.textContent), lit = await pixels(page);
   await page.click('[data-press="KeyL"]');
   check(turned.startsWith('Turned 30° left') && lit !== await pixels(page), `the light buttons turn the light and its shadow: "${turned}"`);
@@ -175,7 +188,7 @@ if (opt.shots) {
   }
   // The light switch acts only where the light changes: the cloud clip.
   await page.selectOption('#pick-bg', 'lawn-cloud-v1');
-  await page.frames()[1].waitForFunction(() => window.bg?.name === 'lawn-cloud-v1', null, { timeout: 30000 });
+  await landed(page);
   await page.waitForFunction(() => !document.querySelector('[data-switch="light"]').disabled, null, { timeout: 30000 });
   { const p0 = await pixels(page), el = await page.$('[data-switch="light"]');
     await el.click(); await page.waitForTimeout(300);
@@ -183,15 +196,16 @@ if (opt.shots) {
     check(p0 !== p1, `switch light changes the picture on lawn-cloud-v1 (pixel sum ${p0} -> ${p1})`);
     await el.click(); await page.waitForTimeout(300); }
   await page.selectOption('#pick-bg', 'park-v1');
-  await page.frames()[1].waitForFunction(() => window.bg?.name === 'park-v1', null, { timeout: 30000 });
-  await page.waitForTimeout(500);
-  check((await page.$eval('#estimated', e => e.textContent)).startsWith('Nothing estimated'), 'status for park-v1 on park-v1: nothing estimated');
+  await landed(page);
+  check(await page.waitForFunction(() => document.getElementById('estimated').textContent.startsWith('Nothing estimated'), null, { timeout: 5000 })
+    .then(() => true, () => false), 'status for park-v1 on park-v1: nothing estimated');
   await page.selectOption('#pick-bg', 'default.park-v1');
+  await landed(page);
   await page.waitForFunction(() => document.getElementById('estimated').textContent.includes('camera (low confidence'), null, { timeout: 30000 });
   check(true, `switching the background on the stage: "${await page.$eval('#estimated', e => e.textContent)}"`);
   await page.selectOption('#pick-obj', 'default.park-v1-obj');
-  await page.waitForFunction(() => document.querySelector('iframe').contentWindow.obj?.name === 'default.park-v1-obj', null, { timeout: 30000 });
-  check(true, 'switching the object on the stage');
+  await landed(page);
+  check(true, `switching the object on the stage: "${await page.textContent('#onscreen')}"`);
   // Two prepared configs on the same spot: the object keeps its place.
   await page.click('[data-press="KeyL"]');
   await page.locator('body').click({ position: { x: 5, y: 300 } });
@@ -199,7 +213,9 @@ if (opt.shots) {
   await page.waitForTimeout(300);
   const before = await frameState(page);
   await page.selectOption('#pick-config', 'depth-fit');
-  await page.frames()[1].waitForFunction(() => window.bg?.name === 'depth-fit.park-v1' && window.obj?.name === 'depth-fit.park-v1-obj', null, { timeout: 30000 });
+  await landed(page);
+  check(await f().evaluate(() => window.bg.name === 'depth-fit.park-v1' && window.obj.name === 'depth-fit.park-v1-obj'),
+    `switching the config loads its runs: "${await page.textContent('#onscreen')}"`);
   const after = await frameState(page);
   check(Math.abs(after.x - before.x) < 0.01 && Math.abs(after.z - before.z) < 0.01,
     `switching default -> depth-fit keeps the object's place: (${before.x.toFixed(2)}, ${before.z.toFixed(2)}) -> (${after.x.toFixed(2)}, ${after.z.toFixed(2)})`);
@@ -210,16 +226,16 @@ if (opt.shots) {
     'a config without a run shows the command to make it over the stage');
   // The live config with the test video: the keyed object on the park, in the same place; a threshold changes the cut-out.
   await page.selectOption('#pick-config', 'live-chroma');
-  await page.frames().at(-1).waitForFunction(() => window.obj?.name === 'live' && window.bg?.name === 'live-chroma.park-v1', null, { timeout: 30000 });
+  await landed(page);
   await page.waitForFunction(() => !document.getElementById('live-panel').hidden && document.querySelector('[data-live="t1"]').value === '0.05', null, { timeout: 15000 });
   const lf = () => page.frames().find(f => f.url().includes('live='));
   await lf().waitForFunction(() => window.obj.live.found, null, { timeout: 15000 });
   const placed = await lf().evaluate(() => ({ x: window.state.x, z: window.state.z }));
   check(Math.abs(placed.x - after.x) < 0.01 && Math.abs(placed.z - after.z) < 0.01, `the live stage keeps the object's place: (${placed.x.toFixed(2)}, ${placed.z.toFixed(2)})`);
   await page.locator('body').click({ position: { x: 5, y: 300 } });
-  await page.keyboard.down('KeyD'); await page.waitForTimeout(500); await page.keyboard.up('KeyD');
-  const walked = await lf().evaluate(() => window.state.x);
-  check(walked > placed.x + 0.5, `the keyed object walks on the park: X ${placed.x.toFixed(2)} -> ${walked.toFixed(2)}`);
+  await page.keyboard.down('KeyD'); await walked(lf(), 'x', placed.x); await page.keyboard.up('KeyD');
+  const walkedX = await lf().evaluate(() => window.state.x);
+  check(walkedX > placed.x + 0.5, `the keyed object walks on the park: X ${placed.x.toFixed(2)} -> ${walkedX.toFixed(2)}`);
   const alpha = () => lf().evaluate(() => { window.obj.live.video.pause(); return window.liveTile().reduce((a, b) => a + b, 0); });
   const a0 = await alpha();
   await page.$eval('[data-live="t2"]', el => { el.value = '0.1'; el.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -228,15 +244,26 @@ if (opt.shots) {
   check(a1 > a0, `moving the "Fully object above" slider changes the cut-out: alpha sum ${a0} -> ${a1}`);
   await lf().evaluate(() => window.obj.live.video.play());
   check(await page.$eval('#reference', e => e.disabled), 'no reference for a background from a plain video');
+  // Picking the object while the background still loads: both land.
   await page.selectOption('#pick-bg', 'park-v1');
-  // The page reports its state while a switch loads; picking again before it lands makes the Stage go back (a follow-up).
-  await page.frames()[1].waitForFunction(() => window.bg?.name === 'park-v1', null, { timeout: 30000 });
   await page.selectOption('#pick-obj', 'park-v1');
-  await page.waitForTimeout(300);
+  await landed(page);
+  check(true, `picking twice quickly lands on both: "${await page.textContent('#onscreen')}"`);
   await page.click('#reference');
   await page.waitForFunction(() => { const v = document.querySelector('#ref video'); return !document.getElementById('ref').hidden && v.readyState >= 2 && v.src.endsWith('data/clips/park-v1/reference.mp4'); }, null, { timeout: 15000 });
   check(true, 'the Reference toggle shows data/clips/park-v1/reference.mp4 beside the stage');
   await page.close();
+  // A switch that cannot load says so and names what stays on screen (the clip's video is hidden from this page only).
+  const broken = await open('#stage/park-v1/park-v1/default');
+  await broken.route('**/data/clips/lawn-v1/atlas.mp4', r => r.fulfill({ status: 404, body: 'not found' }));
+  await stageReady(broken);
+  await landed(broken);
+  await broken.selectOption('#pick-bg', 'lawn-v1');
+  await broken.waitForFunction(() => document.getElementById('onscreen').textContent.startsWith('Could not show'), null, { timeout: 30000 });
+  await broken.waitForFunction(() => document.getElementById('error').textContent.includes('atlas.mp4: 404'), null, { timeout: 5000 });
+  const line = await broken.textContent('#onscreen');
+  check(line.includes('Still on screen:') && line.includes('Park'), `a failed switch says so: "${line}" ${await broken.textContent('#error')}`);
+  await broken.close();
   // The camera without permission: the Stage says so over the picture instead of showing a blank frame.
   const cam = await open('#stage/live-chroma.park-v1/live:camera/live-chroma');
   await cam.waitForFunction(() => !document.getElementById('notice').hidden, null, { timeout: 20000 });

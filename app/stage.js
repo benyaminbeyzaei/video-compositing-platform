@@ -8,6 +8,9 @@ import { verdict } from './configs.js';
 
 let frame = null, state = {}, beforePlain = { shadow: null, mask: null, occlusion: null, light: null };  // beforePlain: the four switches as they were before Plain composite
 let loadedKey = null, keepPlace = null, liveSynced = false;  // what the frame was loaded with; the place to restore after a reload
+// A switch: `want` is the pair last sent to the frame, `onScreen` the pair it shows, `phase` 'loading', 'shown' or 'failed'.
+// While the frame reloads (awaitLoad), reports from the page being replaced are ignored until the new one has loaded.
+let want = null, onScreen = null, phase = null, switchNo = 0, awaitLoad = false, loaded = false;
 const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Semicolon', 'Quote', 'Digit9', 'Digit0', 'KeyL',
   'BracketLeft', 'BracketRight', 'Minus', 'Equal', 'Comma', 'Period', 'Digit7', 'Digit8', 'KeyP', 'KeyR']);
 
@@ -77,12 +80,15 @@ export function renderStage(main) {
   writeHash();
   state = {};
   loadedKey = null;
+  want = onScreen = phase = null;
+  awaitLoad = loaded = false;
   main.innerHTML = `<h1 class="sr-only">Stage</h1><div class="stage"><div>
   <div class="pickers">
     <label>Config<select id="pick-config">${configOptions(selection.config)}</select></label>
     <label>Background<select id="pick-bg">${options('bg', selection.bg)}</select></label>
     <label>Object<select id="pick-obj">${options('obj', selection.obj)}</select></label>
   </div>
+  <p class="small onscreen" id="onscreen" role="status"></p>
   <p class="small cost" id="cost"></p>
   <div class="screens" id="screens">
     <figure class="screen"><iframe id="frame" title="The object on the background, live"></iframe>
@@ -131,6 +137,7 @@ export function renderStage(main) {
   </details>
 </div></div>`;
   frame = document.getElementById('frame');
+  frame.addEventListener('load', () => { loaded = true; });
   apply();
 
   main.querySelector('#pick-config').addEventListener('change', e => { chooseConfig(e.target.value); apply(); });
@@ -182,18 +189,53 @@ function apply() {
   const b = find('bg', selection.bg), o = isLive(selection.obj) ? null : find('obj', selection.obj);
   const notice = document.getElementById('notice');
   notice.hidden = false;
+  const n = ++switchNo;
+  want = phase = null;
+  showOnScreen();
   if (b && !b.v) return void (notice.innerHTML = missingText('bg', b.item));
   if (o && !o.v) return void (notice.innerHTML = missingText('obj', o.item));
   if (selection.obj === 'live:camera' && !isSecureContext) return void (notice.innerHTML = `<p>${SECURE}</p>`);
   notice.hidden = true;
-  if (frameKey() === loadedKey) return frame.contentWindow.switchTo?.(frameObj(), selection.bg);
+  want = { bg: selection.bg, obj: frameObj() };
+  phase = 'loading';
+  showOnScreen();
+  if (frameKey() === loadedKey) {
+    if (awaitLoad) return;  // the new page takes `want` once it has loaded (update)
+    const w = frame.contentWindow;
+    return w.switchTo(want.obj, want.bg).then(() => { if (n === switchNo) settle({ bg: w.bg?.name, obj: w.obj?.name }); });
+  }
   if (state.x !== undefined) keepPlace = { x: state.x, z: state.z };
   state = {};
   liveSynced = false;
   loadedKey = frameKey();
+  awaitLoad = true;
+  loaded = false;
   const live = isLive(selection.obj) ? `&live=${encodeURIComponent(liveAddress(selection.obj))}&method=${encodeURIComponent(c.live?.method ?? 'chroma')}`
     : `&obj=${encodeURIComponent(selection.obj)}`;
   frame.src = `../web/?embed=1&normals=model&bg=${encodeURIComponent(selection.bg)}${live}`;
+}
+
+function settle(pair) {  // the frame finished the switch: it shows `pair` (null: nothing)
+  onScreen = pair;
+  phase = pair?.bg === want.bg && pair?.obj === want.obj ? 'shown' : 'failed';
+  showOnScreen();
+}
+
+function describe(shelf, name) {  // a clip in plain words, with the config that made it
+  if (name === 'live') return selection.obj === 'live:camera' ? 'the camera, cut out live'
+    : `${getCatalog().live_sources.find(s => 'live:' + s.id === selection.obj)?.title ?? 'a video'}, cut out live`;
+  const f = find(shelf, name);
+  return f?.v ? `${f.item.title} (${f.v.config ? `made by “${configOf(f.v.config).title}”` : versionLabel(f.v)})` : name;
+}
+const pairText = p => `${describe('obj', p.obj)} on ${describe('bg', p.bg)}`;
+
+function showOnScreen() {  // the line above the picture: what is loading, on screen, or could not be shown
+  const line = document.getElementById('onscreen');
+  line.hidden = !phase;
+  line.classList.toggle('failed', phase === 'failed');
+  line.textContent = phase === 'loading' ? `Loading ${pairText(want)}…`
+    : phase === 'shown' ? `On screen: ${pairText(onScreen)}.`
+    : phase === 'failed' ? `Could not show ${pairText(want)}. ${onScreen ? `Still on screen: ${pairText(onScreen)}.` : 'Nothing is on screen.'}` : '';
 }
 
 function liveProblem(error) {  // the camera's refusals in plain words
@@ -237,7 +279,14 @@ function estimatedText(s) {
 }
 
 function update(s) {
+  if (awaitLoad && !loaded) return;  // the page being replaced
   state = { ...state, ...s };
+  if (awaitLoad && (s.x !== undefined || s.error)) {  // the first word from the reloaded page
+    awaitLoad = false;
+    if (want && !s.error && (s.bg !== want.bg || s.obj !== want.obj)) apply();  // picked again while it loaded
+    else if (want) settle(s.x !== undefined ? { bg: s.bg, obj: s.obj } : null);
+    if (s.x === undefined) loadedKey = null;  // the page never started: the next pick reloads it
+  }
   const pos = document.getElementById('pos'), error = document.getElementById('error');
   if (!pos) return;
   error.hidden = !state.error;
@@ -259,15 +308,6 @@ function update(s) {
       input.value = input.type === 'color' ? '#' + v : v;
       input.nextElementSibling.textContent = input.value;
     }
-  }
-  if (notice.hidden && (state.bg !== selection.bg || state.obj !== frameObj())) {  // a failed switch fell back to the pair on screen
-    selection.bg = state.bg;
-    if (state.obj !== 'live') selection.obj = state.obj;
-    choose('obj', selection.obj);
-    document.getElementById('pick-bg').value = selection.bg;
-    document.getElementById('pick-obj').value = selection.obj;
-    writeHash();
-    showReference();
   }
   pos.textContent = `Position: ${state.x.toFixed(2)} m ${state.x < 0 ? 'left' : 'right'}, ${state.z.toFixed(2)} m away · ` +
     `frame ${state.frame ?? '–'}${state.fps ? ` · ${Math.round(state.fps)} fps` : ''}`;

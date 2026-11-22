@@ -126,4 +126,4 @@ To score it, a live config: `configs/live-chroma.json` with `"live": {"method": 
 | `data/out/` (captures, demo videos) | rebuilt by the tools that write them |
 | `data/live-test/` | rebuilt by `tools/make_green.py` (`web/README.md`, Live object) |
 
-GPU work: a stage with `"runtime": "cluster"` needs `runtimes.local.json` (copy `runtimes.example.json`) and a helper script for your cluster with four commands (`prep/README.md`, Runtimes).
+GPU work: a stage with `"runtime": "cluster"` needs `runtimes.local.json` (copy `runtimes.example.json`) and a helper script for your cluster with four commands (`prep/README.md`, Runtimes). Every prepared config runs its model stages on `cluster` (plan 036); without a cluster, add `--runtime local` to `prep/run.py` to run every stage on your machine (`prep/README.md`, Configs and the store).
