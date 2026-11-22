@@ -103,7 +103,7 @@ Tests: `prep/test_cluster.py` runs the light stage of park-v1 here and through t
 
 ## Cluster methods
 
-These methods cannot be installed on this laptop (installing from source is blocked here), so they run only on the cluster. They first ran in plan 034, all on one NVIDIA L40S (48 GB) of the MLP cluster, on the five benchmark backgrounds; every run passed its contract check. `prep/test_cluster_methods.py` checks what each does with a model's output on made-up data.
+These methods cannot be installed on the development laptop (installing from source is blocked here), so they run only on the cluster. They first ran in plan 034, all on one NVIDIA L40S (48 GB) of the MLP cluster, on the five benchmark backgrounds; every run passed its contract check. `prep/test_cluster_methods.py` checks what each does with a model's output on made-up data.
 
 | config | stages and methods | model, source (read 2026-11-21) | licence | weights |
 |---|---|---|---|---|
@@ -198,7 +198,7 @@ ffmpeg -framerate 30 -start_number 0 -i data/clips/lawn-v1/background/%04d.png -
     -pix_fmt yuv420p data/prepared/inputs/lawn-v1.mp4
 ```
 
-Time on this laptop's CPU: DepthPro about 7 min alone (12 min while other jobs use the CPU), Depth Anything 10 s, the rest a few seconds.
+Time on the development laptop's CPU: DepthPro about 7 min alone (12 min while other jobs use the CPU), Depth Anything 10 s, the rest a few seconds.
 
 ## The estimates
 
@@ -233,7 +233,7 @@ meadow's f (39° field of view) is inside the limits, so it is still 1.8 times t
 
 A video does not show absolute scale: only the ratio of object height to camera height is visible. `score_background.py` therefore scores h as `h_est / h_true` and scales the true path and object by it before projecting.
 
-MoGe-2 and GeoCalib, the plan's first choices, are installed only from GitHub source, which was not allowed on this machine; DepthPro and Depth Anything come from PyPI's `transformers`.
+MoGe-2 and GeoCalib, the plan's first choices, are installed only from GitHub source, which was not allowed on the development laptop; DepthPro and Depth Anything come from PyPI's `transformers`.
 
 ## Light over time
 
@@ -299,7 +299,7 @@ prep/.venv/bin/python prep/test_score_depth.py               # prints ok
 
 Marigold needs `uv pip install --python prep/.venv/bin/python diffusers` (not in `requirements.txt`; only the bake-off uses it).
 
-**1. Models**, each with the old scale-and-offset fit, averaged over the five scenes (time per picture on this laptop's CPU, 6 threads; peak memory of the whole run):
+**1. Models**, each with the old scale-and-offset fit, averaged over the five scenes (time per picture on the development laptop's CPU, 6 threads; peak memory of the whole run):
 
 | model | ordering % | edge px | occluder med / p90 % | ground med / p90 % | normal ° | pass share error | flips off | s per picture | peak GB |
 |---|---|---|---|---|---|---|---|---|---|
@@ -512,7 +512,7 @@ prep/.venv/bin/python prep/run.py --list          # the configs, the videos and 
 python3 -m http.server 8000 --bind 127.0.0.1      # then open the printed address in Chrome
 ```
 
-It runs the config's stages one after another, each as its own process (`prep/stage.py`): plate, camera, light, rows (`depth/rows.png`, so the object goes behind things, see Ground rows for occlusion), shadow (the direction and darkness from the scene's own shadows, see Shadow from the scene), gbuffer (so the light keys relight the background too), depth, matte (`birefnet`) and normals (`model`, so the light keys shade the object by direction; the printed address carries `&normals=model`). A stage whose key is in the store is skipped, so a second call runs nothing and takes seconds; `--force <stage>` runs that stage and every stage that reads it again. It builds the runs `data/runs/<config>/<background>/` and `.../<object>/`, lists them as `<config>.<background>` and `<config>.<object>`, and prints each stage's time and peak memory. Without `--object` only the background stages run. The page shows object frame i on background frame i, so an object video that is not square at the tile size, longer than 300 frames or at another frame rate than the background is first converted to the background's frame rate, padded to a square with black, scaled to 512 × 512 (384 × 384 for a loop over 150 frames, so the sheet stays near 160 MB on the graphics chip) and cut to its first 300 frames (a temporary file, removed after the matte stage). It prints the expected cut-out time first (BiRefNet with the edge-colour step, about 17 s per frame on this laptop's CPU: 2574 s for 150 frames, plan 020). It reads nothing but the two videos and their settings files.
+It runs the config's stages one after another, each as its own process (`prep/stage.py`): plate, camera, light, rows (`depth/rows.png`, so the object goes behind things, see Ground rows for occlusion), shadow (the direction and darkness from the scene's own shadows, see Shadow from the scene), gbuffer (so the light keys relight the background too), depth, matte (`birefnet`) and normals (`model`, so the light keys shade the object by direction; the printed address carries `&normals=model`). A stage whose key is in the store is skipped, so a second call runs nothing and takes seconds; `--force <stage>` runs that stage and every stage that reads it again. It builds the runs `data/runs/<config>/<background>/` and `.../<object>/`, lists them as `<config>.<background>` and `<config>.<object>`, and prints each stage's time and peak memory. Without `--object` only the background stages run. The page shows object frame i on background frame i, so an object video that is not square at the tile size, longer than 300 frames or at another frame rate than the background is first converted to the background's frame rate, padded to a square with black, scaled to 512 × 512 (384 × 384 for a loop over 150 frames, so the sheet stays near 160 MB on the graphics chip) and cut to its first 300 frames (a temporary file, removed after the matte stage). It prints the expected cut-out time first (BiRefNet with the edge-colour step, about 17 s per frame on the development laptop's CPU: 2574 s for 150 frames, plan 020). It reads nothing but the two videos and their settings files.
 
 What to correct by hand on the page (keys in `web/README.md`, Set-up of a pair), press H first:
 
@@ -550,7 +550,7 @@ Methods `key` and `birefnet`; param `height` (m). Model runs use at most 6 CPU t
 
 ## The methods
 
-| method | How | Time on this laptop's CPU (a Blender render running beside it) |
+| method | How | Time on the development laptop's CPU (a Blender render running beside it) |
 |---|---|---|
 | `key` | backdrop = a quadratic surface per colour channel fitted to the per-pixel median over time, above and below the wall-floor edge, refitted without outliers; alpha from the colour distance to it. A pixel darker than the backdrop (ratio 0.38 to 1) is judged only by its colour tone, so the shadow drops out; holes inside the mask are filled | 10 s |
 | `birefnet` | BiRefNet (general weights, ONNX export `onnx-community/BiRefNet-ONNX`, MIT) per frame at 1024 × 1024 | about 17 s per frame (plan 020, nothing else running; plan 011 measured 18 min for 30 frames beside a render) |
@@ -574,7 +574,7 @@ The `sam2` method, the time filter and the option to keep the video's edge colou
 | park-v1 | birefnet + time filter | 0.20 | 13.75 | 0.156 | 0.26 | 9.94 | 17.7 | 0.2% |
 | park-v1 | sam2 + time filter | 0.28 | 20.13 | 0.276 | 0.35 | 16.03 | 18.7 | 0.0% |
 
-**Default: `birefnet` without the time filter.** It has the lowest edge error on both clips and the lowest flicker on meadow; on park the time filter lowers flicker a little (0.156 against 0.167) but raises the edge error, and on meadow it makes both worse, because the legs move fast and the median lags behind them. SAM 2.1 alone tracks the whole object, but its edge is a mask's, coarser than BiRefNet's. The planned video method was SAM 2.1 followed by MatAnyone 2 for the soft edge, on the cluster GPU. MatAnyone 2 is installable only from GitHub source (not on PyPI), which is not allowed on this machine, so it was not tried; without it nothing needs a GPU, so SAM 2.1 ran on the CPU. These numbers say nothing about MatAnyone 2. The key is fast and drops the shadow, but it also drops the grey parts of the fox (legs, chest, tail tip), which look like shadow in colour.
+**Default: `birefnet` without the time filter.** It has the lowest edge error on both clips and the lowest flicker on meadow; on park the time filter lowers flicker a little (0.156 against 0.167) but raises the edge error, and on meadow it makes both worse, because the legs move fast and the median lags behind them. SAM 2.1 alone tracks the whole object, but its edge is a mask's, coarser than BiRefNet's. The planned video method was SAM 2.1 followed by MatAnyone 2 for the soft edge, on the cluster GPU. MatAnyone 2 is installable only from GitHub source (not on PyPI), which is not allowed on the development laptop, so it was not tried; without it nothing needs a GPU, so SAM 2.1 ran on the CPU. These numbers say nothing about MatAnyone 2. The key is fast and drops the shadow, but it also drops the grey parts of the fox (legs, chest, tail tip), which look like shadow in colour.
 
 The foot is 18 to 26 px from the rendered clip's `tile.foot` for every method: that point is the projection of the object's ground position (between the feet), while the mask's lowest row is the front foot nearer the camera. Removing the old backdrop colour (`estimate_foreground_ml`) lowers the edge colour error of BiRefNet from 14.56 to 11.37 (meadow) and from 12.35 to 9.94 (park); for the key, whose alpha is the larger problem, from 19.0 to 18.8.
 

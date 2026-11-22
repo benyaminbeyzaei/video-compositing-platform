@@ -73,10 +73,10 @@ uniform vec3 sunDir, sunDir0, ambient, sun, sun0;     // light now and at frame 
 uniform mat2 sunCard;                                 // columns p and (sx, sz): ground offset from the foot = a*p + y*(sx, sz)
 uniform bool showObject, showCode, useDepth, hardMask;  // hardMask: the baseline's alpha thresholded at 0.5 (?mask=hard)
 uniform float invZcMax, band;                         // depth PNG scale (tools/make_depth_png.py); band: share of zc
-uniform bool useRows;                                 // depth holds ground rows (prep/depth.py write_rows), not 1/zc
+uniform bool useRows;                                 // depth holds ground rows (the rows stage, prep/rows/), not 1/zc
 uniform float rowsScale;
 // Background relighting (web/README.md, The user's light): gdepth, gnormal: the background's frozen G-buffer
-// (prep/gbuffer.py); litTex: the light pass's result, made only when the light changes (litPass) and read by every frame.
+// (the gbuffer stage, prep/gbuffer/); litTex: the light pass's result, made only when the light changes (litPass) and read by every frame.
 uniform sampler2D gdepth, gnormal, litTex;
 uniform bool litPass, bgRelit;
 uniform float gInvZcMax;
@@ -140,7 +140,7 @@ vec4 lightPass(vec2 px) {
 
 // The clip's own sun reaching picture pixel px (v down), per channel, and how lit it is: the light pass's march (lp), but
 // on the ground a shadow the march finds counts only where the picture really is dark (gnormal's alpha: brightness over
-// the lit ground's, prep/gbuffer.py). Monocular depth finds shadows that are not there; those would be brightened.
+// the lit ground's, the gbuffer stage). Monocular depth finds shadows that are not there; those would be brightened.
 vec3 oldSun(vec2 px, vec4 lp, out vec3 lit) {
   vec4 e = texelFetch(gnormal, ivec2(px), 0);
   lit = vec3(lp.a);
@@ -284,7 +284,7 @@ async function optionalTexture(url, unit) {  // null when the file does not exis
   return textureFrom(await createImageBitmap(await r.blob(), RAW), unit);
 }
 
-// ?normals=exact (the engine's, the default), inflate or model (prep/normals.py, from the object's pictures only).
+// ?normals=exact (the engine's, the default), inflate or model (the normals stage, prep/normals/, from the object's pictures only).
 const NORMALS_FILE = { exact: 'object_normal_sheet.png', inflate: 'object_normal_inflate_sheet.png',
                        model: 'object_normal_model_sheet.png' }[params.get('normals') ?? 'exact'];
 if (!NORMALS_FILE) fail(`unknown normals=${params.get('normals')}: use exact, inflate or model`);
@@ -296,7 +296,7 @@ async function loadObject(name) {
   const clip = await getJson(dir + 'clip.json');
   if (!clip.object_sheet) throw new Error(`${name} has no object_sheet entry: run tools/make_sheet.py`);
   const bitmap = await getBitmap(dir + 'object_sheet.png');
-  const normals = await optionalTexture(dir + NORMALS_FILE, 3);  // a rendered clip, or prep/normals.py
+  const normals = await optionalTexture(dir + NORMALS_FILE, 3);  // a rendered clip, or the normals stage
   // ?normals= set but this object has no such sheet: shade it without normals (one gain per channel) and say so.
   const normalsNote = !normals && params.has('normals') ? `${name} has no ${NORMALS_FILE}: shaded without normals (run prep/normals.py)` : '';
   if (normalsNote) overlay.hidden = false;
@@ -430,7 +430,7 @@ async function loadBackground(name) {
   // shadow: shadow-to-lit brightness ratio per channel, from tools/shadow_ratio.py; setup and objects: saved set-up values
   const settings = await getOptionalJson(`clips/${name}.json`);
   // ?light=off: frame 0's light in every frame, as if the clip had no light.json. A prepared background's light.json
-  // (prep/light.py) has the ground's gain per frame and no sun; constant light has no frames, so nothing changes.
+  // (the light stage) has the ground's gain per frame and no sun; constant light has no frames, so nothing changes.
   const lightFile = params.get('light') === 'off' ? null : await getOptionalJson(dir + 'light.json');
   const light = lightFile?.frames?.length ? lightFile.frames : null;
   // shortcut: the whole atlas is fetched into memory (python's http.server has no Range requests, Chrome cannot seek without them); upgrade for clips of more than a few hundred MB.
@@ -444,7 +444,7 @@ async function loadBackground(name) {
   const useRows = rows?.rows_ok === true && occlusion !== '0' && occlusion !== 'metric';
   const metric = !useRows && settings?.depth && occlusion !== '0' && (occlusion !== null || clip.occlusion !== 'off');
   const depthBitmap = useRows ? await getBitmap(dir + 'depth/rows.png') : metric ? await getBitmap(dir + 'depth/0000.png') : null;
-  // The G-buffer for relighting the background (prep/gbuffer.py): ?gbuffer=estimated (default) or exact; ?bgrelight=0 off.
+  // The G-buffer for relighting the background (the gbuffer stage): ?gbuffer=estimated (default) or exact; ?bgrelight=0 off.
   const gbKind = params.get('gbuffer') ?? 'estimated';
   const gb = params.get('bgrelight') === '0' ? null : (await getOptionalJson(dir + 'gbuffer/gbuffer.json'))?.[gbKind] ?? null;
   const gbBitmaps = gb && await Promise.all([gb.depth, gb.normal].map(file => getBitmap(dir + 'gbuffer/' + file)));
@@ -508,7 +508,7 @@ function readStorage() {
   try { return JSON.parse(localStorage.getItem(storageKey())); } catch { return null; }
 }
 function estimated() {
-  // A prepared background's sun and darkness come from its own shadows (prep/shadow.py, in clip.json); a rendered clip's
+  // A prepared background's sun and darkness come from its own shadows (the shadow stage, in clip.json); a rendered clip's
   // darkness was measured (tools/shadow_ratio.py, web/clips/<bg>.json) and wins.
   return { theta_deg: bg.clip.camera.theta_deg, f: bg.clip.camera.f, sun: bg.clip.sun ?? DEFAULT_SUN,
            shadow: bg.settings?.shadow ?? (bg.clip.shadow_source === 'estimated' ? bg.clip.shadow : DEFAULT_SHADOW), object_height: obj.clip.object_height };
@@ -518,7 +518,7 @@ function loadSetup(keepScene) {  // keepScene: an object-only switch keeps the u
   const fresh = { ...estimated(), ...flat(bg.settings), ...flat(readStorage()) };
   setSetup(keepScene ? { ...setup, object_height: fresh.object_height } : fresh);
 }
-// Where the shadow's direction on screen comes from: 'estimated' (prep/shadow.py found it), 'not visible' (it looked and
+// Where the shadow's direction on screen comes from: 'estimated' (the shadow stage found it), 'not visible' (it looked and
 // found none, so the default), or null (set by hand, saved, or a rendered clip's sun).
 const sunFrom = () => !bg.clip.sun_source ? null : setup.sun === bg.clip.sun && bg.clip.sun_source === 'estimated' ? 'estimated'
   : setup.sun === DEFAULT_SUN && bg.clip.sun_source === 'default' ? 'not visible' : null;
