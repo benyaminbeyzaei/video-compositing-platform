@@ -34,6 +34,15 @@ export function follow(shelf, name, config) {
   return f && (f.v?.config || !f.v) ? runName(f.item, config) : name;
 }
 export const versionLabel = v => v.kind === 'exact' ? 'rendered' : 'from video';
+export const sentence = t => t[0].toUpperCase() + t.slice(1);
+export const kindLabel = c => c.kind === 'live' ? 'Live' : 'Prepared';
+export const liveTitle = name => name === 'live:camera' ? 'Camera' : catalog.live_sources.find(s => 'live:' + s.id === name)?.title;
+
+// The parts every view is built from: a page intro (title, one sentence, more), a list of facts, a table.
+export const intro = (title, text, more = '') => `<div class="intro"><h1>${title}</h1><p class="muted">${text}</p>${more}</div>`;
+export const facts = rows => `<dl class="facts">${rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+export const table = (caption, head, body, cls = '') => `<div class="table-wrap"><table${cls ? ` class="${cls}"` : ''}>${
+  caption ? `<caption>${caption}</caption>` : ''}<thead><tr>${head.map(h => h.startsWith('<th') ? h : `<th scope="col">${h}</th>`).join('')}</tr></thead>${body}</table></div>`;
 
 // The command that makes a missing run, with a copy button.
 export function runCommand(config, item, bgVideo) {
@@ -58,10 +67,9 @@ addEventListener('click', e => {
 
 // Header: what is chosen, and the Compose button.
 function showPick() {
-  const b = find('bg', selection.bg), o = selection.obj?.startsWith('live:') ? null : find('obj', selection.obj);
-  const live = catalog?.live_sources.find(s => 'live:' + s.id === selection.obj) ?? (selection.obj === 'live:camera' && { title: 'Camera' });
+  const isLive = selection.obj?.startsWith('live:'), b = find('bg', selection.bg), o = isLive ? null : find('obj', selection.obj);
   const name = x => `${x.item.title}${x.v && visible(x.item).length > 1 ? ` (${versionLabel(x.v)})` : ''}`;
-  const objName = o ? name(o) : live?.title;
+  const objName = o ? name(o) : isLive ? liveTitle(selection.obj) : null;
   document.getElementById('pick').textContent = (b && objName ? `${name(b)} · ${objName}`
     : b ? `${name(b)} · now choose an object` : objName ? `${objName} · now choose a background` : 'Choose a background and an object')
     + (catalog ? ` · ${configOf(selection.config).title}` : '');
@@ -83,13 +91,13 @@ export function chooseConfig(name) {
   showPick();
 }
 export const configOptions = chosen => catalog.configs.map(c =>
-  `<option value="${esc(c.name)}"${c.name === chosen ? ' selected' : ''}>${esc(c.title)} (${c.kind === 'live' ? 'Live' : 'Prepared'}${c.untested ? ', untested' : ''})</option>`).join('');
+  `<option value="${esc(c.name)}"${c.name === chosen ? ' selected' : ''}>${esc(c.title)} (${kindLabel(c)}${c.untested ? ', untested' : ''})</option>`).join('');
 
 // A picture or video that says which file is missing instead of showing a broken icon.
 function missing(el) {
   const box = el.closest('.media, figure, .screen') ?? el.parentElement;
   const file = el.getAttribute('src') ?? el.getAttribute('poster');
-  box.insertAdjacentHTML('beforeend', `<p class="missing">Missing ${esc(file.replace('../', ''))}.<br>Run <code>tools/build_catalog.py</code>.</p>`);
+  box.insertAdjacentHTML('beforeend', `<p class="overlay missing">Missing ${esc(file.replace('../', ''))}.<br>Run <code>tools/build_catalog.py</code>.</p>`);
   el.remove();
 }
 addEventListener('error', e => { if (['IMG', 'VIDEO'].includes(e.target.tagName)) missing(e.target); }, true);
@@ -116,14 +124,14 @@ function card(shelf, item) {
   const missing = item.video && !list.some(x => x.config);
   const versions = list.length > 1 ? `<div class="versions" role="group" aria-label="Version of ${esc(item.title)}">${
     list.map(x => `<button type="button" data-version="${esc(x.name)}" aria-pressed="${x === v}">${
-      x.kind === 'exact' ? 'Rendered' : 'From video'}</button>`).join('')}</div>` : '';
+      sentence(versionLabel(x))}</button>`).join('')}</div>` : '';
   return `<li class="card${chosen ? ' selected' : ''}" data-shelf="${shelf}" data-item="${esc(item.id)}">
   <div class="media"><video muted loop playsinline preload="none" poster="${url(v.poster)}" src="${url(v.preview)}" aria-hidden="true"></video></div>
   <button type="button" class="title" aria-pressed="${!!chosen}" aria-describedby="d-${shelf}-${esc(item.id)}">${esc(item.title)}</button>
   <p id="d-${shelf}-${esc(item.id)}">${esc(item.description)}</p>
-  <p class="tags">${esc(tags(shelf, item, v))}</p>
+  <p class="small">${esc(tags(shelf, item, v))}</p>
   ${missing ? `<div class="run-missing">${missingText(shelf, item)}</div>` : ''}
-  <div class="row"><a href="#process/${shelf}/${esc(v.name)}">How this was made</a>${chosen ? '<span class="tag-selected">Selected</span>' : ''}${versions}</div>
+  <div class="row"><a href="#process/${shelf}/${esc(v.name)}">How this was made</a>${chosen ? '<span class="badge">Selected</span>' : ''}${versions}</div>
 </li>`;
 }
 
@@ -140,7 +148,7 @@ function shelfHtml(shelf, heading, lead) {
   const items = catalog[SHELF[shelf]];
   const groups = Object.entries(GROUPS).map(([kind, [title, text]]) => {
     const list = items.filter(i => i.versions[0].kind === kind);  // a card with a rendered version sits with the renders
-    return list.length ? `<section class="group"><h3>${title}</h3><p class="muted small">${text[shelf]}</p>
+    return list.length ? `<section class="group"><h3>${title}</h3><p class="small muted">${text[shelf]}</p>
       <ul class="grid">${list.map(i => card(shelf, i)).join('')}</ul></section>` : '';
   }).join('');
   return `<section class="shelf" aria-labelledby="h-${shelf}"><h2 id="h-${shelf}">${heading}</h2><p class="muted">${lead}</p>${groups}</section>`;
@@ -148,11 +156,10 @@ function shelfHtml(shelf, heading, lead) {
 
 function renderLibrary() {
   const c = configOf(selection.config);
-  main.innerHTML = `<div class="intro"><h1>Put an object into a video</h1>
-  <p class="muted">Choose a background and an object, then press Compose to walk the object around the scene with the keyboard.
-  Each card explains how it was made, and what was measured and what was guessed.</p>
-  <label class="config-pick">Processed by the config<select id="library-config">${configOptions(c.name)}</select></label>
-  <p class="small muted">${esc(c.description)} <a href="#configs/${esc(c.name)}">About this config</a></p></div>
+  main.innerHTML = `${intro('Library', `Every background and object, and how each was made: choose one of each, then press Compose to walk
+  the object around the scene with the keyboard. Each card says what was measured and what was guessed.`,
+  `<label class="field">Processed by the config<select id="library-config">${configOptions(c.name)}</select></label>
+  <p class="small muted">${esc(c.description)} <a href="#configs/${esc(c.name)}">About this config</a></p>`)}
   ${shelfHtml('bg', 'Backgrounds', 'The scene the object walks in.')}
   ${shelfHtml('obj', 'Objects', 'The thing that is put into the scene. Any object works on any background.')}`;
 }
@@ -193,11 +200,11 @@ main.addEventListener('focusout', e => { if (!e.target.closest('.card')?.contain
 // ---- Process ----
 
 const deg = x => `${x.toFixed(1)}°`;
-const facts = rows => `<dl class="facts">${rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+const withTruth = (shown, truth) => truth ? `${shown} <span class="muted">(true ${truth})</span>` : shown;  // an estimate beside the render's value
 const picture = (path, alt, cls = '') => `<figure class="${cls}"><img src="${url(path)}" alt="${esc(alt)}"></figure>`;
 let stepNo = 0;
 const step = (title, media, body) => `<section class="step"><div>${media}</div><div class="text">
-  <p class="num">Step ${++stepNo}</p><h3>${title}</h3>${body}</div></section>`;
+  <p class="small muted">Step ${++stepNo}</p><h3>${title}</h3>${body}</div></section>`;
 const p = text => `<p>${text}</p>`;
 
 function compare(exact, estimated, what, cls = '') {
@@ -269,7 +276,7 @@ function processBackground(item, v) {
   const confidence = v.confidence === 'low'
     ? 'The confidence is low: the horizon estimates disagree, so check the horizon by hand. The camera below is still the method’s own estimate.'
     : 'The confidence is high: the horizon estimates agree. It says nothing about the field of view.';
-  const vs = (a, b, f) => t && !v.camera_copied ? `${f(a)} <span class="muted">(true ${f(b)})</span>` : f(a);
+  const vs = (a, b, f) => withTruth(f(a), t && !v.camera_copied && f(b));
   out.push(step('Camera', picture(v.pictures.horizon, 'The scene with its horizon drawn as a line'),
     (!est ? p('The camera is placed in the scene, so these values are exact. The blue line is the horizon: where flat ground would meet the sky.') + p(LEVEL[v.complexity.level] ?? '')
       : v.camera_copied ? p('For this test the camera was copied from the render, so it is exact and only the light below is estimated. The blue line is the horizon.')
@@ -320,9 +327,9 @@ function processBackground(item, v) {
       (sh.sun_source === 'estimated'
         ? p(`Suns from every direction are tried; for each, the standing things in the depth cast shadows on the ground, and the sun whose shadows best cover the outlined ground wins. The blue arrow is where the object’s shadow will point${sh.true_angles ? ', the dashed white one the true direction from the render' : ''}. ${check[sh.sun_confidence] ?? ''}`)
         : p(`No direction was found (${esc(sh.sun_reason)}), so the object’s shadow starts in a default direction: set it with ; and ' on the stage.`)) +
-      facts([['Sun', sh.angles ? (sh.true_angles ? `${sun(sh.angles)} <span class="muted">(true ${sun(sh.true_angles)})</span>` : sun(sh.angles)) : 'not visible, default'],
+      facts([['Sun', sh.angles ? withTruth(sun(sh.angles), sh.true_angles && sun(sh.true_angles)) : 'not visible, default'],
         sh.angles && ['Confidence', sh.sun_confidence],
-        ['Shadow darkness', `${rgb(sh.shadow)}${sh.shadow_source === 'estimated' ? '' : ' (default)'}${sh.true_shadow ? ` <span class="muted">(true ${rgb(sh.true_shadow)})</span>` : ''}`]])));
+        ['Shadow darkness', withTruth(`${rgb(sh.shadow)}${sh.shadow_source === 'estimated' ? '' : ' (default)'}`, sh.true_shadow && rgb(sh.true_shadow))]])));
   }
 
   if (v.pictures.normals) out.push(step('Surface direction', picture(v.pictures.normals, 'Surface directions as colours'),
@@ -373,12 +380,12 @@ function processObject(item, v) {
 
 function renderProcess(shelf, name) {
   const found = find(shelf, name);
-  if (!found?.v) { main.innerHTML = `<div class="empty"><h1>Not in the catalogue</h1><p>No ${NOUN[shelf]} named <code>${esc(name)}</code>. <a href="#library">Back to the library</a></p></div>`; return; }
+  if (!found?.v) { main.innerHTML = `<div class="empty">${intro('Not in the catalogue', `No ${NOUN[shelf]} named <code>${esc(name)}</code>. <a href="#library">Back to the library</a>`)}</div>`; return; }
   const { item, v } = found, est = v.kind === 'estimated';
   stepNo = 0;
   const list = visible(item).includes(v) ? visible(item) : [...visible(item), v];
   const toggle = list.length > 1 ? `<div class="versions" role="group" aria-label="Version">${list.map(x =>
-    `<a class="button" href="#process/${shelf}/${esc(x.name)}"${x === v ? ' aria-current="page"' : ''}>${x.kind === 'exact' ? 'Rendered (exact)' : 'From video (estimated)'}</a>`).join('')}</div>` : '';
+    `<a class="button" href="#process/${shelf}/${esc(x.name)}"${x === v ? ' aria-current="page"' : ''}>${sentence(versionLabel(x))} (${x.kind === 'exact' ? 'exact' : 'estimated'})</a>`).join('')}</div>` : '';
   const lead = est
     ? (shelf === 'bg' ? 'Prepared from nothing but a video file. Everything the page needs is estimated from the pictures, step by step below.'
       : 'Cut out from a plain video with nothing else known: no mask, no size, no light.')
@@ -390,14 +397,14 @@ function renderProcess(shelf, name) {
     : (est ? `<code>${esc(v.source)}</code>. The object is filmed on its own, in front of a plain backdrop.` : `The rendered object on grey, a ${v.loop}-frame loop.`);
   const selected = selection[shelf] === v.name;
   main.innerHTML = `<a class="back" href="#library">Back to the library</a>
-  <div class="head"><div><p class="muted small">${NOUN[shelf][0].toUpperCase() + NOUN[shelf].slice(1)} · ${est ? 'from a plain video (estimated)' : 'rendered in Blender (exact)'}</p>
+  <div class="head"><div><p class="small muted">${sentence(NOUN[shelf])} · ${est ? 'from a plain video (estimated)' : 'rendered in Blender (exact)'}</p>
     <h1>${esc(item.title)}</h1><p class="lead muted">${lead}${by}</p></div>
     <div class="buttons">${toggle}<button type="button" id="use" aria-pressed="${selected}">${selected ? 'Selected' : `Use this ${NOUN[shelf]}`}</button></div></div>
   <section class="step"><figure><video src="${url(v.original)}" poster="${url(v.poster)}" controls muted loop playsinline ${reduceMotion ? '' : 'autoplay'}></video></figure>
-    <div class="text"><p class="num">Input</p><h3>${est ? 'The original video' : 'The render'}</h3><p>${original}</p></div></section>
+    <div class="text"><p class="small muted">Input</p><h3>${est ? 'The original video' : 'The render'}</h3><p>${original}</p></div></section>
   ${shelf === 'bg' ? processBackground(item, v) : processObject(item, v)}
   ${v.stage_times ? stageTimes(v.stage_times, `“${item.title}”`) : ''}
-  <section class="limits"><h2>What can go wrong here</h2><ul>${LIMITS[`${shelf}-${v.kind}`].map(l => `<li>${l}</li>`).join('')}</ul></section>`;
+  <section class="section limits"><h2>What can go wrong here</h2><ul>${LIMITS[`${shelf}-${v.kind}`].map(l => `<li>${l}</li>`).join('')}</ul></section>`;
   document.getElementById('use').addEventListener('click', () => {
     if (v.config && v.config !== selection.config) chooseConfig(v.config);
     choose(shelf, v.name); renderProcess(shelf, name); document.getElementById('use').focus(); });
@@ -433,7 +440,6 @@ try {
   route();
 } catch (e) {
   route();
-  main.innerHTML = `<div class="empty"><h1>No catalogue yet</h1>
-  <p>The studio reads <code>data/catalog/catalog.json</code>, which could not be loaded (${esc(e.message)}).</p>
-  <p>From the repository root, build it and reload this page:</p><p><code>.venv/bin/python tools/build_catalog.py</code></p></div>`;
+  main.innerHTML = `<div class="empty">${intro('No catalogue yet', `The studio reads <code>data/catalog/catalog.json</code>, which could not
+  be loaded (${esc(e.message)}). From the repository root, build it and reload this page:`, commandBox('.venv/bin/python tools/build_catalog.py'))}</div>`;
 }

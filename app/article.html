@@ -27,7 +27,7 @@
 browser, live, with its shadow and behind the tree. What each step does, why it is there, how we measure it, and what we would
 change.</p>
 
-<nav class="toc" aria-label="Contents">
+<nav class="toc card-box" aria-label="Contents">
   <h2>Contents</h2>
   <ol>
     <li><a href="#inputs">The two videos we start from</a></li>
@@ -110,7 +110,7 @@ in order:</p>
 output; the same pictures, for every background and object, are in the website's
 <a href="index.html#process/bg/default.park-v1">Library</a>.</p>
 
-<article class="stage-step" id="s-plate">
+<article class="section" id="s-plate">
 <h3>Clean plate</h3>
 <figure><img src="article/plate.jpg" alt="The park with no moving things: grass, bench, tree, buildings" loading="lazy" width="960" height="540">
 <figcaption>The clean plate: for each pixel, the middle value (median) of 30 frames spread over the video.</figcaption></figure>
@@ -119,7 +119,7 @@ passes through, and averages away noise. The stage also packs the video into the
 frame number drawn below each frame so the page always knows exactly which frame is on screen.</p>
 </article>
 
-<article class="stage-step" id="s-camera">
+<article class="section" id="s-camera">
 <h3>Camera</h3>
 <figure><img src="article/camera.jpg" alt="The plate with a solid blue line a little below a dashed white line at the edge of the grass" loading="lazy" width="960" height="540">
 <figcaption>The horizon of the estimated camera (blue) and of the true one (dashed white).</figcaption></figure>
@@ -133,9 +133,9 @@ horizon line follows from these. The default method combines two depth models,
 picture is too big and too near. The camera is the weakest stage we have; more on that <a href="#evaluation">in the evaluation</a>.</p>
 </article>
 
-<article class="stage-step" id="s-light">
+<article class="section" id="s-light">
 <h3>Light over time</h3>
-<figure class="chart-figure"><img src="article/light.svg" alt="A line at 1.0 that dips to about 0.6 around frame 75 and comes back to 1.0" loading="lazy" width="640" height="220">
+<figure><img class="chart" src="article/light.svg" alt="A line at 1.0 that dips to about 0.6 around frame 75 and comes back to 1.0" loading="lazy" width="640" height="220">
 <figcaption>Ground brightness per frame, relative to the first frame, estimated on the "lawn as a cloud passes" clip.</figcaption></figure>
 <p><b>Why:</b> if a cloud passes over the scene, the fox must darken with it. The stage measures how bright the ground is in each
 frame against the clean plate, relative to the first frame. On the park the light does not change, so the stage writes one word, "constant", and the
@@ -144,7 +144,7 @@ the ground drops to 0.59 of its brightness at frame 75. Against the truth, the e
 that clip.</p>
 </article>
 
-<article class="stage-step" id="s-rows">
+<article class="section" id="s-rows">
 <h3>Ground rows: what is in front of what</h3>
 <figure><img src="article/rows.jpg" alt="A grey picture: the grass gets darker towards the horizon; the bench and the tree trunk have the grey of the ground where they stand" loading="lazy" width="960" height="540">
 <figcaption>Each pixel as the screen row where the ground is equally far away. The sky and the far background are black.</figcaption></figure>
@@ -155,7 +155,7 @@ pixel's row is nearer than the fox's foot row. This needs no camera at all, so a
 from the two depth models, each bent to match the ground.</p>
 </article>
 
-<article class="stage-step" id="s-shadow">
+<article class="section" id="s-shadow">
 <h3>Shadow: the sun's direction and the shadow's darkness</h3>
 <figure><img src="article/shadow.jpg" alt="The plate with dark patches outlined in pink and two arrows pointing left, a blue one and a dashed white one" loading="lazy" width="960" height="540">
 <figcaption>The dark ground the stage found (pink outlines), and the way a shadow will point: estimated (blue) and true (dashed white).</figcaption></figure>
@@ -165,7 +165,7 @@ things, best cover those dark patches. It also measures how dark a shadow is (sh
 the park). On the park its sun is 7° off in compass direction and about 10° off in height.</p>
 </article>
 
-<article class="stage-step" id="s-gbuffer">
+<article class="section" id="s-gbuffer">
 <h3>Surface directions of the background</h3>
 <figure><img src="article/normals.jpg" alt="The scene in false colours: the grass one colour, the bench and tree in others, the sky black" loading="lazy" width="960" height="540">
 <figcaption>Which way each surface faces, as colour (red, green, blue for right, up, towards the camera). Black: nothing to relight.</figcaption></figure>
@@ -173,7 +173,7 @@ the park). On the park its sun is 7° off in compass direction and about 10° of
 the fox's. For that the page needs to know which way each surface faces. The stage works this out from the depth.</p>
 </article>
 
-<article class="stage-step" id="s-depth">
+<article class="section" id="s-depth">
 <h3>Depth</h3>
 <figure><img src="article/depth.jpg" alt="A grey picture: near grass white, far grass and trees darker, the sky black" loading="lazy" width="960" height="540">
 <figcaption>Distance from the camera, near is bright. The two depth models' outputs, each tied to the flat ground, then averaged.</figcaption></figure>
@@ -182,7 +182,7 @@ turned. Where the ground rows above cannot be used, the page also falls back to 
 exact depth, this depth puts 94.1 % of the pixels of things in the way on the correct side of the fox.</p>
 </article>
 
-<article class="stage-step" id="s-matte">
+<article class="section" id="s-matte">
 <h3>Cut-out of the object</h3>
 <div class="trio">
   <figure><img src="article/cutout.jpg" alt="The fox on a checkerboard" loading="lazy" width="512" height="512"><figcaption>The cut-out, over a checkerboard where it is see-through.</figcaption></figure>
@@ -198,15 +198,15 @@ is, from the given height. All frames go into one picture, so the page loads one
 exact cut-out, the edge band is 13.4 of 255 off on this fox, on average.</p>
 </article>
 
-<article class="stage-step" id="s-normals">
+<article class="section" id="s-normals">
 <h3>Surface directions of the object</h3>
-<figure class="square-figure"><img src="article/obj-normals.jpg" alt="The fox in false colours showing which way its body faces" loading="lazy" width="512" height="512">
+<figure class="square"><img src="article/obj-normals.jpg" alt="The fox in false colours showing which way its body faces" loading="lazy" width="512" height="512">
 <figcaption>Which way each part of the fox faces, as colour, estimated from the cut-out by a small Depth Anything V2 model.</figcaption></figure>
 <p><b>Why:</b> when the viewer turns the light, the side of the fox facing the new light should get brighter and the other side
 darker. That needs to know which way each pixel of the fox faces.</p>
 </article>
 
-<article class="stage-step" id="s-final">
+<article class="section" id="s-final">
 <h3>The page puts it together</h3>
 <figure><video src="article/composite.mp4" muted loop playsinline autoplay preload="metadata" poster="article/composite.jpg" aria-label="The fox walking on the park lawn with its shadow"></video>
 <figcaption>The live page, captured frame by frame along a scripted walk. Everything in it was estimated from the two videos.</figcaption></figure>
@@ -349,7 +349,7 @@ right standard one. We removed the rule. Now each config shows its own method's 
 camera is worse on the park than the standard one was (its focal length error, over the five clips, went from 18.9 % to 33.6 %).</p>
 <p>Today's scores, over the five test clips (lower is better):</p>
 <div class="table-wrap">
-<table class="story-table">
+<table>
   <caption>Camera and final picture, bench v1. GeoCalib's means are over two clips (park, meadow): it fails on the three lawns.</caption>
   <thead><tr><th scope="col">score</th><th scope="col">Default</th><th scope="col">MoGe-2</th><th scope="col">GeoCalib</th><th scope="col">Depth Pro 2</th></tr></thead>
   <tbody>
@@ -452,7 +452,7 @@ fox's box in yellow.</p>
 </ul>
 </section>
 
-<section class="credits" id="credits">
+<section class="section" id="credits">
 <h2>Models and tools</h2>
 <p class="small muted">Models: <a href="https://github.com/ZhengPeng7/BiRefNet">BiRefNet</a> (<a href="https://arxiv.org/abs/2401.03407">paper</a>),
 <a href="https://github.com/apple/ml-depth-pro">Apple Depth Pro</a> (<a href="https://arxiv.org/abs/2410.02073">paper</a>),

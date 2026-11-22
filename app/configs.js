@@ -1,6 +1,6 @@
 // The Configs and Compare views: every config's methods, cost, real-time verdict and scores (catalog.configs, made by
 // tools/build_catalog.py from configs/, data/runs/ and results/). Score explanations come from docs/EVALUATION.md.
-import { esc, commandBox, runName, getCatalog } from './app.js';
+import { esc, commandBox, runName, getCatalog, sentence, kindLabel, intro, facts, table } from './app.js';
 
 let catalog = null;
 const STAGES = { plate: 'Clean plate', camera: 'Camera', light: 'Light over time', rows: 'Ground rows', shadow: 'Light direction',
@@ -19,13 +19,15 @@ const caseName = c => {  // the cost case by the titles the Library shows; a liv
   return c?.kind === 'live' ? `“${bg}”` : `“${bg}” and “${title(getCatalog().objects, k.object)}”`;
 };
 const scoreHelp = key => esc(`${key}: ${catalog.scores[key].text} (${catalog.scores[key].better} is better)`);
-const stageName = s => (STAGES[s] ?? s).toLowerCase();
-const sentence = t => t[0].toUpperCase() + t.slice(1);
+const stageTitle = s => STAGES[s] ?? s;
+const stageName = s => stageTitle(s).toLowerCase();
+const device = d => d === 'cpu' ? 'CPU' : d === 'cuda' ? 'GPU' : d ? esc(d) : '–';
 const list = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
 // "the laptop (Intel …)" for the machine the local stages ran on, "the cluster (… L40S)" for the cluster's.
+const ranOn = r => `the ${r.runtime === 'local' ? 'laptop' : r.runtime} (${r.machine})`;
 function place(c, machine) {
   const r = c.cost?.stages.find(s => s.machine === machine);
-  return r ? `the ${r.runtime === 'local' ? 'laptop' : r.runtime} (${machine})` : machine;
+  return r ? ranOn(r) : machine;
 }
 
 // The real-time verdict in plain words: a bold head, the reason with the numbers that decide it and the machine each was
@@ -71,43 +73,41 @@ function preparation(c) {
 }
 
 function methods(c) {
-  const rows = c.stages.map(s => `<li><span class="muted">${STAGES[s.stage] ?? s.stage}</span> <code>${esc(s.method)}</code>${
-    s.runtime !== 'local' ? ` <span class="small muted">on ${esc(s.runtime)}</span>` : ''}${s.differs ? ' <strong class="changed">changed</strong>' : ''}</li>`);
-  if (c.live) rows.push(`<li><span class="muted">Cut-out</span> <code>${esc(c.live.method)}</code> <span class="small muted">live, in the browser</span> <strong class="changed">changed</strong></li>`);
+  const changed = ' <span class="badge">changed</span>';
+  const rows = c.stages.map(s => `<li><span class="muted">${esc(stageTitle(s.stage))}</span> <code>${esc(s.method)}</code>${
+    s.runtime !== 'local' ? ` <span class="muted">on ${esc(s.runtime)}</span>` : ''}${s.differs ? changed : ''}</li>`);
+  if (c.live) rows.push(`<li><span class="muted">Cut-out</span> <code>${esc(c.live.method)}</code> <span class="muted">live, in the browser</span>${changed}</li>`);
   return `<ul class="methods">${rows.join('')}</ul>`;
 }
 
 function stageTable(c) {
   const records = Object.fromEntries((c.cost?.stages ?? []).map(r => [r.stage, r]));
-  const cell = x => x === null || x === undefined ? '–' : x;
   const rows = c.stages.map(s => {
     const r = records[s.stage], params = Object.keys(s.params ?? {}).length ? JSON.stringify(s.params) : '–';
-    return `<tr><th scope="row">${STAGES[s.stage] ?? s.stage}</th><td><code>${esc(s.method)}</code></td><td><code>${esc(params)}</code></td>
+    return `<tr><th scope="row">${esc(stageTitle(s.stage))}</th><td><code>${esc(s.method)}</code></td><td><code>${esc(params)}</code></td>
       <td>${r ? time(r.seconds) : `not run${s.runtime !== 'local' ? ` (${esc(s.runtime)})` : ''}`}</td><td>${r?.seconds_per_frame ? time(r.seconds_per_frame) : '–'}</td>
-      <td>${r ? memory(r.peak_mb) : '–'}</td><td>${cell(r?.device)}</td></tr>`;
+      <td>${r ? memory(r.peak_mb) : '–'}</td><td>${device(r?.device)}</td></tr>`;
   });
   const key = c.result?.real_time.object_stages['live chroma key']?.seconds_per_frame;
   if (c.live) rows.push(`<tr><th scope="row">Cut-out</th><td><code>${esc(c.live.method)}</code></td><td><code>${esc(JSON.stringify(c.live.params))}</code></td>
     <td colspan="4">on every frame in the browser: ${key ? `${time(key)} per frame` : 'not measured'}</td></tr>`);
-  return `<div class="table-wrap"><table class="stages"><caption>Every stage for ${esc(caseName(c))}${c.cost ? ` on ${esc(c.cost.machines.join(' and '))}` : ''}</caption>
-    <thead><tr><th scope="col">Stage</th><th scope="col">Method</th><th scope="col">Settings</th><th scope="col">Seconds</th>
-    <th scope="col">Per frame</th><th scope="col">Memory</th><th scope="col">Device</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  return table(`Every stage for ${esc(caseName(c))}${c.cost ? ` on ${esc(c.cost.machines.join(' and '))}` : ''}`,
+    ['Stage', 'Method', 'Settings', 'Seconds', 'Per frame', 'Memory', 'Device'], `<tbody>${rows.join('')}</tbody>`, 'stages');
 }
 
 // One run's time per stage (the Library's item page): seconds, per frame, device, where it ran, and the total.
 export function stageTimes(rows, what) {
-  const where = r => `the ${r.runtime === 'local' ? 'laptop' : r.runtime} (${r.machine})`;
-  return `<section class="limits"><h2>Time per stage</h2><div class="table-wrap"><table class="stages"><caption>Preparing ${esc(what)} with this config</caption>
-    <thead><tr><th scope="col">Stage</th><th scope="col">Seconds</th><th scope="col">Per frame</th><th scope="col">Device</th><th scope="col">Ran on</th></tr></thead>
-    <tbody>${rows.map(r => `<tr><th scope="row">${STAGES[r.stage] ?? esc(r.stage)}</th><td>${time(r.seconds)}</td>
-      <td>${r.seconds_per_frame ? time(r.seconds_per_frame) : '–'}</td><td>${r.device === 'cpu' ? 'CPU' : r.device === 'cuda' ? 'GPU' : esc(r.device)}</td><td>${esc(where(r))}</td></tr>`).join('')}</tbody>
-    <tfoot><tr><th scope="row">Total</th><td colspan="4">${time(rows.reduce((t, r) => t + r.seconds, 0))}</td></tr></tfoot></table></div></section>`;
+  return `<section class="section"><h2>Time per stage</h2>${table(`Preparing ${esc(what)} with this config`,
+    ['Stage', 'Seconds', 'Per frame', 'Device', 'Ran on'],
+    `<tbody>${rows.map(r => `<tr><th scope="row">${esc(stageTitle(r.stage))}</th><td>${time(r.seconds)}</td>
+      <td>${r.seconds_per_frame ? time(r.seconds_per_frame) : '–'}</td><td>${device(r.device)}</td><td>${esc(ranOn(r))}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><th scope="row">Total</th><td colspan="4">${time(rows.reduce((t, r) => t + r.seconds, 0))}</td></tr></tfoot>`, 'stages')}</section>`;
 }
 
 function card(c) {
   const result = c.result;
-  const scores = result ? `<dl class="facts scores">${HEADLINE.map(([k, label, unit = '']) =>
-    `<dt title="${scoreHelp(k)}">${label}</dt><dd>${num(result.summary[k])}${result.summary[k] === null ? '' : unit}</dd>`).join('')}</dl>
+  const scores = result ? `${facts(HEADLINE.map(([k, label, unit = '']) =>
+    [`<span title="${scoreHelp(k)}">${label}</span>`, `${num(result.summary[k])}${result.summary[k] === null ? '' : unit}`]))}
     <p class="small muted">Bench ${esc(result.bench)}, ${esc(result.date)}. <a href="#compare">All scores</a></p>`
     : `<p class="small">${c.untested ? 'Untested: its methods have never run, so there are no scores yet.' : 'No scores yet.'} To score it, with a page server running:</p>
        ${commandBox(`.venv/bin/python tools/evaluate.py --config ${c.name} --port 8000`)}`;
@@ -116,8 +116,8 @@ function card(c) {
     ? `prep/.venv/bin/python prep/run.py --config ${c.name} --background ${bg}${c.kind === 'prepared' ? ` --object ${obj}` : ''}` : null;
   const cost = !make ? `<p>${preparation(c)}</p>`
     : `<p class="small">Not prepared for ${esc(caseName(c))} yet. To make it, run from the repository root:</p>${commandBox(make)}`;
-  return `<li class="config" id="config-${esc(c.name)}">
-  <div class="config-head"><h2>${esc(c.title)}</h2><span class="badge">${c.kind === 'live' ? 'Live' : 'Prepared'}</span>${c.untested ? '<span class="badge quiet">Untested</span>' : ''}</div>
+  return `<li class="config card-box" id="config-${esc(c.name)}">
+  <div class="config-head"><h2>${esc(c.title)}</h2><span class="badge">${kindLabel(c)}</span>${c.untested ? '<span class="badge quiet">Untested</span>' : ''}</div>
   <p class="muted">${esc(c.description)}</p>
   <h3>Methods</h3>${methods(c)}
   <h3>Scores</h3>${scores}
@@ -134,10 +134,9 @@ let opened = null;
 export function renderConfigs(main, name) {
   catalog = getCatalog();
   opened = name;
-  main.innerHTML = `<div class="intro"><h1>Configs</h1>
-  <p class="muted">A config names the method of every step that turns a video into something the page can show. <b>Prepared</b> configs do
+  main.innerHTML = `${intro('Configs', `A config names the method of every step that turns a video into something the page can show. <b>Prepared</b> configs do
   every step ahead of time; <b>Live</b> configs cut the object out on every frame in the browser, from a camera or a video. Each card
-  says what the steps cost on the machine that ran them and whether the config keeps up with the video.</p></div>
+  says what the steps cost on the machine that ran them and whether the config keeps up with the video.`)}
   <ul class="configs">${catalog.configs.map(card).join('')}</ul>`;
   if (name) document.getElementById(`config-${name}`)?.scrollIntoView();
 }
@@ -167,18 +166,17 @@ export function renderCompare(main) {
   catalog = getCatalog();
   const scored = catalog.configs.filter(c => c.result), base = scored.find(c => c.name === 'default') ?? scored[0];
   const missing = catalog.configs.filter(c => !c.result);
-  if (!base) { main.innerHTML = '<div class="empty"><h1>Compare</h1><p>No result files yet: run <code>tools/evaluate.py</code>.</p></div>'; return; }
+  if (!base) { main.innerHTML = `<div class="empty">${intro('Compare', 'No result files yet: run <code>tools/evaluate.py</code>.')}</div>`; return; }
   const keys = Object.keys(catalog.scores);
-  const head = `<tr><th scope="col">Score</th>${scored.map(c => `<th scope="col"><a href="#configs/${esc(c.name)}">${esc(c.title)}</a><br><span class="small muted">${c.kind === 'live' ? 'Live' : 'Prepared'}</span></th>`).join('')}</tr>`;
+  const head = ['Score', ...scored.map(c => `<th scope="col"><a href="#configs/${esc(c.name)}">${esc(c.title)}</a><br><span class="muted">${kindLabel(c)}</span></th>`)];
   const body = GROUPS.map(([title, prefixes]) => `<tbody><tr class="group"><th scope="rowgroup" colspan="${scored.length + 1}">${title}</th></tr>${
     keys.filter(k => prefixes.includes(k.split('.')[0])).map(k => `<tr><th scope="row"><code>${esc(k)}</code>
-      <span class="small muted">${catalog.scores[k].better === 'lower' ? 'Lower' : 'Higher'} is better: ${esc(catalog.scores[k].text)}.</span></th>${scored.map(c => cell(c, k, base)).join('')}</tr>`).join('')}</tbody>`).join('')
+      <span class="muted">${catalog.scores[k].better === 'lower' ? 'Lower' : 'Higher'} is better: ${esc(catalog.scores[k].text)}.</span></th>${scored.map(c => cell(c, k, base)).join('')}</tr>`).join('')}</tbody>`).join('')
     + `<tbody><tr class="group"><th scope="rowgroup" colspan="${scored.length + 1}">Real time</th></tr>
-      <tr><th scope="row">Verdict <span class="small muted">Only a live config whose key and page both fit in one video frame is real time; it holds for the machine named.</span></th>
+      <tr><th scope="row">Verdict <span class="muted">Only a live config whose key and page both fit in one video frame is real time; it holds for the machine named.</span></th>
       ${scored.map(c => `<td>${verdict(c, true)}</td>`).join('')}</tr></tbody>`;
-  main.innerHTML = `<div class="intro"><h1>Compare</h1>
-  <p class="muted">Every config with a result file on bench ${esc(catalog.bench)}, against ${esc(base.title)}. ▲ marks the better side and ▼ the worse,
-  using which way is better for each score. Choose a number to open its case with that config on the Stage.</p>
-  ${missing.length ? `<p class="small muted">No results yet: ${missing.map(c => `<a href="#configs/${esc(c.name)}">${esc(c.title)}</a>`).join(', ')}.</p>` : ''}</div>
-  <div class="table-wrap"><table class="compare-table"><thead>${head}</thead>${body}</table></div>`;
+  main.innerHTML = `${intro('Compare', `Every config with a result file on bench ${esc(catalog.bench)}, against ${esc(base.title)}. ▲ marks the better side and ▼ the worse,
+  using which way is better for each score. Choose a number to open its case with that config on the Stage.`,
+  missing.length ? `<p class="small muted">No results yet: ${missing.map(c => `<a href="#configs/${esc(c.name)}">${esc(c.title)}</a>`).join(', ')}.</p>` : '')}
+  ${table('', head, body, 'compare-table')}`;
 }
