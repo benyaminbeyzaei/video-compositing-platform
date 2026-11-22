@@ -134,7 +134,7 @@ if (opt.shots) {
   check(card(FAKE).text.includes('Untested') && card(FAKE).verdict.includes('never run') && card(FAKE).text.includes(`prep/run.py --config ${FAKE}`),
     'an untested config says so and shows the command to run it');
   await page.click('#config-default summary');
-  check(await page.$$eval('#config-default table.stages tbody tr', rs => rs.length) === 9, 'opening a card shows the table of its nine stages');
+  check(await page.$$eval('#config-default table.stages tbody tr', rs => rs.length) === 10, 'opening a card shows the table of its ten stages');
 
   // Compare: default against depth-fit, same camera rows, different depth rows, the better side the right way round.
   await page.goto(base + '#compare');

@@ -472,12 +472,13 @@ def configs(runs, settings):
         result_file = ROOT / 'results' / f'{f.stem}.{settings["bench"]}.json'
         result = json.loads(result_file.read_text()) if result_file.exists() else None
         run_files = sorted(RUNS.glob(f'{f.stem}/*/run.json'))
-        resolved = (result or {}).get('resolved') or (json.loads(run_files[0].read_text())['resolved'] if run_files else None)
+        # the newest run's config first: a result on an older bench may predate a stage (movers, plan 041)
+        resolved = (json.loads(run_files[-1].read_text())['resolved'] if run_files else None) or (result or {}).get('resolved')
         stages = (resolved or {}).get('stages') or resolve(raw, default or {s: {**e, 'runtime': 'local'} for s, e in raw['stages'].items()})
         if default is None:
             default = stages
         given = raw.get('stages', {})
-        rows = [{'stage': s, **e, 'differs': s in given and (e['method'] != default[s]['method'] or e['runtime'] != default[s]['runtime']
+        rows = [{'stage': s, **e, 'differs': s in given and (s not in default or e['method'] != default[s]['method'] or e['runtime'] != default[s]['runtime']
                                                             or any(e['params'].get(k) != default[s]['params'].get(k) for k in given[s].get('params', {})))}
                 for s, e in stages.items()]
         records = []
