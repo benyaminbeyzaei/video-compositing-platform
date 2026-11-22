@@ -66,14 +66,19 @@ video, with park-v1's object video (the same fox), and scored only on what has t
   against one fixed depth picture), the cut-out (the same object video as park-v1's case).
 
 The pipeline assumes a fixed camera (one clean plate as a median over time, one camera per video), so bad numbers on
-the dolly and pull-back are the expected result, not a bug. The v2 summary averages over more clips than v1's, so a v1
+the dolly and pull-back are the expected result, not a bug. How it shows (plan 038's first runs): on park-movers-v1
+every config's final-picture box is within 3 % of its park-v1 number, since the median removes the movers; on the dolly and pull-back
+the clean plate smears the tree and the bench, the camera errors grow, and the default's overlap error goes from 4.2 to 6.2 (dolly) and
+13.1 (pull-back). The plate's camera-motion check does not warn: it finds whole-picture shifts (phase correlation), and a dolly
+or a sideways move with parallax gives at most 2.2 px of shift. The v2 summary averages over more clips than v1's, so a v1
 and a v2 number are never compared.
 
 ## The result file
 
 Top level: `config` and `resolved` (the config with every stage filled in), `bench`, `versions` (each stage method's
 `VERSION`), `date`, `machine` (CPU, cores, memory, GPU of the machine that ran the scores). Then `cases` (per case:
-`stages`, `end_to_end`, `cost`, and the `runs` used), `summary` (one number per score below, over the cases) and
+`stages`, `end_to_end`, `cost`, and the `runs` used; `cost.stages` has one row per stage of each run: the video, seconds,
+seconds per frame where it applies, memory, device and machine), `summary` (one number per score below, over the cases) and
 `real_time`. A case whose runs `prep/run.py` cannot make (a method's own output that breaks a later stage) keeps only
 `error` and adds nothing to the summary, so that config's means are over fewer cases.
 

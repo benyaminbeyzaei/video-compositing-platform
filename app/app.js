@@ -1,7 +1,7 @@
 // The studio client: Library, Process, Configs, Stage and Compare views over data/catalog/catalog.json (tools/build_catalog.py).
 // Every number shown comes from the catalogue or is quoted from docs/REPORT.md, prep/README.md or render/README.md.
 import { renderStage } from './stage.js';
-import { renderConfigs, renderCompare } from './configs.js';
+import { renderConfigs, renderCompare, stageTimes } from './configs.js';
 
 const main = document.getElementById('main');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -396,6 +396,7 @@ function renderProcess(shelf, name) {
   <section class="step"><figure><video src="${url(v.original)}" poster="${url(v.poster)}" controls muted loop playsinline ${reduceMotion ? '' : 'autoplay'}></video></figure>
     <div class="text"><p class="num">Input</p><h3>${est ? 'The original video' : 'The render'}</h3><p>${original}</p></div></section>
   ${shelf === 'bg' ? processBackground(item, v) : processObject(item, v)}
+  ${v.stage_times ? stageTimes(v.stage_times, `“${item.title}”`) : ''}
   <section class="limits"><h2>What can go wrong here</h2><ul>${LIMITS[`${shelf}-${v.kind}`].map(l => `<li>${l}</li>`).join('')}</ul></section>`;
   document.getElementById('use').addEventListener('click', () => {
     if (v.config && v.config !== selection.config) chooseConfig(v.config);

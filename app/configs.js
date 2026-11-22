@@ -94,6 +94,16 @@ function stageTable(c) {
     <th scope="col">Per frame</th><th scope="col">Memory</th><th scope="col">Device</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
+// One run's time per stage (the Library's item page): seconds, per frame, device, where it ran, and the total.
+export function stageTimes(rows, what) {
+  const where = r => `the ${r.runtime === 'local' ? 'laptop' : r.runtime} (${r.machine})`;
+  return `<section class="limits"><h2>Time per stage</h2><div class="table-wrap"><table class="stages"><caption>Preparing ${esc(what)} with this config</caption>
+    <thead><tr><th scope="col">Stage</th><th scope="col">Seconds</th><th scope="col">Per frame</th><th scope="col">Device</th><th scope="col">Ran on</th></tr></thead>
+    <tbody>${rows.map(r => `<tr><th scope="row">${STAGES[r.stage] ?? esc(r.stage)}</th><td>${time(r.seconds)}</td>
+      <td>${r.seconds_per_frame ? time(r.seconds_per_frame) : '–'}</td><td>${r.device === 'cpu' ? 'CPU' : r.device === 'cuda' ? 'GPU' : esc(r.device)}</td><td>${esc(where(r))}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><th scope="row">Total</th><td colspan="4">${time(rows.reduce((t, r) => t + r.seconds, 0))}</td></tr></tfoot></table></div></section>`;
+}
+
 function card(c) {
   const result = c.result;
   const scores = result ? `<dl class="facts scores">${HEADLINE.map(([k, label, unit = '']) =>

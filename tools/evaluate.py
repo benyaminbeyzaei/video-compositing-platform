@@ -145,11 +145,11 @@ def cached(path, make):
 
 # ---- cost and the real-time verdict ----
 def stage_costs(run):
-    """Per stage of a run (its run.json): seconds, seconds per frame where it applies, peak memory (and GPU memory on a
+    """Per stage of a run (its run.json): the video, seconds, seconds per frame where it applies, peak memory (and GPU memory on a
     GPU), device, machine."""
     keep = ("stage", "method", "runtime", "seconds", "seconds_per_frame", "frames", "peak_mb", "gpu_peak_mb", "gpu_process_mb",
             "device", "machine")
-    return [{k: r[k] for k in keep if k in r} for r in read(f"{run}/run.json")["cost"]["stages"]]
+    return [{"video": Path(run).name} | {k: r[k] for k in keep if k in r} for r in read(f"{run}/run.json")["cost"]["stages"]]
 
 
 def bench_page(query, port):

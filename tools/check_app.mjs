@@ -95,6 +95,11 @@ if (opt.shots) {
   check(await page.$eval('#compose', a => a.getAttribute('aria-disabled') === 'false' && a.getAttribute('href') === '#stage/park-v1/park-v1/default'),
     'Enter selects a background and an object; Compose is enabled');
   for (const view of STEPS) { await page.goto(base + '#' + view); await page.waitForSelector('.step'); await page.waitForTimeout(300); }
+  for (const view of ['process/bg/default.park-v1', 'process/obj/default.park-v1-obj']) {  // a run's time per stage, the machine named
+    await page.goto(base + '#' + view);
+    const times = await page.textContent('table.stages:has(caption:text("with this config"))');
+    check(/Total/.test(times) && /the (cluster|laptop) \(/.test(times), `${view} shows the time of every stage and the total`);
+  }
   // The Library follows the config chosen at the top: the park card shows that config's run, or the command to make it.
   await page.goto(base + '#library');
   await page.selectOption('#library-config', 'depth-fit');
