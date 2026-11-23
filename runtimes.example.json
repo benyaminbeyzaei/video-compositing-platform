@@ -2,6 +2,7 @@
   "cluster": {
     "helper": "../../.ai/bin/cluster.sh",
     "ssh_host": "mlp",
+    "live_tier": "paid",
     "setup": "source ~/vc/envs/prep/bin/activate && export HF_HOME=~/.cache/huggingface TORCH_HOME=~/.cache/torch",
     "time": "01:00:00",
     "mem": "32G",
