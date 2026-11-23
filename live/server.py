@@ -7,7 +7,7 @@ serves, with the token as "Authorization: Bearer <token>":
   GET /health   {"gpu", "idle_s", "left_s", "client"}
   GET /stream   WebSocket. Up: JSON text {"type": "open", "method": <name>, "request": {...}}, {"type": "keys",
                 "keys": [codes], "t": <client ms>}, {"type": "ping", "t": ...}. Down: {"type": "hello", "kind", "version",
-                "fps", "open_ms", and what the method's open returned, such as "object_height"} or {"type": "error", "message"} and {"type": "pong", "t"} as text, and one binary message per picture: a JSON header line
+                "fps", "open_ms", and what the method's open returned, such as "object_height"} or {"type": "error", "message"}, {"type": "loading", "message"} (an open waits for the models' preload) and {"type": "pong", "t"} as text, and one binary message per picture: a JSON header line
                 {"frame", "sent", "key_t", "timings"}, a newline, then a JPEG (encode()).
 It exits after --idle seconds without a client and after --limit seconds in all.
 """
@@ -41,15 +41,16 @@ def load_method(name):
     return module
 
 
-def encode(picture, kind, normals=None, quality=85):
-    """One JPEG. object_layer: the RGBA tile as premultiplied colour on the left and alpha as grey in the middle, then,
-    when the method gave them, its normals (HxWx3 uint8, n * 0.5 + 0.5 in world coordinates, not premultiplied)."""
-    if kind == 'object_layer':
+def encode(picture, kind, quality=85):
+    """One JPEG. object_layer: the RGBA tile as premultiplied colour on the left and alpha as grey on the right; or a
+    method's own array, already packed (live/README.md: colour | alpha | normals), sent as it is."""
+    if isinstance(picture, np.ndarray):
+        picture = Image.fromarray(picture)
+    elif kind == 'object_layer':
         a = np.asarray(picture.convert('RGBA'), dtype=np.uint16)
         alpha = a[..., 3:]
         colour = (a[..., :3] * alpha // 255).astype(np.uint8)
-        panels = [colour, np.repeat(alpha, 3, axis=2).astype(np.uint8)] + ([np.asarray(normals, np.uint8)] if normals is not None else [])
-        picture = Image.fromarray(np.concatenate(panels, axis=1))
+        picture = Image.fromarray(np.concatenate([colour, np.repeat(alpha, 3, axis=2).astype(np.uint8)], axis=1))
     out = io.BytesIO()
     picture.convert('RGB').save(out, 'JPEG', quality=quality)
     return out.getvalue()
@@ -72,6 +73,28 @@ class Live:
         self.client = None  # the one connected WebSocket; a new one replaces it
         self.gpu = gpu_name()
         self.done = asyncio.Event()
+        self.preloaded = None  # the task running every method's preload(), started with the server
+
+    @staticmethod
+    def preload(where):
+        """Each method's optional preload() (loading a model), once when the program starts, so a first open is quick."""
+        for p in sorted(METHODS.glob('[a-z]*.py')):
+            try:
+                t = time.perf_counter()
+                method = load_method(p.stem)
+                if hasattr(method, 'preload'):
+                    method.preload()
+                    print(f'preloaded {p.stem} {where} in {time.perf_counter() - t:.1f} s', flush=True)
+            except Exception as e:  # its open will show the reason
+                print(f'preload of {p.stem} failed: {type(e).__name__}: {e}', flush=True)
+
+    async def preload_all(self):
+        """First a separate process preloads, so the files come into the OS cache: torch's libraries are gigabytes on the
+        cluster's network disk, and loading them here directly holds Python's lock for minutes (no answers meanwhile).
+        Then the same here, from the cache, in seconds."""
+        p = await asyncio.create_subprocess_exec(sys.executable, __file__, '--preload-only')
+        await p.wait()
+        await asyncio.to_thread(self.preload, 'in the program')
 
     def allowed(self, request):
         given = request.headers.get('Authorization', '').removeprefix('Bearer ')
@@ -104,6 +127,9 @@ class Live:
                         sender.cancel()
                     try:
                         opened = time.perf_counter()
+                        if not self.preloaded.done():  # the models are still loading (preload): say so, then wait
+                            await ws.send_json({'type': 'loading', 'message': 'loading the model on the GPU'})
+                            await self.preloaded
                         method = load_method(m['method'])
                         info = await asyncio.to_thread(method.open, m.get('request', {})) or {}
                         info['open_ms'] = round((time.perf_counter() - opened) * 1000)
@@ -137,9 +163,9 @@ class Live:
             keys, key_t = list(held['keys']), held['key_t']
             a = time.perf_counter()
             try:
-                picture, timings, *normals = await asyncio.to_thread(method.step, n / fps, keys)
+                picture, timings = await asyncio.to_thread(method.step, n / fps, keys)
                 b = time.perf_counter()
-                data = await asyncio.to_thread(encode, picture, method.KIND, *normals)
+                data = await asyncio.to_thread(encode, picture, method.KIND)
             except Exception as e:  # the browser shows the reason; the stream stops
                 await ws.send_json({'type': 'error', 'message': f'{type(e).__name__}: {e}'})
                 return
@@ -185,6 +211,7 @@ async def main(args):
     (info_dir / 'info.json.tmp').write_text(json.dumps(info))
     (info_dir / 'info.json.tmp').rename(info_dir / 'info.json')  # appears whole
     print(f"serving on {info['host']}:{port}, {live.gpu}", flush=True)
+    live.preloaded = asyncio.create_task(live.preload_all())
     watchdog = asyncio.create_task(live.watchdog())
     await live.done.wait()
     watchdog.cancel()
@@ -192,6 +219,9 @@ async def main(args):
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--preload-only']:  # Live.preload_all's separate process
+        Live.preload('in a separate process')
+        sys.exit()
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     p.add_argument('--info-dir', required=True, help='where token and info.json go')
     p.add_argument('--host', default='127.0.0.1')
