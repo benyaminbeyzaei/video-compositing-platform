@@ -5,7 +5,7 @@
     .venv/bin/python tools/live_session.py stop
 
 start submits the job (live/session.sbatch) with the helper and ssh host from runtimes.local.json ("cluster": {"helper",
-"ssh_host"}), waits until it runs and connects; --local runs live/server.py on this machine's CPU instead, the same in every
+"ssh_host", "live_tier"}: "paid", the default, or "free"), waits until it runs and connects; --local runs live/server.py on this machine's CPU instead, the same in every
 other way. The session's facts go to data/live/session.json, its token to data/live/token (readable only by you).
 """
 import argparse, json, os, shutil, signal, socket, subprocess, sys, time, urllib.request
@@ -17,6 +17,9 @@ SESSION, TOKEN = LIVE / 'session.json', LIVE / 'token'
 IDLE_S = 600
 RUN = 'live'  # the run's name on the cluster: ~/vc/runs/live
 STATES = ('none', 'queued', 'running', 'connected', 'ended')
+# The free tier: any lab member's GPUs, lent while idle. A higher-priority job can bump a session there at any time; the job
+# is never requeued (live/session.sbatch: --no-requeue), so it ends and status says why.
+TIERS = {'paid': [], 'free': ['--partition=ICF-Free', '--account=research', '--qos=research']}
 
 
 def read():
@@ -39,7 +42,10 @@ def runtime():
     conf = json.loads((ROOT / 'runtimes.local.json').read_text())['cluster']
     if 'ssh_host' not in conf:
         sys.exit('runtimes.local.json: "cluster" has no "ssh_host" (see runtimes.example.json)')
-    return ROOT / conf['helper'], conf['ssh_host']
+    tier = conf.get('live_tier', 'paid')
+    if tier not in TIERS:
+        sys.exit(f'runtimes.local.json: "live_tier" is "paid" or "free", not "{tier}"')
+    return ROOT / conf['helper'], conf['ssh_host'], tier
 
 
 def helper(*args):
@@ -78,7 +84,7 @@ def job_state(job, max_age=0):
     max_age seconds old is reused."""
     if job not in jobs or time.time() - jobs[job][0] > max_age:
         try:
-            out = helper('run', f'sacct -n -X -j {job} -o State')
+            out = helper('run', f'sacct -n -X -j {job} -o State%20')
         except RuntimeError:
             out = ''
         jobs[job] = (time.time(), out.split()[0] if out.split() else None)
@@ -103,18 +109,32 @@ def status(s=None, max_age=0):
         js = job_state(s['job'], max_age)
         if js is None:  # no answer: keep what was last known, never call it ended
             js = 'PENDING' if s.get('state') == 'queued' else 'RUNNING'
+        if js == 'PENDING' and s.get('state') != 'queued':  # it ran and is waiting again: requeued, nobody would be connected
+            try:
+                helper('run', f"scancel {s['job']}")
+                js = 'REQUEUED'
+            except RuntimeError:  # try again on the next status; never call it ended while it may still be queued
+                return {**s, 'state': 'running'}
         gone, state = js not in ('PENDING', 'RUNNING'), 'queued' if js == 'PENDING' else 'running'
     if gone:
-        end(s, 'the program or job is no longer running')
+        s = end(s, REASONS.get(js, f'the job ended ({js})') if s['mode'] == 'cluster' else 'the program is no longer running')
         return {**s, 'state': 'ended'}
     return {**s, 'state': state}
+
+
+REASONS = {'COMPLETED': 'the program exited (no browser for 10 minutes)', 'TIMEOUT': 'the time limit was reached',
+           'CANCELLED': 'the job was cancelled', 'PREEMPTED': 'bumped by a higher-priority job (free tier), not requeued',
+           'REQUEUED': 'requeued after being bumped, so cancelled', 'FAILED': 'the job failed: see its log',
+           'NODE_FAIL': 'the node failed', 'OUT_OF_MEMORY': 'the job ran out of memory'}
 
 
 def end(s, reason):
     if alive(s.get('tunnel_pid')):
         os.kill(s['tunnel_pid'], signal.SIGTERM)
-    write({**s, 'ended': time.time(), 'reason': reason})
+    s = {**s, 'ended': time.time(), 'reason': reason}
+    write(s)
     TOKEN.unlink(missing_ok=True)
+    return s
 
 
 def free_port():
@@ -161,7 +181,7 @@ def start(minutes, local):
 
 
 def start_cluster(minutes):
-    _, ssh_host = runtime()
+    _, ssh_host, tier = runtime()
     copy = LIVE / 'run'  # the job's copy: the program and the clips' object frames
     shutil.rmtree(copy, ignore_errors=True)
     shutil.copytree(ROOT / 'live', copy / 'live', ignore=shutil.ignore_patterns('__pycache__'))
@@ -169,10 +189,10 @@ def start_cluster(minutes):
         shutil.copytree(folder, copy / folder.relative_to(ROOT))
         shutil.copy(folder.parent / 'clip.json', copy / folder.parent.relative_to(ROOT))
     helper('sync', RUN, str(copy))
-    job = helper('submit', RUN, 'live/session.sbatch', f'--time={minutes}').splitlines()[-1]
-    s = {'mode': 'cluster', 'job': job, 'minutes': minutes, 'submitted': time.time(), 'state': 'queued'}
+    job = helper('submit', RUN, 'live/session.sbatch', f'--time={minutes}', *TIERS[tier]).splitlines()[-1]
+    s = {'mode': 'cluster', 'tier': tier, 'job': job, 'minutes': minutes, 'submitted': time.time(), 'state': 'queued'}
     write(s)
-    print(f'job {job} submitted; waiting for a GPU (Ctrl+C leaves it queued: status, stop)')
+    print(f'job {job} submitted ({tier} tier); waiting for a GPU (Ctrl+C leaves it queued: status, stop)')
     last = None
     while (js := job_state(job)) != 'RUNNING':
         if js not in (None, 'PENDING'):
@@ -223,7 +243,7 @@ def main():
         stop()
     else:
         st = status()
-        facts = {k: st[k] for k in ('mode', 'job', 'node', 'gpu', 'minutes_left', 'reason') if st.get(k) is not None}
+        facts = {k: st[k] for k in ('mode', 'tier', 'job', 'node', 'gpu', 'minutes_left', 'reason') if st.get(k) is not None}
         print(st['state'], json.dumps(facts) if facts else '')
 
 

@@ -133,9 +133,51 @@ def test_cluster_states_with_a_made_up_session(session_dir, monkeypatch):
     monkeypatch.setattr(live_session, 'health', lambda s, timeout=2: None)
     queue['state'] = None  # the cluster gave no answer: not ended
     assert live_session.status()['state'] == 'running'
-    queue['state'] = 'COMPLETED'  # the program exited when idle, or the time limit, or scancel
+    queue['state'] = 'COMPLETED'  # the program exited when idle
     assert live_session.status()['state'] == 'ended'
-    assert live_session.read()['ended']
+    assert live_session.read()['ended'] and 'no browser' in live_session.read()['reason']
+
+
+@pytest.mark.parametrize('after, reason', [('PREEMPTED', 'bumped'), ('PENDING', 'requeued')])
+def test_a_bumped_cluster_session_ends_and_says_why(session_dir, monkeypatch, after, reason):
+    calls = []
+    monkeypatch.setattr(live_session, 'job_state', lambda job, max_age=0: after)
+    monkeypatch.setattr(live_session, 'health', lambda s, timeout=2: None)
+    monkeypatch.setattr(live_session, 'helper', lambda *a: calls.append(a) or '')
+    live_session.write({'mode': 'cluster', 'tier': 'free', 'job': '7', 'minutes': 30, 'submitted': time.time(),
+                        'started': time.time(), 'local_port': 1, 'state': 'connected'})
+    st = live_session.status()
+    assert st['state'] == 'ended' and reason in st['reason']
+    assert calls == ([('run', 'scancel 7')] if after == 'PENDING' else [])
+
+
+def test_a_failed_scancel_of_a_requeued_job_keeps_the_session(session_dir, monkeypatch):
+    def fail(*a):
+        raise RuntimeError('no answer')
+    monkeypatch.setattr(live_session, 'job_state', lambda job, max_age=0: 'PENDING')
+    monkeypatch.setattr(live_session, 'health', lambda s, timeout=2: None)
+    monkeypatch.setattr(live_session, 'helper', fail)
+    live_session.write({'mode': 'cluster', 'job': '7', 'minutes': 30, 'submitted': time.time(), 'state': 'connected'})
+    assert live_session.status()['state'] == 'running' and not live_session.read().get('ended')
+
+
+@pytest.mark.parametrize('settings, options', [('', []),
+                                               (', "live_tier": "free"', ['--partition=ICF-Free', '--account=research', '--qos=research'])])
+def test_the_tier_from_runtimes_local_json_reaches_the_submit(session_dir, tmp_path, monkeypatch, settings, options):
+    root = tmp_path / 'root'
+    (root / 'live').mkdir(parents=True)
+    (root / 'runtimes.local.json').write_text('{"cluster": {"helper": "h", "ssh_host": "mlp"%s}}' % settings)
+    monkeypatch.setattr(live_session, 'ROOT', root)
+    calls = []
+
+    def helper(*a):
+        calls.append(a)
+        if a[0] == 'submit':
+            raise SystemExit('submitted')
+    monkeypatch.setattr(live_session, 'helper', helper)
+    with pytest.raises(SystemExit, match='submitted'):
+        live_session.start_cluster(20)
+    assert calls[-1] == ('submit', 'live', 'live/session.sbatch', '--time=20', *options)
 
 
 def test_back_end_serves_files_and_status(session_dir, monkeypatch):
