@@ -1,53 +1,47 @@
 # Live method: the clip's object with its true mask (as given_mask) and, per frame as it is sent, its surface directions
-# from Depth Anything V2 Small on the GPU: the prepared model method (prep/normals/model.py), but its mean over time looks
-# only back (the last WINDOW frames), as for a video arriving live.
+# from Depth Anything V2 Small: the prepared model method (prep/normals/model.py), all on the GPU (_normals_gpu.py), but
+# its mean over time looks only back (the last WINDOW frames), as for a video arriving live.
 import time
 from collections import deque
 
-import numpy as np
-
 import given_mask  # live/server.py puts live/methods/ and prep/ on the path
-from normals_inflate import pack, tilt
+from normals_inflate import tilt
 
-VERSION = 1
+VERSION = 2
 KIND = 'object_layer'
 FPS = 30
-WINDOW = 3  # frames in the running mean, as many as the prepared method's centred mean
-depth, theta, history = None, 0.0, deque(maxlen=WINDOW)
-from_depth = on_grey = to_world = None  # set by open()
+WINDOW = 3   # frames in the running mean, as many as the prepared method's centred mean
+HALF = False  # half precision: no faster on an L40S at one picture per step, 0.46 deg off (live/README.md)
+theta, frames, gpu, half, history = 0.0, None, None, HALF, deque(maxlen=WINDOW)
 
 
-def running_mean(history, n, alpha):
-    """Each interior pixel: the mean of its normal over the frames in history (a deque with a maxlen) and this one."""
-    from scipy.ndimage import distance_transform_edt
-    from normals import INSIDE, INTERIOR
-    history.append(n)
-    mean = sum(history)
-    mean /= np.linalg.norm(mean, axis=-1, keepdims=True)
-    interior = (distance_transform_edt(alpha > INSIDE) > INTERIOR)[..., None]
-    return np.where(interior, mean, n)
+def preload():
+    """Called by live/server.py when the program starts, so the first open does not wait for torch and the weights."""
+    import _normals_gpu
+    _normals_gpu.depth_net(HALF)
 
 
 def open(request):
-    """request: {"clip"} as given_mask, "window" (frames in the running mean, default WINDOW)."""
-    global depth, theta, history, from_depth, on_grey, to_world
-    from normals import to_world  # here, not above: tools/serve.py lists the methods without torch or scipy
-    from normals.model import depth_model, from_depth, on_grey
+    """request: {"clip"} as given_mask, "window" (frames in the running mean, default WINDOW), "half" (default HALF)."""
+    global theta, frames, gpu, half, history
+    import _normals_gpu as gpu
     info = given_mask.open(request)
-    theta = tilt(request)
-    depth = depth_model()  # loaded once per program (cached), though this file runs again on every open
+    frames, theta, half = gpu.upload(given_mask.frames), tilt(request), bool(request.get('half', HALF))
     for _ in range(3):  # warm-up on a plain grey picture, so the first frame does not pay for it
-        depth(np.full((512, 512, 3), 128, np.uint8))
+        gpu.disparity(frames[0] * 0 + 128, half)
     history = deque(maxlen=int(request.get('window', WINDOW)))
-    return {**info, 'normals': True}
+    return {**info, 'normals': True, 'half': half}
 
 
 def step(t, keys):
-    picture, _ = given_mask.step(t, keys)
-    frame = np.asarray(picture)
+    rgba = frames[int(t * FPS) % len(frames)]
     a = time.perf_counter()
-    disparity = depth(on_grey(frame))
+    disp = gpu.disparity(rgba, half)
+    gpu.sync()
     b = time.perf_counter()
-    normals = pack(to_world(running_mean(history, from_depth(disparity, frame[..., 3]), frame[..., 3]), theta))
+    n = gpu.to_world(gpu.running_mean(history, gpu.from_depth(disp, rgba[..., 3]), rgba[..., 3]), theta)
+    gpu.sync()
     c = time.perf_counter()
-    return picture, {'model_ms': round((b - a) * 1000, 2), 'normals_ms': round((c - b) * 1000, 2)}, normals
+    picture = gpu.pack(rgba, n)
+    ms = lambda x, y: round((y - x) * 1000, 2)
+    return picture, {'model_ms': ms(a, b), 'normals_ms': ms(b, c), 'pack_ms': ms(c, time.perf_counter())}

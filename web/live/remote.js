@@ -61,6 +61,14 @@ void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 -
     if (typeof e.data === 'string') {
       const m = JSON.parse(e.data);
       if (m.type === 'error') { refuse(new Error(m.message)); throw new Error(m.message); }
+      if (m.type === 'loading') {  // the GPU program is still loading its models: say so over the picture until the hello
+        Object.assign(screen, { width: 1280, height: 720 });
+        const g = screen.getContext('2d');
+        g.fillStyle = '#fff';
+        g.font = '40px system-ui, sans-serif';
+        g.fillText(`GPU: ${m.message}…`, 60, 380);
+        screen.style.display = 'block';
+      }
       if (m.type === 'hello') { kind = m.kind; fps = m.fps; opened = m.open_ms; screen.style.display = kind === 'frame' ? 'block' : 'none'; hello(m); }
       if (m.type === 'pong') recent(rtts, performance.now() - m.t);
       return;

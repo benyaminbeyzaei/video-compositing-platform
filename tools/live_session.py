@@ -174,6 +174,7 @@ def start(minutes, local):
     else:
         s = start_cluster(minutes)
     s['started'] = time.time()
+    write(s)  # status and the website work out the time left from it, even if no answer comes below
     h = wait_for(lambda: health(s), 30, 'an answer through the forward')
     s.update(gpu=h['gpu'], state='connected')
     write(s)

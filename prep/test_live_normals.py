@@ -1,62 +1,83 @@
-# Self-check of the live normals methods (live/methods/normals_*.py, plan 043) without a GPU: normals packed beside the
-# colour and alpha come back out of the JPEG; the running mean looks only back and only inside the mask; both methods
-# stream two frames of park-v1's fox on the CPU. It lives here because it needs this venv (torch, scipy).
+# Self-check of the live normals methods (live/methods/normals_*.py and their torch code _normals_gpu.py, plan 043)
+# without a GPU (torch runs the same code on the CPU): the packed picture comes back out of the JPEG; the running mean
+# looks only back and only inside the mask; the torch versions match the normals stage's CPU functions on park-v1's fox;
+# both methods stream two frames. It lives here because it needs this venv (torch, scipy).
 # Run: prep/.venv/bin/python prep/test_live_normals.py
 import io, os, sys
+from collections import deque
 
 import numpy as np
+import torch
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(ROOT)  # the methods read data/clips/ from the working folder, as live/server.py runs them
 sys.path.insert(0, os.path.join(ROOT, "live"))
-from server import encode, load_method  # noqa: E402
+from server import encode, load_method  # noqa: E402  (also puts live/methods/ and prep/ on the path)
+import _normals_gpu as g  # noqa: E402
+from normals import INSIDE, angle, inflated_height, read_frames  # noqa: E402
+from normals.inflate import inflate  # noqa: E402
+from normals.model import depth_model, from_depth, on_grey  # noqa: E402
 
 yy, xx = np.mgrid[:64, :64]
 DISC = np.where(np.hypot(xx - 32, yy - 32) < 24, 255, 0).astype(np.uint8)
+T = lambda a: torch.from_numpy(np.array(a))  # noqa: E731
 
 
 def test_packing():
+    rgba = T(np.dstack([np.full((64, 64, 3), 200, np.uint8), DISC]))
+    n = torch.from_numpy(np.dstack([xx / 64 - 0.5, yy / 64 - 0.5, -np.ones((64, 64))])).float()  # smooth, as real normals are
+    n = n / n.norm(dim=-1, keepdim=True)
+    packed = g.pack(rgba, n)
+    data = np.asarray(Image.open(io.BytesIO(encode(packed, "object_layer")))).astype(int)
+    assert data.shape == (64, 192, 3) and np.abs(data - packed).mean() < 3, np.abs(data - packed).mean()
+    assert abs(data[32, 32] - 200).max() < 6 and data[2, 2].max() < 6 and abs(data[32, 96] - 255).max() < 6  # premultiplied
+    back = data[:, 128:] / 255 * 2 - 1
+    assert angle(back / np.linalg.norm(back, axis=-1, keepdims=True), n.numpy(), DISC > INSIDE) < 2
     picture = Image.fromarray(np.dstack([np.full((64, 64, 3), 200, np.uint8), DISC]))
-    normals = np.dstack([xx * 4, yy * 4, np.full((64, 64), 60)]).astype(np.uint8)  # smooth, as real normals are
-    data = np.asarray(Image.open(io.BytesIO(encode(picture, "object_layer", normals)))).astype(int)
-    assert data.shape == (64, 192, 3), data.shape
-    colour, alpha, back = data[:, :64], data[:, 64:128, 0], data[:, 128:]
-    assert np.abs(alpha - DISC).mean() < 3 and np.abs(back - normals).mean() < 3, (np.abs(alpha - DISC).mean(), np.abs(back - normals).mean())
-    assert abs(colour[32, 32] - 200).max() < 6 and colour[2, 2].max() < 6  # premultiplied: black outside
-    assert np.asarray(Image.open(io.BytesIO(encode(picture, "object_layer")))).shape == (64, 128, 3)  # no normals: as before
+    assert np.asarray(Image.open(io.BytesIO(encode(picture, "object_layer")))).shape == (64, 128, 3)  # given_mask: as before
 
 
 def test_running_mean():
-    m = load_method("normals_model")
-    from collections import deque
-    up, right = np.zeros((64, 64, 3)), np.zeros((64, 64, 3))
+    up, right = torch.zeros(64, 64, 3), torch.zeros(64, 64, 3)
     up[..., 1], right[..., 0] = 1, 1
-    history = deque(maxlen=2)
-    assert np.allclose(m.running_mean(history, up, DISC), up)
-    both = m.running_mean(history, right, DISC)
-    assert np.allclose(both[32, 32], [2 ** -0.5, 2 ** -0.5, 0]) and np.allclose(both[32, 9], right[32, 9])  # edge: this frame only
-    assert np.allclose(m.running_mean(history, right, DISC)[32, 32], [1, 0, 0])  # the window holds two: "up" has gone
+    history, alpha = deque(maxlen=2), T(DISC)
+    assert torch.allclose(g.running_mean(history, up, alpha), up)
+    both = g.running_mean(history, right, alpha)
+    assert torch.allclose(both[32, 32], torch.tensor([2 ** -0.5, 2 ** -0.5, 0])) and torch.equal(both[32, 9], right[32, 9])  # edge: this frame only
+    assert torch.allclose(g.running_mean(history, right, alpha)[32, 32], torch.tensor([1.0, 0, 0]))  # the window holds two: "up" has gone
+
+
+def test_torch_matches_cpu():
+    from scipy.ndimage import distance_transform_edt
+    depth = depth_model()
+    for f in read_frames("data/clips/park-v1")[:2]:
+        al, mask = f[..., 3], f[..., 3] > INSIDE
+        assert np.abs(g.inflated_height(T(mask)).numpy() - inflated_height(mask))[mask].max() < 1e-3  # the exact distance
+        assert angle(g.inflate(T(al)).numpy(), inflate(al), mask) < 0.05
+        d = depth(on_grey(f))
+        assert angle(g.from_depth(T(d).float(), T(al)).numpy(), from_depth(d, al), mask) < 1  # 0.39 deg (nearest-pixel ties)
+        assert angle(g.from_depth(g.disparity(T(f)), T(al)).numpy(), from_depth(d, al), mask) < 2  # 0.85 deg (the resize)
+    assert np.array_equal(g.interior(T(DISC)).numpy(), distance_transform_edt(DISC > INSIDE) > 3)
 
 
 def test_methods_on_two_frames():
-    for name, parts in [("normals_inflate", {"normals_ms"}), ("normals_model", {"model_ms", "normals_ms"})]:
+    for name, parts in [("normals_inflate", {"normals_ms", "pack_ms"}), ("normals_model", {"model_ms", "normals_ms", "pack_ms"})]:
         m = load_method(name)
-        info = m.open({})
+        info = m.open({"half": False})  # half precision is for the GPU
         assert info["normals"] is True and info["object_height"] > 0, info
         for t in (0, 1 / 30):
-            picture, timings, normals = m.step(t, [])
-            assert picture.size == (512, 512) and normals.shape == (512, 512, 3) and normals.dtype == np.uint8
-            assert set(timings) == parts, timings
-            n = normals[np.asarray(picture)[..., 3] > 127] / 255 * 2 - 1
+            picture, timings = m.step(t, [])
+            assert picture.shape == (512, 1536, 3) and picture.dtype == np.uint8 and set(timings) == parts, (picture.shape, timings)
+            n = picture[:, 1024:][picture[:, 512:1024, 0] > 127] / 255 * 2 - 1
             assert abs(np.linalg.norm(n, axis=-1).mean() - 1) < 0.02 and n[:, 2].mean() < -0.3  # unit, mostly facing the camera
-    again = load_method("normals_model")  # live/server.py runs the file again on every open
-    again.open({})
-    assert again.depth is m.depth, "the model is loaded once per program"
+    load_method("normals_model").open({"half": False})  # live/server.py runs the file again on every open
+    assert g.depth_net.cache_info().misses == 1, "the model is loaded once per program"
 
 
 if __name__ == "__main__":
     test_packing()
     test_running_mean()
+    test_torch_matches_cpu()
     test_methods_on_two_frames()
     print("ok")
