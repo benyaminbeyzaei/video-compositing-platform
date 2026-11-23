@@ -47,7 +47,8 @@ can compute part of it live, frame by frame.</p>
 <p>The task: put an object from one video into another video, let the viewer walk it around with W, A, S and D, in real time,
 and keep it believable from frame to frame. Believable means the right size for where it stands, hidden behind things that
 are in front of it, lit like the scene, and with a shadow that points the same way as the scene's shadows.</p>
-<p>Everything in this article starts from two video files and nothing else, apart from the object's real height (0.6 m).</p>
+<p>In the prepared mode, which most of this article is about, everything starts from two video files and nothing else, apart from
+the object's real height (0.6 m). The live GPU mode (<a href="#realtime">section 8</a>) takes more as given; it says what.</p>
 <div class="pair">
   <figure>
     <video src="article/background.mp4" muted loop playsinline autoplay preload="metadata" aria-label="The park background video"></video>
@@ -61,7 +62,7 @@ are in front of it, lit like the scene, and with a shadow that points the same w
 <p>Both videos were rendered in <a href="https://www.blender.org/">Blender</a>, the free 3D program, with scenery from
 <a href="https://polyhaven.com/">Poly Haven</a>. That is on purpose. A rendered scene comes with the exact answers: the true
 camera, the true depth of every pixel, the true sun, and a "reference" video with the fox really standing in the park. So every
-step can be measured against the truth. The pipeline itself never reads any of that: it treats the two files as if they came
+step can be measured against the truth. The prepared pipeline never reads any of that: it treats the two files as if they came
 off a phone.</p>
 </section>
 
@@ -113,7 +114,8 @@ output; the same pictures, for every background and object, are in the website's
 <h3>Clean plate</h3>
 <figure><img src="article/plate.jpg" alt="The park with no moving things: grass, bench, tree, buildings" loading="lazy" width="960" height="540">
 <figcaption>The clean plate: for each pixel, the middle value (median) of 30 frames spread over the video.</figcaption></figure>
-<p><b>Why:</b> every later background stage looks at one still picture, not 150 frames. Taking the median removes anything that
+<p><b>Why:</b> the geometry stages (camera, ground rows, shadow, surface directions, depth) look at one still picture, not 150
+frames; only the light and moving-things stages look at the frames as well. Taking the median removes anything that
 passes through, and averages away noise. The stage also packs the video into the format the page plays, with a small
 frame number drawn below each frame so the page always knows exactly which frame is on screen.</p>
 </article>
@@ -154,8 +156,8 @@ thing. Each moving thing gets the ground row where it touches the ground, as the
 page then hides the fox behind it in the same way. The moving layer is packed into the empty band of a copy of the background's
 video, so the page still plays one video and each frame's layer arrives with that frame.</p>
 <p>The default method, <code>auto</code>, first measures how much moves. On the moving-things clip, every frame has a moving thing,
-and 0.95 % of the pixels move on average, so it works frame by frame. On the park nothing moves, so it does nothing. When a
-large share of the picture changes, as with a moving camera, it also does nothing: there the difference to the plate is
+and 0.95 % of the pixels are detected as moving on average, so it works frame by frame. On the park nothing moves, so it does nothing. When more
+than 3 % of the pixels are detected as moving, as with a moving camera, it also does nothing: there the difference to the plate is
 the camera's motion, not a thing (<a href="#moving">section 7</a>).</p>
 </article>
 
@@ -183,7 +185,7 @@ the park). On the park its sun is 7° off in compass direction and about 10° of
 <article class="section" id="s-gbuffer">
 <h3>Surface directions of the background</h3>
 <figure><img src="article/normals.jpg" alt="The scene in false colours: the grass one colour, the bench and tree in others, the sky black" loading="lazy" width="960" height="540">
-<figcaption>Which way each surface faces, as colour (red, green, blue for right, up, towards the camera). Black: nothing to relight.</figcaption></figure>
+<figcaption>Which way each surface faces, as colour (red, green, blue for right, up, away from the camera). Black: nothing to relight.</figcaption></figure>
 <p><b>Why:</b> the viewer can turn the light with keys. Then the background's own shading and shadows should change too, not only
 the fox's. For that the page needs to know which way each surface faces. The stage works this out from the depth.</p>
 </article>
@@ -226,9 +228,10 @@ darker. That needs to know which way each pixel of the fox faces.</p>
 <figure><video src="article/composite.mp4" muted loop playsinline autoplay preload="metadata" poster="article/composite.jpg" aria-label="The fox walking on the park lawn with its shadow"></video>
 <figcaption>The live page, captured frame by frame along a scripted walk. Everything in it was estimated from the two videos.</figcaption></figure>
 <p>The fox walks with a shadow that points the same way as the bench's, the light matches, and when it passes behind the trunk it
-disappears behind it. It is also too big and too far forward, because of the camera's zoom (above). On the development laptop's
-built-in graphics, 95 % of video frames arrive within 33.4 ms, against a budget of 33.3 ms per frame at 30 frames a second: the
-page keeps up. You can try it on the <a href="index.html#stage/default.park-v1/default.park-v1-obj/default">Stage</a>.</p>
+disappears behind it. It is also too big and too far forward, because of the camera's zoom (above). Measured in headless Chrome
+on the development laptop's built-in graphics, 95 % of video frames arrive within 33.4 ms, against a budget of 33.3 ms per frame
+at 30 frames a second: the page meets the benchmark's target. That measurement does not show it for a visible window, where
+we could not measure it reliably. You can try it on the <a href="index.html#stage/default.park-v1/default.park-v1-obj/default">Stage</a>.</p>
 </article>
 </section>
 
@@ -306,8 +309,10 @@ rule; now each config shows its own method's camera.</p>
 <section id="evaluation">
 <h2>6. How the evaluation works, in pictures</h2>
 <p>The benchmark is frozen: once it is in the repository, it never changes, so results stay comparable. Ours (version 1) has
-five rendered clips, each with its truth, and each config is run on them as plain videos; still pictures with exact depth and a
-known sun test the depth and shadow stages. The evaluation then plays the page
+five rendered clips, each with its truth. On all five, the page is scored with the exact inputs from the render, to test the
+drawing alone. Two of them, the park and the meadow, are also prepared from their plain videos, background and object, and
+scored end to end for each config. On the other three, the lawns, only the camera and the light are estimated from the
+background video and scored. Still pictures with exact depth and a known sun test the depth and shadow stages. The evaluation then plays the page
 headless (a browser with no window), saves every frame along a scripted walk, and compares the frames with the reference
 video, in which the fox was really rendered into the scene.</p>
 
@@ -319,8 +324,8 @@ difference of every colour value inside it between the page's frame and the refe
 is the mean over the 150 frames. Lower is better; 0 would be identical.</p>
 <p>Here is that box, cut out of the same captured frames the result files were made from, for each config. Beside each, the
 difference from the truth: black is equal, red is far off. The first number is this frame; the second is the mean over all 150
-frames, exactly as the result file reports it. The script that makes these pictures computes both again while drawing and stops
-if either differs from the result file.</p>
+frames, exactly as the result file reports it. The script that makes these pictures computes both again while drawing: it stops if
+the frame's number differs from the scoring function's, or the mean from the result file.</p>
 <div class="tiles">
   <figure><img src="article/eval-truth.jpg" alt="The true fox in the box; its difference from itself is all black" loading="lazy" width="642" height="388"></figure>
   <figure><img src="article/eval-default.jpg" alt="Default: the box shows only grass; the difference shows the whole fox in red" loading="lazy" width="642" height="388"></figure>
@@ -363,7 +368,7 @@ decided to compare the approaches by eye, side by side, at the end.</p>
 
 <section id="moving">
 <h2>7. When things move: three harder clips</h2>
-<p>The park never moves: the camera stands still and only the light changes. So we rendered three harder versions of it, each
+<p>In the park nothing moves: the camera stands still and the light is constant. So we rendered three harder versions of it, each
 prepared from its background video with the same fox video as before, and scored on the camera and the final picture (bench v2):</p>
 <ul>
   <li><b>park-movers-v1:</b> the camera stands still; a ball rolls across in front of the fox's path and a second fox walks behind it.</li>
@@ -400,14 +405,17 @@ fox's box in yellow.</p>
 <h3>The movers stage: hiding behind things that move</h3>
 <p>To score hiding behind moving things, version 3 of the benchmark adds one number on the moving-things clip: the fox walks a
 fixed path that crosses both movers, once in front of the second fox and once behind the rolling ball, and wherever a mover
-and the fox overlap we count the share of pixels where the right one is in front (<code>end_to_end.movers_right_pct</code>).</p>
+and the fox overlap we count the share of pixels where the right one is in front (<code>end_to_end.movers_right_pct</code>).
+The test puts the fox's feet on the true screen path, whatever the estimated camera says, and leaves out its cast shadow, so
+it measures only hiding behind moving things. It says nothing about whether the estimated camera puts the fox in the right
+place.</p>
 <figure><img src="article/movers-compare.jpg" alt="The same frame twice, cut to the fox and the ball. Left, without the movers stage: the fox's legs are drawn over the ball, right one in front 14.8 % of the overlap. Right, with it: the ball hides the fox's legs, 99.0 %" loading="lazy" width="1272" height="482">
 <figcaption>Frame 110 of that walk, where the ball is nearer than the fox: without the movers stage the fox stands over the ball; with it, the ball hides its legs. The numbers are each config's score for the whole walk.</figcaption></figure>
 <p>Without the stage the right one is in front for 14.8 % of the overlapping pixels; with the default (<code>auto</code>, which
 works frame by frame on this clip) for 99.0 %. The script that draws the picture checks both numbers against the result files.</p>
-<p>The dolly and pull-back clips are still not handled. On them most of the picture differs from the smeared plate (4.59 % and
-3.83 % of the pixels on average, against 0.95 % on the moving-things clip), so <code>auto</code> does nothing there, and the
-moving camera itself stays a problem for every stage.</p>
+<p>The dolly and pull-back clips are still not handled. Their detected moving area is above <code>auto</code>'s 3 % limit
+(4.59 % and 3.83 % of the pixels on average, against 0.95 % on the moving-things clip), so <code>auto</code> does nothing there,
+and the moving camera itself stays a problem for every stage.</p>
 </section>
 
 <section id="realtime">
@@ -420,6 +428,8 @@ in this mode:</p>
   <li>The background video may be prepared ahead: all background stages run before, as in the rest of this article.</li>
   <li>The object comes with its mask, so there is no cut-out step in real time.</li>
 </ol>
+<p>The demonstration replays the rendered object frames with their given mask, the object's known height and the object
+camera's tilt, so it imitates an arriving video; none of these is estimated live.</p>
 
 <h3>How the laptop and the GPU are connected</h3>
 <figure class="diagram">
