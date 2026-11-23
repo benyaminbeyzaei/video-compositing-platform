@@ -28,3 +28,13 @@ def test_the_drawn_numbers_are_the_measured_ones(tmp_path):
     assert frame_error > 0 and img.width == 2 * 2 * 30 + 6  # the box is 2 x 15 px wide, drawn twice as large, twice
     with pytest.raises(SystemExit):  # a picture whose number is not the reported one is never written
         ba.score_tile(tmp_path / 'out', truth, reported + 0.001, 'test', frame=1)
+
+
+def test_the_stream_labels_follow_the_page(tmp_path, monkeypatch):
+    assert ba.panel_order() == ['colour (premultiplied)', 'mask', 'surface directions']
+    src = (ba.ROOT / 'web' / 'live' / 'remote.js').read_text()
+    (tmp_path / 'web' / 'live').mkdir(parents=True)
+    (tmp_path / 'web' / 'live' / 'remote.js').write_text(src.replace('float a = panel(1.0, t).r;', 'float a = panel(2.0, t).r;'))
+    monkeypatch.setattr(ba, 'ROOT', tmp_path)
+    with pytest.raises(SystemExit):  # the page reading the mask from another panel stops the script
+        ba.panel_order()

@@ -3,17 +3,27 @@
 One example throughout: the park background (park-v1) and its fox, prepared from two plain videos by each config.
 The stage pictures are the catalogue's (run tools/build_catalog.py first); the evaluation pictures are drawn from the
 same captured frames, with the same box and difference, that tools/evaluate.py measured (tools/measure.py), and every
-number drawn into a picture is computed while drawing and checked against the result file it was reported in.
+number drawn into a picture is computed while drawing and checked against the result file it was reported in. The live
+GPU section's pictures come from one message of a live method, made by live/server.py on this machine's CPU (prep/.venv,
+torch) and composed by the page (tools/article_stream.mjs, Chrome); no cluster.
 
     .venv/bin/python tools/build_article.py
 """
+import asyncio
 import hashlib
+import io
 import json
 import math
+import re
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
+
+import aiohttp
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -84,7 +94,8 @@ def stages():
     for src, name in [(bg / 'plate.jpg', 'plate.jpg'), (bg / 'horizon.jpg', 'camera.jpg'), (bg / 'depth.jpg', 'depth.jpg'),
                       (bg / 'rows.jpg', 'rows.jpg'), (bg / 'shadow.jpg', 'shadow.jpg'), (bg / 'normals.jpg', 'normals.jpg'),
                       (obj / 'cutout.jpg', 'cutout.jpg'), (obj / 'mask.jpg', 'mask.jpg'), (obj / 'edge.png', 'edge.png'),
-                      (obj / 'normals.jpg', 'obj-normals.jpg')]:
+                      (obj / 'normals.jpg', 'obj-normals.jpg'),
+                      (DATA / 'catalog' / 'bg' / 'default.park-movers-v1' / 'movers.jpg', 'movers.jpg')]:
         if not src.exists():
             sys.exit(f'error: {src.relative_to(ROOT)} is missing: run tools/build_catalog.py first')
         shutil.copyfile(src, OUT / name)
@@ -281,12 +292,169 @@ def harder_figures(config='camera-moge2'):
                           f'plate motion check {motion:.1f} px']), f'harder-{clip}.jpg')
 
 
+MOVERS_CASE, MOVERS_FRAME = 'park-movers-v1 from videos', 110  # a frame of the movers walk where the ball is in front
+
+
+def movers_figure():
+    """The same moment of the movers walk (bench v3) without the movers stage and with it, cut to where the fox is drawn;
+    each config's score, end_to_end.movers_right_pct, checked against its result file and the captures' own record."""
+    tiles = []
+    for config, title in (('movers-none', 'Without the movers stage'), ('default', 'With it (the default)')):
+        r = result(config, 'v3')
+        case = r['cases'][MOVERS_CASE]['end_to_end']['ours']['movers']
+        folder = capture_folder(config, MOVERS_CASE, 'v3')
+        same(case['right_pct'], r['summary']['end_to_end.movers_right_pct'], f'{config}, movers right %', 'summary')
+        same(json.loads((folder / 'movers.json').read_text())['right_pct'], case['right_pct'], f'{config}, movers right %')
+        if MOVERS_FRAME not in case['frames']:
+            sys.exit(f'error: frame {MOVERS_FRAME} has no overlap with a moving thing in {config}\'s v3 result')
+        on, top, bare = (np.asarray(Image.open(folder / f'movers-{k}' / f'{MOVERS_FRAME:04d}.png').convert('RGB'), np.int32)
+                         for k in ('on', 'top', 'bare'))
+        ys, xs = np.nonzero(np.abs(top - bare).sum(axis=2) > 30)  # where the object is drawn, as tools/evaluate.py finds it
+        h = ys.max() - ys.min()
+        box = (max(xs.min() - h, 0), max(ys.min() - h // 2, 0), xs.max() + h, ys.max() + h // 2)
+        tiles.append(label(Image.fromarray(on.astype(np.uint8)).crop(box).resize(((box[2] - box[0]) * 2, (box[3] - box[1]) * 2), Image.LANCZOS),
+                           [title, f'right one in front: {case["right_pct"]:.1f} % of the overlap']))
+    both = Image.new('RGB', (sum(t.width for t in tiles) + 12, max(t.height for t in tiles)), (28, 28, 30))
+    both.paste(tiles[0], (0, 0))
+    both.paste(tiles[1], (tiles[0].width + 12, 0))
+    jpeg(both, 'movers-compare.jpg')
+    article = (ROOT / 'app' / 'article.html').read_text()
+    for clip in ('park-movers-v1', 'park-dolly-v1', 'park-pullback-v1'):  # the share of moving pixels the text quotes
+        share = result('default', 'v3')['cases'][f'{clip} from videos']['movers']['measured']['pixel_share']
+        same(json.loads((DATA / 'runs' / 'default' / clip / 'movers' / 'movers.json').read_text())['measured']['pixel_share'],
+             share, f'{clip}, moving pixels share', 'v3 result file')
+        if f'{100 * share:.2f} %' not in article:
+            sys.exit(f'error: app/article.html does not say {100 * share:.2f} % for {clip}')
+
+
+# ---- the live GPU runtime ----
+LIVE_METHOD = 'normals_model'
+TILE = 512  # a live object picture's panel: one tile (live/README.md)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def listening(port):
+    with socket.socket() as s:
+        return s.connect_ex(('127.0.0.1', port)) == 0
+
+
+def wait_for(check, what, seconds=60):
+    for _ in range(seconds * 10):
+        if check():
+            return
+        time.sleep(0.1)
+    sys.exit(f'error: {what} did not come up in {seconds} s')
+
+
+def record_stream(folder, method=LIVE_METHOD, nth=4):
+    """live/server.py on this machine's CPU with its own token and port (not tools/live_session.py's session, which may be
+    in use), one method opened: its hello and its nth picture message, byte for byte as the page would receive them."""
+    server = subprocess.Popen([ROOT / 'prep' / '.venv' / 'bin' / 'python', 'live/server.py', '--info-dir', folder,
+                               '--idle', '120', '--limit', '900'], cwd=ROOT, stdout=subprocess.DEVNULL)  # torch: prep's venv
+
+    async def receive(url, token):
+        async with aiohttp.ClientSession(headers={'Authorization': f'Bearer {token}'}) as http, \
+                http.ws_connect(url, max_msg_size=0) as ws:
+            await ws.send_json({'type': 'open', 'method': method, 'request': {}})
+            hello, n = None, 0
+            async for msg in ws:
+                if msg.type == aiohttp.WSMsgType.TEXT:
+                    m = json.loads(msg.data)
+                    if m['type'] == 'error':
+                        sys.exit(f'error: live method {method}: {m["message"]}')
+                    if m['type'] == 'hello':
+                        hello = msg.data
+                elif msg.type == aiohttp.WSMsgType.BINARY and (n := n + 1) == nth:
+                    return hello, msg.data
+            sys.exit('error: the live stream closed')
+    try:
+        wait_for(lambda: (folder / 'info.json').exists(), 'live/server.py')
+        port = json.loads((folder / 'info.json').read_text())['port']
+        hello, data = asyncio.run(asyncio.wait_for(receive(f'ws://127.0.0.1:{port}/stream', (folder / 'token').read_text()), 600))
+    finally:
+        server.terminate()
+        server.wait()
+    (folder / 'hello.json').write_text(hello)
+    (folder / 'picture.bin').write_bytes(data)
+
+
+def panel_order():
+    """Which panel the page reads as what: the panel(k, t) calls in web/live/remote.js's shader. Stops when they are not
+    there as expected, so the labels below can never disagree with the page."""
+    src = (ROOT / 'web' / 'live' / 'remote.js').read_text()
+    found = {name: re.search(pattern, src) for name, pattern in (
+        ('colour (premultiplied)', r': panel\((\d)\.0, t\)\.rgb\)'), ('mask', r'float a = panel\((\d)\.0, t\)\.r;'),
+        ('surface directions', r'normals \? panel\((\d)\.0, t\)\.rgb \* a'))}
+    if not all(found.values()) or 'picture?.width !== 3 * picture?.height' not in src:
+        sys.exit('error: web/live/remote.js no longer reads three side-by-side panels as this script expects')
+    order = {int(m[1]): name for name, m in found.items()}
+    if sorted(order) != [0, 1, 2]:
+        sys.exit(f'error: web/live/remote.js reads panels {sorted(order)}, not 0, 1, 2')
+    return [order[k] for k in range(3)]
+
+
+def stream_figures():
+    """What a live object method sends and what the page makes of it, at the same moment: a recorded message of
+    LIVE_METHOD (the header line, then a JPEG of three panels), and the page composing exactly that message
+    (tools/article_stream.mjs) on the park at frame FRAME."""
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        record_stream(folder)
+        port = free_port()
+        files = subprocess.Popen([sys.executable, '-m', 'http.server', str(port), '--bind', '127.0.0.1'], cwd=ROOT,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            wait_for(lambda: listening(port), 'the file server', 10)
+            subprocess.run(['node', 'tools/article_stream.mjs', '--port', str(port), '--dir', folder, '--frame', str(FRAME),
+                            '--method', LIVE_METHOD], cwd=ROOT, check=True)
+        finally:
+            files.terminate()
+        data = (folder / 'picture.bin').read_bytes()
+        composite = Image.open(folder / 'composite.png').convert('RGB')
+    head, _, jpg = data.partition(b'\n')  # as web/live/remote.js cuts it: the first newline
+    header = json.loads(head)
+    picture = Image.open(io.BytesIO(jpg)).convert('RGB')
+    names = panel_order()
+    if picture.size != (len(names) * TILE, TILE):
+        sys.exit(f'error: the stream picture is {picture.size[0]} x {picture.size[1]} px, not {len(names)} panels of {TILE} px')
+    panels = [picture.crop((k * TILE, 0, (k + 1) * TILE, TILE)) for k in range(len(names))]
+
+    f, big, pad = font(30), font(34), 14
+    lines = [f'header: {json.dumps({k: header[k] for k in ("frame", "sent", "key_t")})}',
+             f'timings (ms): {json.dumps(header["timings"])}', f'then {len(jpg):,} bytes of JPEG']
+    out = Image.new('RGB', (picture.width, TILE + 60 + pad + 40 * len(lines) + pad), (28, 28, 30))
+    out.paste(picture, (0, 0))
+    d = ImageDraw.Draw(out)
+    for k, name in enumerate(names):
+        d.text((k * TILE + pad, TILE + 12), f'{k}: {name}', font=big, fill=(236, 236, 238))
+    for k, text in enumerate(lines):
+        d.text((pad, TILE + 60 + pad + 40 * k), text, font=f, fill=(190, 190, 196))
+    jpeg(out, 'stream.jpg', width=1536)
+
+    u0, v0, u1, v1 = panels[names.index('mask')].convert('L').point(lambda v: 255 * (v > 8)).getbbox()
+    cu, cv, half = (u0 + u1) // 2, (v0 + v1) // 2, 80  # a fixed 160 px square around the object, shown twice as large
+    cu, cv = min(max(cu, half), TILE - half), min(max(cv, half), TILE - half)
+    box = (cu - half, cv - half, cu + half, cv + half)
+    files = {'colour (premultiplied)': 'colour', 'mask': 'mask', 'surface directions': 'normals'}
+    for name, panel in zip(names, panels):
+        jpeg(panel.crop(box).resize((4 * half, 4 * half), Image.LANCZOS), f'stream-{files[name]}.jpg')
+    jpeg(composite, 'stream-composite.jpg')
+    print(f'stream: {LIVE_METHOD}, frame {header["frame"]}, {picture.width} x {picture.height}, panels {names}')
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     stages()
     evaluation()
     camera_figures()
     harder_figures()
+    movers_figure()
+    stream_figures()
     total = sum(f.stat().st_size for f in OUT.iterdir())
     print(f'{OUT.relative_to(ROOT)}: {len(list(OUT.iterdir()))} files, {total / 1e6:.1f} MB')
     if total > 20e6:

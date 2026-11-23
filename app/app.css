@@ -324,9 +324,23 @@ details > :not(summary) + * { margin-top: var(--space-3); }
 .toc h2 { font-size: var(--size-body); margin-bottom: var(--space-2); }
 .toc ol { padding-left: var(--space-5); }
 .pair { display: grid; grid-template-columns: 2fr 1fr; gap: var(--space-4); align-items: start; margin: var(--space-5) 0; }
-.pair.lists { grid-template-columns: 1fr 1fr; max-width: var(--measure); }
+.lists { margin: var(--space-5) 0; max-width: var(--measure); }
+.story .lists h3:first-child { margin-top: 0; }
+.diagram svg { display: block; width: 100%; max-width: 30rem; height: auto; }
+.diagram rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.diagram .cmd rect { stroke-dasharray: 5 4; }
+.diagram text { fill: var(--text); font: 600 14px var(--font); text-anchor: middle; }
+.diagram text.sub { fill: var(--muted); font-weight: 400; font-size: 12px; }
+.diagram text.lab { fill: var(--muted); font-weight: 500; font-size: 12.5px; text-anchor: start; }
+.diagram text.lab.end { text-anchor: end; }
+.diagram text.lab.mid { text-anchor: middle; }
+.diagram line { stroke: var(--accent); stroke-width: 2; }
+.diagram line.aside { stroke: var(--muted); stroke-dasharray: 3 3; }
+.diagram marker path { fill: var(--accent); }
+.diagram marker path.muted-tip { fill: var(--muted); }
 .story .pair figure, .story .trio figure, .story .tiles figure { margin: 0; }
 .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); align-items: start; }
+.story .trio { max-width: 46rem; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18.75rem), 1fr)); gap: var(--space-4); align-items: start; margin-top: var(--space-5); }
 .flow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-5) 0; font-size: var(--size-small); max-width: var(--measure); }
 .flow span:not(.arrow) { background: var(--surface); border: var(--rule); border-radius: var(--radius); padding: var(--space-1) var(--space-3); }
@@ -345,7 +359,7 @@ details > :not(summary) + * { margin-top: var(--space-3); }
   .compare-table th[scope="row"] { min-width: 9.5rem; max-width: 9.5rem; }
   .compare-table td { min-width: 6rem; }
   .story { font-size: var(--size-body); }
-  .pair, .pair.lists, .pair.even { grid-template-columns: 1fr; }
+  .pair, .pair.even { grid-template-columns: 1fr; }
   :root { --size-h1: 1.625rem; }
   .pair .narrow { max-width: 15rem; }
   .trio { grid-template-columns: 1fr 1fr; }
