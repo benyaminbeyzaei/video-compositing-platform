@@ -11,6 +11,7 @@
 #SBATCH --output=live-%j.out
 cd "$SLURM_SUBMIT_DIR/.."
 source ~/vc/envs/prep/bin/activate
+export HF_HOME=~/.cache/huggingface TORCH_HOME=~/.cache/torch  # the model weights (normals_model), as tools/cluster_batch.sbatch
 echo "node $(hostname)"; nvidia-smi -L
 info=~/vc/live/$SLURM_JOB_ID
 trap 'rm -rf "$info"' EXIT

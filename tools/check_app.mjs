@@ -4,8 +4,9 @@
 // configs on the Stage, the live stage with the test video and without camera permission, and no console errors or failed
 // requests on any view; the header's GPU status on every view agrees with /api/live/status (served by tools/serve.py; a plain
 // file server has no such address and the header must say the back end is not running); with a connected GPU session
-// (tools/live_session.py start, --local will do), the Stage's Online (GPU) sources: an object streamed into the park and a
-// whole-frame method with the keys reaching it. Exits with 1 when a check fails. --shots: screenshots of every view, both
+// (tools/live_session.py start, --local will do), the Stage's Online (GPU) sources: an object streamed into the park, the two
+// methods that send surface directions with it (lit by them, the time per part shown), and a whole-frame method with the
+// keys reaching it. Exits with 1 when a check fails. --shots: screenshots of every view, both
 // widths, both themes (with a session, also the Stage with each GPU source).
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
@@ -73,7 +74,7 @@ const liveStatus = await fetch(`http://127.0.0.1:${opt.port}/api/live/status`).t
 const connected = liveStatus.state === 'connected';
 const HEADER = { connected: `GPU connected: ${liveStatus.gpu}`, queued: 'GPU session waiting in the queue', running: 'GPU session starting',
                  none: 'No GPU session', ended: 'No GPU session', nobackend: 'Live back end not running' }[liveStatus.state];
-if (connected) VIEWS.push('stage/park-v1/gpu:given_mask/default', 'stage/park-v1/gpu:test_frame/default');
+if (connected) VIEWS.push('stage/park-v1/gpu:given_mask/default', 'stage/park-v1/gpu:normals_inflate/default', 'stage/park-v1/gpu:normals_model/default', 'stage/park-v1/gpu:test_frame/default');
 
 if (opt.shots) {
   mkdirSync(opt.shots, { recursive: true });
@@ -321,6 +322,16 @@ if (opt.shots) {
     check(await gf().evaluate(z => window.state.z > z + 0.5, z0), 'the object streamed from the GPU walks on the park with W');
     await online.waitForFunction(() => /pictures\/s received/.test(document.getElementById('gpu-stats').textContent), null, { timeout: 10000 });
     check(true, `the Stage shows: "${await online.textContent('#gpu-stats')}"`);
+    check(await gf().evaluate(() => window.obj.normals === null), 'given_mask sends no normals: the object gets one gain per colour channel, as before');
+    // The surface-direction methods (plan 043): the page lights the streamed object by its normals, and the Stage shows the
+    // GPU program's time per part and whether it keeps up.
+    for (const m of ['normals_inflate', 'normals_model']) {
+      await online.selectOption('#pick-obj', `gpu:${m}`);
+      await landed(online);
+      await gf().waitForFunction(() => window.obj.live.found, null, { timeout: 60000 });
+      await online.waitForFunction(() => /normals [0-9.]+ ms.*= step.*pictures\/s/.test(document.getElementById('gpu-steps').textContent), null, { timeout: 30000 });
+      check(await gf().evaluate(() => window.obj.normals !== null), `${m}: the page lights the streamed object by its normals; the Stage shows: "${await online.textContent('#gpu-steps')}"`);
+    }
     // A whole-frame method: the keys held reach the GPU and come back in its pictures.
     await online.selectOption('#pick-obj', 'gpu:test_frame');
     await landed(online);

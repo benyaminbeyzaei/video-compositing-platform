@@ -165,7 +165,10 @@ def test_a_failed_scancel_of_a_requeued_job_keeps_the_session(session_dir, monke
                                                (', "live_tier": "free"', ['--partition=ICF-Free', '--account=research', '--qos=research'])])
 def test_the_tier_from_runtimes_local_json_reaches_the_submit(session_dir, tmp_path, monkeypatch, settings, options):
     root = tmp_path / 'root'
-    (root / 'live').mkdir(parents=True)
+    for d in ('live', 'prep/normals', 'tools'):
+        (root / d).mkdir(parents=True)
+    for f in ('prep/models.py', 'prep/contract.py', 'tools/make_sheet.py'):  # what the copy for the job takes along
+        (root / f).touch()
     (root / 'runtimes.local.json').write_text('{"cluster": {"helper": "h", "ssh_host": "mlp"%s}}' % settings)
     monkeypatch.setattr(live_session, 'ROOT', root)
     calls = []

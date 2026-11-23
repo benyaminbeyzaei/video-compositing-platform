@@ -323,7 +323,7 @@ async function loadObject(name) {
 }
 
 // The live object (web/README.md, Live object): a method in web/live/ keys each new video frame into one square tile,
-// so to the shader it is a sheet of one tile with no normals. Foot and height are found from the tile's alpha (findFoot).
+// so to the shader it is a sheet of one tile, with no normals unless a GPU method sends them (a second tile, unit 3). Foot and height are found from the tile's alpha (findFoot).
 const LIVE_TILE = 512;
 let liveFrame = 0;  // counts keyed frames, so each new one is drawn
 async function loadLive() {
@@ -343,21 +343,25 @@ async function loadLive() {
   await video?.play();
   const settings = { ...module.DEFAULTS, ...Object.fromEntries(Object.keys(module.DEFAULTS).filter(k => params.has(k)).map(k => [k, params.get(k)])) };
   const keyer = module.create(gl, video, settings, { source: live, fresh: () => { if (obj?.live) obj.live.fresh = true; } });
-  const height = (await keyer.ready)?.object_height ?? 1.7;  // a GPU method may know the object's real height
+  const hello = await keyer.ready;
+  const height = hello?.object_height ?? 1.7;  // a GPU method may know the object's real height
   gl.useProgram(prog);
   const T = LIVE_TILE, tex = newTexture(1);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, T, T, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   gl.generateMipmap(gl.TEXTURE_2D);  // allocates the 64 px level findFoot reads
-  const fbo = gl.createFramebuffer(), small = gl.createFramebuffer();
-  for (const [f, level] of [[fbo, 0], [small, 3]]) {
+  const normals = hello?.normals ? newTexture(3) : null;  // the method sends surface directions with each picture
+  if (normals) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, T, T, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  const fbo = gl.createFramebuffer(), small = gl.createFramebuffer(), nfbo = normals && gl.createFramebuffer();
+  for (const [f, t, level] of [[fbo, tex, 0], [small, tex, 3], [nfbo, normals, 0]]) {
+    if (!f) continue;
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, level);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, level);
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   // Until the first alpha is read: a guess, so the object is never drawn with zero pixels per metre.
   const clip = { tile: { size: T, foot: [T / 2, 0.9 * T], px_per_m: 0.6 * T / height }, object_height: height };
-  obj = { name: 'live', dir: null, clip, tex, sheet: { columns: 1, rows: 1, frames: 1, tile: T }, normals: null, normalsNote: '',
-          live: { source: live, method, settings, video, keyer, fbo, small, fresh: true, lastFind: -1e9, found: false, keyMs: [], findLog: [] } };
+  obj = { name: 'live', dir: null, clip, tex, sheet: { columns: 1, rows: 1, frames: 1, tile: T }, normals, normalsNote: '',
+          live: { source: live, method, settings, video, keyer, fbo, small, nfbo, fresh: true, lastFind: -1e9, found: false, keyMs: [], findLog: [] } };
   const onFrame = () => { obj.live.fresh = true; video.requestVideoFrameCallback(onFrame); };
   video?.requestVideoFrameCallback(onFrame);
   gl.uniform2f(u('sheetSize'), T, T);
@@ -369,6 +373,10 @@ function keyLive() {  // the method keys the newest video frame into the tile; t
   gl.bindFramebuffer(gl.FRAMEBUFFER, L.fbo);
   gl.viewport(0, 0, LIVE_TILE, LIVE_TILE);
   L.keyer.frame(LIVE_TILE);
+  if (L.nfbo) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, L.nfbo);
+    L.keyer.frameNormals(LIVE_TILE);
+  }
   gl.useProgram(prog);
   if (performance.now() - L.lastFind > 200) findFoot();
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);

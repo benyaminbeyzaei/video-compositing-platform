@@ -3,8 +3,8 @@
     .venv/bin/python live/measure.py [--port 8000] [--seconds 10]
 
 Prints one JSON object: the session, the round trip of a small message (median, 95th percentile, of 100), and per method
-the pictures per second received and the bytes per picture over --seconds; for each frame method also the delay from a
-key change to the first picture made after it (30 changes). Times are taken on this machine; decoding and drawing in the
+the pictures per second received, the bytes per picture and each timing the GPU program sent over --seconds; for each
+frame method also the delay from a key change to the first picture made after it (30 changes). Times are taken on this machine; decoding and drawing in the
 browser come on top.
 """
 import argparse, asyncio, json, time, urllib.request
@@ -36,14 +36,17 @@ async def method_run(url, name, kind, seconds):
     async with aiohttp.ClientSession() as http, http.ws_connect(url, max_msg_size=0) as ws:
         await ws.send_json({'type': 'open', 'method': name, 'request': {}})
         await pictures(ws)  # the first picture: the method is open
-        frames, sizes, gpu, t0 = [], [], [], time.perf_counter()
+        frames, sizes, gpu, parts, t0 = [], [], [], {}, time.perf_counter()
         while time.perf_counter() - t0 < seconds:
             head, size = await pictures(ws)
             frames.append(head['frame'])
             sizes.append(size)
             gpu.append(head['timings']['step_ms'] + head['timings']['encode_ms'])
+            for k, v in head['timings'].items():
+                parts.setdefault(k, []).append(v)
         out = {'kind': kind, 'fps': round((len(frames) - 1) / (time.perf_counter() - t0), 1),
-               'frames_skipped': frames[-1] - frames[0] + 1 - len(frames), 'bytes': summary(sizes), 'gpu_ms': summary(gpu)}
+               'frames_skipped': frames[-1] - frames[0] + 1 - len(frames), 'bytes': summary(sizes), 'gpu_ms': summary(gpu),
+               'timings': {k: summary(v) for k, v in parts.items()}}
         if kind == 'frame':
             delays = []
             for k in range(30):
