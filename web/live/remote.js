@@ -1,22 +1,28 @@
 // Live method: pictures made by a live method on a GPU (live/README.md), streamed through tools/serve.py's
 // /api/live/stream. Picked with ?live=gpu:<method>, which sets &method=remote. Two kinds, said by the GPU program:
-// object_layer: each picture is the object's tile (premultiplied colour left, alpha right), drawn into the page's tile,
-//   so the shader composes it with the background as any live object;
+// object_layer: each picture is the object's tile (premultiplied colour left, alpha in the middle), drawn into the page's
+//   tile, so the shader composes it with the background as any live object; a method that said "normals" in its hello
+//   adds a third panel, its surface directions (n * 0.5 + 0.5, straight), drawn premultiplied into the normal tile;
 // frame: each picture is a finished frame, shown over the canvas; the tile stays empty.
 // The keys held are sent up in both kinds. stats() gives what the Stage shows beside the picture.
 export const DEFAULTS = {};
 
+// panel 0 colour, 1 alpha, 2 normals; out: colour and alpha, or (normals: true) the normals premultiplied by alpha.
 const FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D pic;
-uniform float size;
+uniform float size, panels;
+uniform bool normals;
 out vec4 outColor;
+vec4 panel(float k, vec2 t) { return texture(pic, vec2((k + t.x) / panels, t.y)); }
 void main() {
   vec2 t = gl_FragCoord.xy / size;  // tile row 0 is the picture's top row
-  outColor = vec4(texture(pic, vec2(t.x * 0.5, t.y)).rgb, texture(pic, vec2(0.5 + t.x * 0.5, t.y)).r);
+  float a = panel(1.0, t).r;
+  outColor = vec4((normals ? panel(2.0, t).rgb * a : panel(0.0, t).rgb), a);
 }`;
 
 const median = a => a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : null;
+const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 const recent = (list, value, n = 60) => { list.push(value); if (list.length > n) list.shift(); };
 
 export function create(gl, video, settings, { source, fresh }) {
@@ -45,8 +51,8 @@ void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 -
 
   let kind = null, picture = null, fps = 30, hello, refuse;
   const ready = new Promise((resolve, reject) => { hello = resolve; refuse = reject; });
-  const arrivals = [], gpuMs = [], bytes = [], delays = [], rtts = [];
-  let lastKeyT = null;
+  const arrivals = [], gpuMs = [], bytes = [], delays = [], rtts = [], steps = [], skips = [];
+  let lastKeyT = null, lastFrame = null, opened = null;
   const ws = new WebSocket(new URL('../api/live/stream', location.href).href.replace(/^http/, 'ws'));
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => ws.send(JSON.stringify({ type: 'open', method, request: {} }));
@@ -55,7 +61,7 @@ void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 -
     if (typeof e.data === 'string') {
       const m = JSON.parse(e.data);
       if (m.type === 'error') { refuse(new Error(m.message)); throw new Error(m.message); }
-      if (m.type === 'hello') { kind = m.kind; fps = m.fps; screen.style.display = kind === 'frame' ? 'block' : 'none'; hello(m); }
+      if (m.type === 'hello') { kind = m.kind; fps = m.fps; opened = m.open_ms; screen.style.display = kind === 'frame' ? 'block' : 'none'; hello(m); }
       if (m.type === 'pong') recent(rtts, performance.now() - m.t);
       return;
     }
@@ -66,6 +72,9 @@ void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 -
     recent(arrivals, now);
     recent(gpuMs, head.timings.step_ms + head.timings.encode_ms);
     recent(bytes, data.length - cut - 1);
+    recent(steps, head.timings);
+    recent(skips, lastFrame === null ? 0 : Math.max(0, head.frame - lastFrame - 1));  // frames the GPU program dropped
+    lastFrame = head.frame;
     if (head.key_t !== null && head.key_t !== lastKeyT) {  // the first picture made after a key change
       lastKeyT = head.key_t;
       recent(delays, now - head.key_t, 20);
@@ -90,25 +99,35 @@ void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 -
   addEventListener('keydown', onKey);
   addEventListener('keyup', onKey);
 
+  let uploaded = null;
+  const draw = (size, normals) => {
+    gl.useProgram(prog);
+    gl.activeTexture(gl.TEXTURE0 + UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (uploaded !== picture) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, uploaded = picture);
+    gl.uniform1i(gl.getUniformLocation(prog, 'pic'), UNIT);
+    gl.uniform1f(gl.getUniformLocation(prog, 'size'), size);
+    gl.uniform1f(gl.getUniformLocation(prog, 'panels'), picture.width / picture.height);
+    gl.uniform1i(gl.getUniformLocation(prog, 'normals'), normals ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+  const empty = () => { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); };
   return {
-    frame(size) {
-      if (kind !== 'object_layer' || !picture) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); return; }
-      gl.useProgram(prog);
-      gl.activeTexture(gl.TEXTURE0 + UNIT);
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, picture);
-      gl.uniform1i(gl.getUniformLocation(prog, 'pic'), UNIT);
-      gl.uniform1f(gl.getUniformLocation(prog, 'size'), size);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    },
+    frame(size) { if (kind !== 'object_layer' || !picture) empty(); else draw(size, false); },
+    // Into the normal tile (main.js binds it), when the hello said normals; a picture without them leaves it empty.
+    frameNormals(size) { if (kind !== 'object_layer' || picture?.width !== 3 * picture?.height) empty(); else draw(size, true); },
     set() {},
     ready,  // the GPU program's hello: {kind, fps, object_height?}; rejects with its error
     // Over the last 60 pictures: received per second, the GPU node's time per picture (making and encoding it, median), bytes per picture (median);
-    // the delay from a key change to the first picture made after it (median of the last 20); the round trip of a ping.
+    // the delay from a key change to the first picture made after it (median of the last 20); the round trip of a ping;
+    // the mean of each timing the GPU program sent (the method's own, such as model_ms, and step_ms, encode_ms);
+    // frames the program dropped because a step took longer than a frame; how long the method took to open.
     stats: () => {
       const span = arrivals.length > 1 ? arrivals.at(-1) - arrivals[0] : 0, stalled = performance.now() - arrivals.at(-1) > 2000;
+      const timings = Object.fromEntries(Object.keys(steps.at(-1) ?? {}).map(k => [k, mean(steps.map(s => s[k] ?? 0))]));  // means add up, medians do not
       return { kind, method, fps_target: fps, fps: stalled ? 0 : span ? (arrivals.length - 1) * 1000 / span : null, gpu_ms: median(gpuMs),
-               bytes: median(bytes), delay_ms: median(delays), rtt_ms: median(rtts) };
+               bytes: median(bytes), delay_ms: median(delays), rtt_ms: median(rtts), timings,
+               dropped: skips.reduce((a, b) => a + b, 0), received: skips.length, open_ms: opened };
     },
     destroy() {
       closing = true;

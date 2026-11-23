@@ -108,7 +108,7 @@ export function renderStage(main) {
     <figure class="screen" id="ref" hidden><video muted loop playsinline aria-label="Reference render"></video>
       <figcaption>Reference: Blender’s render, on its own walk</figcaption></figure>
   </div>
-  <div class="status" aria-live="polite"><p class="alert" id="error" hidden></p><p class="pos" id="pos">Loading the scene…</p><p class="small" id="gpu-stats" hidden></p><p class="muted" id="estimated"></p></div>
+  <div class="status" aria-live="polite"><p class="alert" id="error" hidden></p><p class="pos" id="pos">Loading the scene…</p><p class="small" id="gpu-stats" hidden></p><p class="small" id="gpu-steps" hidden></p><p class="muted" id="estimated"></p></div>
   <div class="small muted" id="gpu-start" hidden><p>Objects streamed from a GPU need a session. Start one from the repository root:</p>${commandBox(START)}</div>
   <p class="small cost" id="cost"></p>
 </div>
@@ -296,6 +296,18 @@ function estimatedText(s) {
 
 const ms = v => v === null || v === undefined ? '–' : `${Math.round(v)} ms`;
 
+// The GPU program's time per picture, part by part (the method's own parts, such as model_ms, then the rest of its step,
+// then the JPEG), and whether it keeps up with the frame rate. Means over the last 60 pictures, so the parts add up.
+function stepsText(st) {
+  const ms = v => `${v.toFixed(1)} ms`;  // tenths, so the parts visibly add up to the step
+  const t = st.timings, own = Object.keys(t).filter(k => !['step_ms', 'encode_ms'].includes(k));
+  const parts = own.map(k => `${k.replace(/_ms$/, '')} ${ms(t[k])}`), rest = t.step_ms - own.reduce((a, k) => a + t[k], 0);
+  const frame = 1000 / st.fps_target, held = st.fps !== null && st.fps >= 0.95 * st.fps_target;
+  return `On the GPU node per picture: ${[...parts, `other ${ms(rest)}`].join(' + ')} = step ${ms(t.step_ms)}, then JPEG ${ms(t.encode_ms)} · ` +
+    `${held ? `holds ${st.fps_target} pictures/s` : `does not hold ${st.fps_target} pictures/s: ${ms(t.step_ms + t.encode_ms)} per picture, a frame lasts ${ms(frame)}`}` +
+    ` · ${st.dropped} of the last ${st.dropped + st.received} frames dropped${st.open_ms != null ? ` · opened in ${(st.open_ms / 1000).toFixed(1)} s` : ''}`;
+}
+
 function update(s) {
   if (awaitLoad && !loaded) return;  // the page being replaced
   state = { ...state, ...s };
@@ -334,6 +346,9 @@ function update(s) {
   gs.hidden = !st;
   if (st) gs.textContent = `From the GPU: ${st.fps === null ? '–' : st.fps.toFixed(1)} pictures/s received (of ${st.fps_target}) · ` +
     `GPU ${ms(st.gpu_ms)} per picture · round trip ${ms(st.rtt_ms)} · key to picture ${ms(st.delay_ms)} · ${st.bytes ? Math.round(st.bytes / 1000) + ' kB' : '–'} per picture`;
+  const steps = document.getElementById('gpu-steps');
+  steps.hidden = !st?.timings?.step_ms;
+  if (!steps.hidden) steps.textContent = stepsText(st);
   const [compass, height] = state.turn ?? [0, 0];
   document.getElementById('turn').textContent = compass || height
     ? `Turned ${Math.abs(compass)}° ${compass < 0 ? 'left' : 'right'}, ${height >= 0 ? '+' : ''}${height}° in height.` : 'The scene’s own light.';

@@ -182,9 +182,13 @@ def start(minutes, local):
 
 def start_cluster(minutes):
     _, ssh_host, tier = runtime()
-    copy = LIVE / 'run'  # the job's copy: the program and the clips' object frames
+    copy = LIVE / 'run'  # the job's copy: the program, the normals stage's code and the clips' object frames
     shutil.rmtree(copy, ignore_errors=True)
     shutil.copytree(ROOT / 'live', copy / 'live', ignore=shutil.ignore_patterns('__pycache__'))
+    shutil.copytree(ROOT / 'prep' / 'normals', copy / 'prep' / 'normals', ignore=shutil.ignore_patterns('__pycache__'))
+    for f in ('prep/models.py', 'prep/contract.py', 'tools/make_sheet.py'):  # what prep/normals imports (the normals_* methods)
+        (copy / f).parent.mkdir(exist_ok=True)
+        shutil.copy(ROOT / f, copy / f)
     for folder in (ROOT / 'data' / 'clips').glob('*/object'):
         shutil.copytree(folder, copy / folder.relative_to(ROOT))
         shutil.copy(folder.parent / 'clip.json', copy / folder.parent.relative_to(ROOT))

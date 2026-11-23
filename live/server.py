@@ -7,11 +7,11 @@ serves, with the token as "Authorization: Bearer <token>":
   GET /health   {"gpu", "idle_s", "left_s", "client"}
   GET /stream   WebSocket. Up: JSON text {"type": "open", "method": <name>, "request": {...}}, {"type": "keys",
                 "keys": [codes], "t": <client ms>}, {"type": "ping", "t": ...}. Down: {"type": "hello", "kind", "version",
-                "fps", and what the method's open returned, such as "object_height"} or {"type": "error", "message"} and {"type": "pong", "t"} as text, and one binary message per picture: a JSON header line
-                {"frame", "sent", "key_t", "timings"}, a newline, then a JPEG.
+                "fps", "open_ms", and what the method's open returned, such as "object_height"} or {"type": "error", "message"} and {"type": "pong", "t"} as text, and one binary message per picture: a JSON header line
+                {"frame", "sent", "key_t", "timings"}, a newline, then a JPEG (encode()).
 It exits after --idle seconds without a client and after --limit seconds in all.
 """
-import argparse, asyncio, hmac, importlib.util, io, json, os, re, secrets, socket, subprocess, time
+import argparse, asyncio, hmac, importlib.util, io, json, os, re, secrets, socket, subprocess, sys, time
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +19,9 @@ from aiohttp import WSMsgType, web
 from PIL import Image
 
 METHODS = Path(__file__).parent / 'methods'
+# The methods import each other (given_mask) and the normals stage (prep/normals/, which expects prep/ first, as prep/stage.py
+# has it). Once per process: list_methods runs every method file again on each status request.
+sys.path[:0] = [p for p in (str(METHODS), str(Path(__file__).parents[1] / 'prep')) if p not in sys.path]
 
 
 def list_methods():
@@ -38,13 +41,15 @@ def load_method(name):
     return module
 
 
-def encode(picture, kind, quality=85):
-    """One JPEG. object_layer: the RGBA tile as premultiplied colour on the left and alpha as grey on the right."""
+def encode(picture, kind, normals=None, quality=85):
+    """One JPEG. object_layer: the RGBA tile as premultiplied colour on the left and alpha as grey in the middle, then,
+    when the method gave them, its normals (HxWx3 uint8, n * 0.5 + 0.5 in world coordinates, not premultiplied)."""
     if kind == 'object_layer':
         a = np.asarray(picture.convert('RGBA'), dtype=np.uint16)
         alpha = a[..., 3:]
         colour = (a[..., :3] * alpha // 255).astype(np.uint8)
-        picture = Image.fromarray(np.concatenate([colour, np.repeat(alpha, 3, axis=2).astype(np.uint8)], axis=1))
+        panels = [colour, np.repeat(alpha, 3, axis=2).astype(np.uint8)] + ([np.asarray(normals, np.uint8)] if normals is not None else [])
+        picture = Image.fromarray(np.concatenate(panels, axis=1))
     out = io.BytesIO()
     picture.convert('RGB').save(out, 'JPEG', quality=quality)
     return out.getvalue()
@@ -98,8 +103,10 @@ class Live:
                     if sender:
                         sender.cancel()
                     try:
+                        opened = time.perf_counter()
                         method = load_method(m['method'])
                         info = await asyncio.to_thread(method.open, m.get('request', {})) or {}
+                        info['open_ms'] = round((time.perf_counter() - opened) * 1000)
                     except Exception as e:  # the browser shows the reason
                         await ws.send_json({'type': 'error', 'message': f'{type(e).__name__}: {e}'})
                         continue
@@ -130,9 +137,9 @@ class Live:
             keys, key_t = list(held['keys']), held['key_t']
             a = time.perf_counter()
             try:
-                picture, timings = await asyncio.to_thread(method.step, n / fps, keys)
+                picture, timings, *normals = await asyncio.to_thread(method.step, n / fps, keys)
                 b = time.perf_counter()
-                data = await asyncio.to_thread(encode, picture, method.KIND)
+                data = await asyncio.to_thread(encode, picture, method.KIND, *normals)
             except Exception as e:  # the browser shows the reason; the stream stops
                 await ws.send_json({'type': 'error', 'message': f'{type(e).__name__}: {e}'})
                 return
