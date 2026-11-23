@@ -2,7 +2,11 @@
 // Usage: node tools/check_app.mjs [--port 8000] [--shots data/out/app-shots]
 // Without --shots: keyboard use of the Library, the Configs and Compare views, the Stage's controls and switches, switching
 // configs on the Stage, the live stage with the test video and without camera permission, and no console errors or failed
-// requests on any view; exits with 1 when a check fails. --shots: screenshots of every view, both widths, both themes.
+// requests on any view; the header's GPU status on every view agrees with /api/live/status (served by tools/serve.py; a plain
+// file server has no such address and the header must say the back end is not running); with a connected GPU session
+// (tools/live_session.py start, --local will do), the Stage's Online (GPU) sources: an object streamed into the park and a
+// whole-frame method with the keys reaching it. Exits with 1 when a check fails. --shots: screenshots of every view, both
+// widths, both themes (with a session, also the Stage with each GPU source).
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -32,7 +36,8 @@ async function open(hash = '', { width = 1440, height = 900, scheme = 'light' } 
   page.on('console', m => { if (m.type() === 'error' && !m.text().includes('status of 404')) problems.push(`console: ${m.text()} (${page.url()})`); });
   // A load the browser gave up because the view moved on (ERR_ABORTED: a poster when the cards are redrawn) is not a failure.
   page.on('requestfailed', r => { if (!r.url().startsWith('blob:') && r.failure()?.errorText !== 'net::ERR_ABORTED') problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`); });
-  page.on('response', r => { if (r.status() >= 400) (r.frame() !== page.mainFrame() && r.status() === 404 ? optional : problems).add?.(r.url()) ?? problems.push(`HTTP ${r.status()}: ${r.url()}`); });
+  page.on('response', r => { if (r.status() === 404 && r.url().endsWith('/api/live/status')) return;  // no back end: said in the header
+    if (r.status() >= 400) (r.frame() !== page.mainFrame() && r.status() === 404 ? optional : problems).add?.(r.url()) ?? problems.push(`HTTP ${r.status()}: ${r.url()}`); });
   await page.goto(base + hash);
   await page.waitForSelector('main > *');
   return page;
@@ -44,7 +49,7 @@ const landed = page => page.waitForFunction(() => {
   const w = document.querySelector('iframe').contentWindow, pick = k => document.getElementById('pick-' + k).value;
   const ours = dir => !dir.includes('/runs/') || dir.includes(`/runs/${pick('config')}/`);
   return w.bg?.name === pick('bg') && ours(w.bg.dir) && document.getElementById('onscreen').textContent.startsWith('On screen:')
-    && (pick('obj').startsWith('live:') ? w.obj?.name === 'live' : w.obj?.name === pick('obj') && ours(w.obj.dir));
+    && (/^(live|gpu):/.test(pick('obj')) ? w.obj?.name === 'live' : w.obj?.name === pick('obj') && ours(w.obj.dir));
 }, null, { timeout: 30000 });
 // Held until the object has gone half a metre, at most 3 s: the page moves at most 0.1 s per refresh, and a busy machine
 // refreshes slowly (four times a second on the live stage).
@@ -63,6 +68,12 @@ const VIEWS = ['library', 'process/bg/default.park-v1', 'process/obj/plain-obj',
                'process/obj/default.park-v1-obj', 'process/bg/p017-garden', 'configs', 'compare', 'stage/park-v1/park-v1/default',
                'stage/live-chroma.park-v1/live:test/live-chroma'];
 const STEPS = VIEWS.filter(v => v.startsWith('process'));
+// The live session as the back end reports it; a plain file server has no /api/live/status.
+const liveStatus = await fetch(`http://127.0.0.1:${opt.port}/api/live/status`).then(r => r.ok ? r.json() : { state: 'nobackend' });
+const connected = liveStatus.state === 'connected';
+const HEADER = { connected: `GPU connected: ${liveStatus.gpu}`, queued: 'GPU session waiting in the queue', running: 'GPU session starting',
+                 none: 'No GPU session', ended: 'No GPU session', nobackend: 'Live back end not running' }[liveStatus.state];
+if (connected) VIEWS.push('stage/park-v1/gpu:given_mask/default', 'stage/park-v1/gpu:test_frame/default');
 
 if (opt.shots) {
   mkdirSync(opt.shots, { recursive: true });
@@ -75,6 +86,16 @@ if (opt.shots) {
   }
   console.log(`screenshots in ${opt.shots}/`);
 } else {
+  // The header's GPU status, on every view and the article, as the back end reports it.
+  for (const view of ['#library', '#configs', '#compare', '#stage/park-v1/park-v1/default', 'ARTICLE']) {
+    const p = await browser.newPage();
+    p.on('response', r => { if (r.status() >= 400 && !r.url().endsWith('/api/live/status')) problems.push(`HTTP ${r.status()}: ${r.url()}`); });
+    await p.goto(view === 'ARTICLE' ? base + 'article.html' : base + view);
+    const text = await p.waitForFunction(() => document.querySelector('.live-status:not([data-state="unknown"])')?.textContent, null, { timeout: 15000 })
+      .then(h => h.jsonValue(), () => null);
+    check(text?.startsWith(HEADER), `${view === 'ARTICLE' ? 'article' : view}: the header says "${text}" (back end: ${liveStatus.state})`);
+    await p.close();
+  }
   // Library: every card has a title, a description and a preview; keyboard alone reaches each card and Compose.
   const page = await open('#library');
   const cards = await page.$$eval('.card', cs => cs.map(c => ({ title: c.querySelector('.title')?.textContent.trim(),
@@ -281,6 +302,37 @@ if (opt.shots) {
   const said = (await cam.textContent('#notice')).trim();
   check(/camera/i.test(said), `without camera permission the Stage says: "${said}"`);
   await cam.close();
+  // The Online (GPU) sources: enabled only with a connected session.
+  const online = await open('#stage/park-v1/park-v1/default');
+  await stageReady(online);
+  await online.waitForFunction(() => document.querySelector('.live-status:not([data-state="unknown"])'), null, { timeout: 15000 });
+  const gpuOptions = await online.$$eval('#pick-obj optgroup[label^="Online"] option', os => os.map(o => ({ value: o.value, disabled: o.disabled })));
+  check(gpuOptions.length > 0 && gpuOptions.every(o => o.disabled === !connected),
+    `the Stage lists Online (GPU) sources, ${connected ? 'enabled' : 'disabled'} (${gpuOptions.map(o => o.value || 'none').join(', ')})`);
+  if (connected) {
+    // An object from the GPU on the park: it walks with W, and the Stage shows what arrives.
+    await online.selectOption('#pick-obj', 'gpu:given_mask');
+    await landed(online);
+    const gf = () => online.frames().find(f => f.url().includes('live=gpu'));
+    await gf().waitForFunction(() => window.obj.live.found, null, { timeout: 15000 });
+    const z0 = await gf().evaluate(() => window.state.z);
+    await online.locator('body').click({ position: { x: 5, y: 300 } });
+    await online.keyboard.down('KeyW'); await walked(gf(), 'z', z0); await online.keyboard.up('KeyW');
+    check(await gf().evaluate(z => window.state.z > z + 0.5, z0), 'the object streamed from the GPU walks on the park with W');
+    await online.waitForFunction(() => /pictures\/s received/.test(document.getElementById('gpu-stats').textContent), null, { timeout: 10000 });
+    check(true, `the Stage shows: "${await online.textContent('#gpu-stats')}"`);
+    // A whole-frame method: the keys held reach the GPU and come back in its pictures.
+    await online.selectOption('#pick-obj', 'gpu:test_frame');
+    await landed(online);
+    await online.waitForFunction(() => /pictures\/s received/.test(document.getElementById('gpu-stats')?.textContent), null, { timeout: 15000 });
+    await online.locator('body').click({ position: { x: 5, y: 300 } });
+    await online.keyboard.down('KeyD');
+    const delay = await gf().waitForFunction(() => window.obj.live.keyer.stats().delay_ms, null, { timeout: 5000 }).then(h => h.jsonValue(), () => null);
+    await online.keyboard.up('KeyD');
+    check(delay !== null && await gf().evaluate(() => getComputedStyle(document.querySelector('#wrap canvas + canvas')).display === 'block'),
+      `the frame method shows its pictures and a held key reached it after ${Math.round(delay)} ms`);
+  }
+  await online.close();
   // A missing catalogue says what to run (the file is hidden from this page only; nothing on disk changes).
   const empty = await browser.newPage();
   await empty.route('**/data/catalog/catalog.json', r => r.fulfill({ status: 404, body: 'not found' }));

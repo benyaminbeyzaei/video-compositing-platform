@@ -327,21 +327,23 @@ async function loadObject(name) {
 const LIVE_TILE = 512;
 let liveFrame = 0;  // counts keyed frames, so each new one is drawn
 async function loadLive() {
-  const method = params.get('method') ?? 'chroma';
+  const remote = live.startsWith('gpu:');  // ?live=gpu:<method>: pictures from a live method on a GPU (web/live/remote.js)
+  const method = remote ? 'remote' : params.get('method') ?? 'chroma';
   if (!/^[a-z]+$/.test(method)) throw new Error(`live method ${method}: a module name in web/live/, such as chroma`);
   const module = await import(`./live/${method}.js`);
-  const video = document.createElement('video');
-  video.muted = video.loop = video.playsInline = true;
+  const video = remote ? null : document.createElement('video');  // remote: no video, the method calls fresh() per picture
+  if (video) video.muted = video.loop = video.playsInline = true;
   if (live === 'camera') {
     if (!navigator.mediaDevices) throw new Error('the camera needs a secure page: open it on localhost or 127.0.0.1, or over https');
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
-  } else {
+  } else if (video) {
     video.crossOrigin = 'anonymous';  // a video from another server must allow it (CORS), or WebGL cannot read it
     video.src = live;
   }
-  await video.play();
+  await video?.play();
   const settings = { ...module.DEFAULTS, ...Object.fromEntries(Object.keys(module.DEFAULTS).filter(k => params.has(k)).map(k => [k, params.get(k)])) };
-  const keyer = module.create(gl, video, settings);
+  const keyer = module.create(gl, video, settings, { source: live, fresh: () => { if (obj?.live) obj.live.fresh = true; } });
+  const height = (await keyer.ready)?.object_height ?? 1.7;  // a GPU method may know the object's real height
   gl.useProgram(prog);
   const T = LIVE_TILE, tex = newTexture(1);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, T, T, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -353,11 +355,11 @@ async function loadLive() {
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   // Until the first alpha is read: a guess, so the object is never drawn with zero pixels per metre.
-  const clip = { tile: { size: T, foot: [T / 2, 0.9 * T], px_per_m: 0.6 * T / 1.7 }, object_height: 1.7 };
+  const clip = { tile: { size: T, foot: [T / 2, 0.9 * T], px_per_m: 0.6 * T / height }, object_height: height };
   obj = { name: 'live', dir: null, clip, tex, sheet: { columns: 1, rows: 1, frames: 1, tile: T }, normals: null, normalsNote: '',
           live: { source: live, method, settings, video, keyer, fbo, small, fresh: true, lastFind: -1e9, found: false, keyMs: [], findLog: [] } };
   const onFrame = () => { obj.live.fresh = true; video.requestVideoFrameCallback(onFrame); };
-  video.requestVideoFrameCallback(onFrame);
+  video?.requestVideoFrameCallback(onFrame);
   gl.uniform2f(u('sheetSize'), T, T);
   gl.uniform2fv(u('foot'), clip.tile.foot);
 }
@@ -962,7 +964,7 @@ function report() {
                       sun_from: sunFrom(), sun_confidence: bg.clip.sun_confidence ?? null },
     switches: Object.fromEntries(['shadow', 'mask', 'occlusion', 'light', 'bgrelight'].map(k => [k, params.get(k)])),
     occlusion: !!depthTex, occlusion_test: bg?.occlusion ?? null, movers: bg?.movers ?? null, depth_available: !!bg?.settings?.depth || !!bg?.rowsAvailable, gbuffer: bg?.gbuffer ?? null,
-    live: obj?.live ? { source: obj.live.source, method: obj.live.method, settings: obj.live.settings, found: obj.live.found } : null,
+    live: obj?.live ? { source: obj.live.source, method: obj.live.method, settings: obj.live.settings, found: obj.live.found, stats: obj.live.keyer.stats?.() ?? null } : null,
     light: bg?.lightFile?.source === 'estimated' ? (bg.light ? 'estimated' : 'steady') : bg?.light ? 'render' : 'steady',
   }, location.origin);
 }

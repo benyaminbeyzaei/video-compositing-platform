@@ -18,10 +18,14 @@ Every checkout (a clone, a worktree) needs its own set-up. Everything else needs
 
 ```bash
 .venv/bin/python tools/build_catalog.py           # the website's catalogue; about a minute the first time
-python3 -m http.server 8000 --bind 127.0.0.1
+.venv/bin/python tools/serve.py --port 8000       # the files, plus the live GPU session's status and stream
 ```
 
 Open `http://127.0.0.1:8000/app/` in Chrome: the website, with every background and object, how each config processed it, the configs' scores side by side and a stage to walk the object around ([`app/README.md`](app/README.md)). The bare page is `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1`: W, A, S, D walk, H shows the numbers, all keys in [`web/README.md`](web/README.md).
+
+`python3 -m http.server 8000 --bind 127.0.0.1` still works for everything but the GPU session: the header then says the live back end is not running.
+
+**A live GPU session** (plan 042, [`live/README.md`](live/README.md)): `.venv/bin/python tools/live_session.py start` submits one batch job to the cluster that runs `live/server.py` on a GPU, waits until it runs and connects it through an SSH port forward; `status` and `stop` do what they say, and the job ends by itself after 10 minutes without a browser or at its time limit (`--minutes`, default 30). `start --local` runs the same program on this machine's CPU, to try the path without the cluster. While a session is connected, every view's header says so and the Stage offers its methods as "Online (GPU)" objects: an object made on the GPU and composed in the browser (the first method, `given_mask`, sends a clip's true mask; no model yet), or whole frames made on the GPU. A new live method is one file in `live/methods/`.
 
 The browser checks, with the server running:
 
