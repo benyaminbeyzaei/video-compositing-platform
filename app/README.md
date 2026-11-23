@@ -46,10 +46,12 @@ From the repository root (set-up as in the top-level `README.md`):
 
 ```bash
 .venv/bin/python tools/build_catalog.py           # writes data/catalog/ (about a minute the first time, then seconds)
-python3 -m http.server 8000 --bind 127.0.0.1
+.venv/bin/python tools/serve.py --port 8000       # or python3 -m http.server 8000 --bind 127.0.0.1, without the GPU session
 ```
 
 Open `http://127.0.0.1:8000/app/` in Chrome. Any port works; every address in the client is relative.
+
+**The GPU session in the client** (`app/live.js`, plan 042): every view's header, and the article's, shows "GPU connected: <GPU>, <minutes> min left", "GPU session waiting in the queue", "GPU session starting…", "No GPU session" (with a button that copies the start command; hidden on a phone) or "Live back end not running" (served by a plain file server), from `/api/live/status`, asked every 10 seconds. The Stage's object list ends with an **Online (GPU)** group, one entry per method in `live/methods/`, enabled only while a session is connected; with no session the Stage shows the start command under the picture. With a GPU source, a line under the position gives the pictures per second received, the GPU node's time per picture, the round trip, the delay from a key to the first picture made after it and the bytes per picture (`web/live/remote.js`). Sessions are started and stopped only by command (`live/README.md`), never from the page.
 
 `build_catalog.py` reads `app/catalog.config.json`, `configs/`, the runs in `data/runs/<config>/<video>/` (`prep/README.md`, Configs and the store), the result files `results/<config>.<bench>.json` and the score table of `docs/EVALUATION.md`, and each item's folder in `data/clips/`, `data/prepared/` or `data/runs/`, and writes `data/catalog/catalog.json` with the facts (frames, camera, confidence, warnings, light per frame) plus small media: per item a 3-second 480 × 270 preview, a poster, the whole clip at 960 px, and the process pictures (clean plate, horizon line, depth as grey, surface directions, the packed video; for objects the cut-out, mask, edge close-up, foot point). It changes nothing in `data/clips/`, `data/prepared/` or `data/runs/`, and skips media newer than their inputs, so rerun it after a clip changes, and after a new run or result file: a config's runs and scores appear only then. It also lists every run for the live page in this checkout's git-ignored `web/clips.local.json` and `web/clips/<config>.<video>.json`, as `prep/run.py` does, so runs made from another checkout open on the Stage.
 
@@ -67,6 +69,6 @@ A background prepared from a plain video has a **Ground rows** step (plan 024): 
 ## Check
 
 ```bash
-node tools/check_app.mjs --port 8000                          # keyboard, Configs, Compare, Stage controls, config switching (each switch lands on the picked clips, runs from the chosen config's folder), a failed switch, live stage, no console errors
+node tools/check_app.mjs --port 8000                          # the header's GPU status on every view, the Online sources (with a session: streamed object and frame method), keyboard, Configs, Compare, Stage controls, config switching (each switch lands on the picked clips, runs from the chosen config's folder), a failed switch, live stage, no console errors
 node tools/check_app.mjs --port 8000 --shots data/out/app-shots   # screenshots of every view, both widths and themes
 ```

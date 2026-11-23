@@ -1,5 +1,6 @@
 // The studio client: Library, Process, Configs, Stage and Compare views over data/catalog/catalog.json (tools/build_catalog.py).
 // Every number shown comes from the catalogue or is quoted from docs/REPORT.md, prep/README.md or render/README.md.
+import './live.js';
 import { renderStage } from './stage.js';
 import { renderConfigs, renderCompare, stageTimes } from './configs.js';
 
@@ -36,7 +37,9 @@ export function follow(shelf, name, config) {
 export const versionLabel = v => v.kind === 'exact' ? 'rendered' : 'from video';
 export const sentence = t => t[0].toUpperCase() + t.slice(1);
 export const kindLabel = c => c.kind === 'live' ? 'Live' : 'Prepared';
-export const liveTitle = name => name === 'live:camera' ? 'Camera' : catalog.live_sources.find(s => 'live:' + s.id === name)?.title;
+export const gpuTitle = name => `${name.slice(4).replaceAll('_', ' ')} (online, GPU)`;
+export const liveTitle = name => name === 'live:camera' ? 'Camera' : name?.startsWith('gpu:') ? gpuTitle(name)
+  : catalog.live_sources.find(s => 'live:' + s.id === name)?.title;
 
 // The parts every view is built from: a page intro (title, one sentence, more), a list of facts, a table.
 export const intro = (title, text, more = '') => `<div class="intro"><h1>${title}</h1><p class="muted">${text}</p>${more}</div>`;
@@ -67,7 +70,7 @@ addEventListener('click', e => {
 
 // Header: what is chosen, and the Compose button.
 function showPick() {
-  const isLive = selection.obj?.startsWith('live:'), b = find('bg', selection.bg), o = isLive ? null : find('obj', selection.obj);
+  const isLive = /^(live|gpu):/.test(selection.obj ?? ''), b = find('bg', selection.bg), o = isLive ? null : find('obj', selection.obj);
   const name = x => `${x.item.title}${x.v && visible(x.item).length > 1 ? ` (${versionLabel(x.v)})` : ''}`;
   const objName = o ? name(o) : isLive ? liveTitle(selection.obj) : null;
   document.getElementById('pick').textContent = (b && objName ? `${name(b)} · ${objName}`

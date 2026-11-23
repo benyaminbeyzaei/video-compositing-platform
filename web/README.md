@@ -113,11 +113,14 @@ http://127.0.0.1:8000/web/?bg=park-v1&live=../data/live-test/lawn-v1/green.mp4&t
 
 A parent frame (the studio client, a later plan) changes them while the video plays: `frame.contentWindow.postMessage({type: 'live', settings: {t1: 0.06}}, origin)`; the `state` message (`?embed=1`) carries `live: {source, method, settings, found}`.
 
+**From a GPU:** `?live=gpu:<method>` (with `tools/serve.py` and a connected session, `live/README.md`) takes the pictures of a live method running on a GPU through `/api/live/stream`, with the page method `web/live/remote.js` (set automatically). For an `object_layer` method each picture is the object's tile and everything above stays as it is (foot and height found from the alpha; the method may send the object's real height when it opens, else 1.7 m); for a `frame` method each picture is a finished frame shown over the canvas. The keys held are sent up in both. The `state` message's `live.stats` holds what arrives (pictures per second, GPU time, round trip, key to picture delay, bytes).
+
 **Adding a method:** one module `web/live/<name>.js`, picked with `&method=<name>`, exporting:
 
 ```js
 export const DEFAULTS = { ... };              // its settings; query values of these names override them
-export function create(gl, video, settings) { // settings: DEFAULTS with the query values; may throw a clear Error
+export function create(gl, video, settings, { source, fresh }) { // settings: DEFAULTS with the query values; may throw a clear Error
+                                              // source: the live= value; fresh(): call it when a new picture is ready (a source with no video)
   return {
     frame(size) { ... },  // draw the cut-out of the video's current frame into the bound framebuffer, size x size:
                           // premultiplied RGBA, tile row 0 at the top (gl_FragCoord.y = 0), the object standing in it

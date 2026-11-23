@@ -3,7 +3,8 @@
 // from a camera or a test video (web/README.md, Live object): the frame is loaded with ?live= and the key's settings are
 // sent as `live` messages.
 import { esc, url, find, selection, choose, chooseConfig, configOf, configOptions, visible, runName, versionLabel, missingText,
-  getCatalog, kindLabel, liveTitle, intro } from './app.js';
+  getCatalog, kindLabel, liveTitle, gpuTitle, intro, commandBox } from './app.js';
+import { live as liveStatus, START } from './live.js';
 import { verdict } from './configs.js';
 
 let frame = null, state = {}, beforePlain = { shadow: null, mask: null, occlusion: null, light: null };  // beforePlain: the four switches as they were before Plain composite
@@ -21,13 +22,14 @@ function key(type, code, shiftKey = false) {
 const press = code => { key('keydown', code); key('keyup', code); };
 
 const isLive = name => !!name?.startsWith('live:');
+const isGpu = name => !!name?.startsWith('gpu:');  // a live method on a GPU (live/README.md), streamed through tools/serve.py
 const SECURE = 'The camera needs a secure page: open the studio on localhost or 127.0.0.1 (through an SSH tunnel from another machine), not on a network address over plain http.';
 function liveAddress(name) {
   const id = name.slice(5);
   return id === 'camera' ? 'camera' : url(getCatalog().live_sources.find(s => s.id === id).path);
 }
-const frameObj = () => isLive(selection.obj) ? 'live' : selection.obj;
-const frameKey = () => isLive(selection.obj) ? `${liveAddress(selection.obj)}|${configOf(selection.config).live?.method ?? 'chroma'}` : 'prepared';
+const frameObj = () => isLive(selection.obj) || isGpu(selection.obj) ? 'live' : selection.obj;
+const frameKey = () => isGpu(selection.obj) ? selection.obj : isLive(selection.obj) ? `${liveAddress(selection.obj)}|${configOf(selection.config).live?.method ?? 'chroma'}` : 'prepared';
 
 // Options for a config: rendered and older versions, the config's run of each video (or a note that it is missing),
 // and for a live config the live sources instead of prepared objects.
@@ -40,8 +42,16 @@ function options(shelf, chosen) {
     if (item.video && !list.some(v => v.config) && !(shelf === 'obj' && live)) rows.push(opt(runName(item), `${item.title} (from video, not prepared yet)`));
     return rows;
   }).join('');
-  return shelf === 'bg' || !live ? html : `<optgroup label="Live: cut out on every frame">${opt('live:camera', 'Camera')}${
-    catalog.live_sources.map(s => opt('live:' + s.id, s.title)).join('')}</optgroup><optgroup label="Prepared objects">${html}</optgroup>`;
+  if (shelf === 'bg') return html;
+  return (live ? `<optgroup label="Live: cut out on every frame">${opt('live:camera', 'Camera')}${
+    catalog.live_sources.map(s => opt('live:' + s.id, s.title)).join('')}</optgroup><optgroup label="Prepared objects">${html}</optgroup>` : html) + gpuGroup(chosen);
+}
+// The GPU methods, enabled only while a session is connected (app/live.js).
+function gpuGroup(chosen) {
+  const on = liveStatus.state === 'connected', methods = liveStatus.methods ?? [];
+  const rows = methods.map(m => `<option value="gpu:${esc(m.name)}"${on ? '' : ' disabled'}${'gpu:' + m.name === chosen ? ' selected' : ''}>${
+    esc(gpuTitle('gpu:' + m.name))}${m.kind === 'frame' ? ', whole frames' : ''}</option>`).join('');
+  return `<optgroup label="Online (GPU)${on ? '' : ': no session connected'}">${rows || '<option disabled>No GPU session</option>'}</optgroup>`;
 }
 
 // The object must suit the config: a live config gets a live source in place of a prepared run, a prepared one a prepared object.
@@ -49,6 +59,7 @@ function normalize() {
   const catalog = getCatalog(), live = configOf(selection.config).kind === 'live';
   selection.bg ??= catalog.backgrounds[0].versions[0].name;
   const o = isLive(selection.obj) ? null : find('obj', selection.obj);
+  if (isGpu(selection.obj)) return void choose('obj', selection.obj);
   if (live && !isLive(selection.obj) && (!o?.v || o.v.config)) selection.obj = 'live:' + catalog.live_sources[0].id;
   if (!live && (isLive(selection.obj) || !o)) selection.obj = catalog.objects[0].versions[0].name;
   choose('obj', selection.obj);
@@ -97,7 +108,8 @@ export function renderStage(main) {
     <figure class="screen" id="ref" hidden><video muted loop playsinline aria-label="Reference render"></video>
       <figcaption>Reference: Blender’s render, on its own walk</figcaption></figure>
   </div>
-  <div class="status" aria-live="polite"><p class="alert" id="error" hidden></p><p class="pos" id="pos">Loading the scene…</p><p class="muted" id="estimated"></p></div>
+  <div class="status" aria-live="polite"><p class="alert" id="error" hidden></p><p class="pos" id="pos">Loading the scene…</p><p class="small" id="gpu-stats" hidden></p><p class="muted" id="estimated"></p></div>
+  <div class="small muted" id="gpu-start" hidden><p>Objects streamed from a GPU need a session. Start one from the repository root:</p>${commandBox(START)}</div>
   <p class="small cost" id="cost"></p>
 </div>
 <div class="panel">
@@ -213,7 +225,7 @@ function apply() {
   loadedKey = frameKey();
   awaitLoad = true;
   loaded = false;
-  const live = isLive(selection.obj) ? `&live=${encodeURIComponent(liveAddress(selection.obj))}&method=${encodeURIComponent(c.live?.method ?? 'chroma')}`
+  const live = isGpu(selection.obj) ? `&live=${encodeURIComponent(selection.obj)}` : isLive(selection.obj) ? `&live=${encodeURIComponent(liveAddress(selection.obj))}&method=${encodeURIComponent(c.live?.method ?? 'chroma')}`
     : `&obj=${encodeURIComponent(selection.obj)}`;
   frame.src = `../web/?embed=1&normals=model&bg=${encodeURIComponent(selection.bg)}${live}`;
 }
@@ -225,6 +237,7 @@ function settle(pair) {  // the frame finished the switch: it shows `pair` (null
 }
 
 function describe(shelf, name) {  // a clip in plain words, with the config that made it
+  if (name === 'live' && isGpu(selection.obj)) return `${liveTitle(selection.obj)}, streamed from the GPU`;
   if (name === 'live') return selection.obj === 'live:camera' ? 'the camera, cut out live' : `${liveTitle(selection.obj) ?? 'a video'}, cut out live`;
   const f = find(shelf, name);
   return f?.v ? `${f.item.title} (${f.v.config ? `made by “${configOf(f.v.config).title}”` : versionLabel(f.v)})` : name;
@@ -276,9 +289,12 @@ function estimatedText(s) {
   else if (s.setup?.sun_default) parts.push('the sun’s direction (a default until you turn the light)');
   if (s.setup?.shadow_default) parts.push('the shadow’s darkness (a default)');
   if (o.kind === 'estimated') parts.push('the object’s cut-out and foot point');
-  if (o.kind === 'live') parts.push('the object’s cut-out and foot point, keyed live on every frame');
+  if (o.kind === 'live') parts.push(isGpu(selection.obj) ? 'the object’s foot point, found live in the pictures from the GPU'
+    : 'the object’s cut-out and foot point, keyed live on every frame');
   return parts.length ? `Estimated in this pair: ${parts.join(', ')}.` : 'Nothing estimated: camera, depth, light and cut-out all come from the render.';
 }
+
+const ms = v => v === null || v === undefined ? '–' : `${Math.round(v)} ms`;
 
 function update(s) {
   if (awaitLoad && !loaded) return;  // the page being replaced
@@ -314,6 +330,10 @@ function update(s) {
   pos.textContent = `Position: ${state.x.toFixed(2)} m ${state.x < 0 ? 'left' : 'right'}, ${state.z.toFixed(2)} m away · ` +
     `frame ${state.frame ?? '–'}${state.fps ? ` · ${Math.round(state.fps)} fps` : ''}`;
   document.getElementById('estimated').textContent = estimatedText(state);
+  const st = isGpu(selection.obj) ? state.live?.stats : null, gs = document.getElementById('gpu-stats');
+  gs.hidden = !st;
+  if (st) gs.textContent = `From the GPU: ${st.fps === null ? '–' : st.fps.toFixed(1)} pictures/s received (of ${st.fps_target}) · ` +
+    `GPU ${ms(st.gpu_ms)} per picture · round trip ${ms(st.rtt_ms)} · key to picture ${ms(st.delay_ms)} · ${st.bytes ? Math.round(st.bytes / 1000) + ' kB' : '–'} per picture`;
   const [compass, height] = state.turn ?? [0, 0];
   document.getElementById('turn').textContent = compass || height
     ? `Turned ${Math.abs(compass)}° ${compass < 0 ? 'left' : 'right'}, ${height >= 0 ? '+' : ''}${height}° in height.` : 'The scene’s own light.';
@@ -337,6 +357,16 @@ function update(s) {
     document.getElementById('v-Digit7').textContent = (su.shadow.reduce((a, b) => a + b, 0) / 3).toFixed(2);
   }
 }
+
+// The session came or went: the Online entries follow; a GPU source without a session shows the start command.
+let lastGpu = null;
+addEventListener('livestatus', () => {
+  const pick = document.getElementById('pick-obj');
+  if (!pick) return;
+  const key = `${liveStatus.state === 'connected'}|${(liveStatus.methods ?? []).map(m => m.name)}`;
+  if (key !== lastGpu) { lastGpu = key; pick.innerHTML = options('obj', selection.obj); }
+  document.getElementById('gpu-start').hidden = !['none', 'ended'].includes(liveStatus.state);
+});
 
 // A key held while the window loses focus never sends its keyup here; the page clears held keys on blur.
 addEventListener('blur', () => frame?.contentWindow?.dispatchEvent(new Event('blur')));

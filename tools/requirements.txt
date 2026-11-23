@@ -2,3 +2,4 @@ numpy
 pillow
 pytest
 OpenEXR
+aiohttp

@@ -1,0 +1,160 @@
+"""Tests of the live path that need no cluster (live/README.md): the GPU program with both test methods, the session
+command in local mode and its file, the status states with a made-up cluster session, and the back end's files and API."""
+import asyncio, io, json, os, subprocess, sys, time
+from pathlib import Path
+
+import aiohttp
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'tools'))
+import live_session  # noqa: E402
+import serve  # noqa: E402
+
+
+@pytest.fixture
+def session_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(live_session, 'LIVE', tmp_path)
+    monkeypatch.setattr(live_session, 'SESSION', tmp_path / 'session.json')
+    monkeypatch.setattr(live_session, 'TOKEN', tmp_path / 'token')
+    return tmp_path
+
+
+def start_server(info_dir, idle):
+    p = subprocess.Popen([sys.executable, 'live/server.py', '--info-dir', str(info_dir), '--idle', str(idle)], cwd=ROOT)
+    for _ in range(100):
+        if (info_dir / 'info.json').exists():
+            return p, json.loads((info_dir / 'info.json').read_text()), (info_dir / 'token').read_text()
+        time.sleep(0.1)
+    p.kill()
+    raise RuntimeError('the server did not start')
+
+
+async def receive(ws, count):
+    """[(header, picture)] for the next count pictures, and the text messages met on the way."""
+    got, texts = [], []
+    async for msg in ws:
+        if msg.type == aiohttp.WSMsgType.TEXT:
+            texts.append(json.loads(msg.data))
+            if texts[-1]['type'] == 'error':
+                break
+            continue
+        head, _, jpg = msg.data.partition(b'\n')
+        got.append((json.loads(head), Image.open(io.BytesIO(jpg))))
+        if len(got) == count:
+            break
+    return got, texts
+
+
+def test_server_streams_both_methods_and_exits_when_idle(tmp_path):
+    p, info, token = start_server(tmp_path, idle=2)
+    try:
+        assert oct((tmp_path / 'token').stat().st_mode & 0o777) == '0o600'
+        base = f"http://127.0.0.1:{info['port']}"
+
+        async def run():
+            async with aiohttp.ClientSession() as http:
+                async with http.get(base + '/health') as r:
+                    assert r.status == 401
+                async with http.get(base + '/health', headers={'Authorization': 'Bearer wrong'}) as r:
+                    assert r.status == 401
+                auth = {'Authorization': 'Bearer ' + token}
+                async with http.get(base + '/health', headers=auth) as r:
+                    assert (await r.json())['gpu']
+                async with http.ws_connect(base + '/stream', headers=auth) as ws:
+                    sizes, hellos = {}, {}
+                    for method in ('given_mask', 'test_frame'):
+                        await ws.send_json({'type': 'open', 'method': method, 'request': {}})
+                        got, texts = await receive(ws, 4)
+                        hello = next(t for t in texts if t['type'] == 'hello')
+                        frames = [h['frame'] for h, _ in got if h['frame'] >= 0][-3:]
+                        assert frames == sorted(frames) and len(set(frames)) == 3, frames
+                        sizes[method], hellos[method] = (hello['kind'], got[-1][1].size), hello
+                    assert sizes == {'given_mask': ('object_layer', (1024, 512)), 'test_frame': ('frame', (1280, 720))}
+                    assert hellos['given_mask']['object_height'] > 0 and 'object_height' not in hellos['test_frame']
+                    await ws.send_json({'type': 'open', 'method': '../server', 'request': {}})
+                    _, texts = await receive(ws, 1000)
+                    assert 'no live method' in texts[-1]['message']
+        asyncio.run(run())
+        assert p.wait(timeout=10) == 0  # no client for 2 s: it exits by itself
+    finally:
+        p.kill()
+
+
+def test_given_mask_reports_the_object_height():
+    sys.path.insert(0, str(ROOT / 'live'))
+    from server import load_method
+    m = load_method('given_mask')
+    if not (ROOT / 'data/clips/park-v1/clip.json').exists():
+        pytest.skip('no data/')
+    cwd = os.getcwd()
+    os.chdir(ROOT)
+    try:
+        info = m.open({'clip': 'park-v1'})
+    finally:
+        os.chdir(cwd)
+    assert info['object_height'] == json.loads((ROOT / 'data/clips/park-v1/clip.json').read_text())['object_height']
+    picture, timings = m.step(0.5, [])
+    assert picture.size == (512, 512) and picture.mode == 'RGBA' and timings == {}
+
+
+def test_local_session_start_status_refuse_stop(session_dir):
+    assert live_session.status()['state'] == 'none'
+    live_session.start(5, local=True)
+    try:
+        st = live_session.status()
+        assert st['state'] == 'connected' and st['gpu'] and st['minutes_left'] == 5
+        assert oct(live_session.TOKEN.stat().st_mode & 0o777) == '0o600'
+        assert 'token' not in live_session.SESSION.read_text()
+        with pytest.raises(SystemExit, match='already connected'):
+            live_session.start(5, local=True)
+    finally:
+        live_session.stop()
+    st = live_session.status()
+    assert st['state'] == 'ended' and st['reason'] == 'stopped' and not live_session.TOKEN.exists()
+
+
+def test_cluster_states_with_a_made_up_session(session_dir, monkeypatch):
+    queue = {'state': 'PENDING'}
+    monkeypatch.setattr(live_session, 'job_state', lambda job, max_age=0: queue['state'])
+    monkeypatch.setattr(live_session, 'health', lambda s, timeout=2: None)
+    live_session.write({'mode': 'cluster', 'job': '123', 'minutes': 30, 'submitted': time.time(), 'state': 'queued'})
+    assert live_session.status()['state'] == 'queued'
+    queue['state'] = 'RUNNING'
+    assert live_session.status()['state'] == 'running'
+    s = live_session.read()
+    s.update(started=time.time() - 600, local_port=1, state='connected')
+    live_session.write(s)
+    monkeypatch.setattr(live_session, 'health', lambda s, timeout=2: {'gpu': 'NVIDIA L40S', 'left_s': 7000})
+    st = live_session.status()
+    assert (st['state'], st['gpu'], st['minutes_left']) == ('connected', 'NVIDIA L40S', 20)
+    monkeypatch.setattr(live_session, 'health', lambda s, timeout=2: None)
+    queue['state'] = None  # the cluster gave no answer: not ended
+    assert live_session.status()['state'] == 'running'
+    queue['state'] = 'COMPLETED'  # the program exited when idle, or the time limit, or scancel
+    assert live_session.status()['state'] == 'ended'
+    assert live_session.read()['ended']
+
+
+def test_back_end_serves_files_and_status(session_dir, monkeypatch):
+    async def run():
+        async with TestClient(TestServer(serve.make_app())) as client:
+            r = await client.get('/app/')
+            assert r.status == 200 and '<header class="bar">' in await r.text()
+            r = await client.get('/app', allow_redirects=False)
+            assert r.status == 301 and r.headers['Location'] == '/app/'
+            assert (await client.get('/web/main.js')).status == 200
+            assert (await client.get('/nothing-here.txt')).status == 404
+            assert (await client.get('/../../etc/passwd')).status in (403, 404)
+            status = await (await client.get('/api/live/status')).json()
+            assert status['state'] == 'none' and {m['name'] for m in status['methods']} >= {'given_mask', 'test_frame'}
+            assert (await client.post('/api/live/stop', headers={'Origin': 'http://evil.example'})).status == 403
+            r = await client.get('/api/live/stream', headers={'Origin': 'http://evil.example', 'Upgrade': 'websocket', 'Connection': 'Upgrade',
+                                                               'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ=='})
+            assert r.status == 403
+            async with client.ws_connect('/api/live/stream') as ws:
+                msg = await ws.receive_json()
+                assert msg['type'] == 'error' and 'live_session.py start' in msg['message']
+    asyncio.run(run())
