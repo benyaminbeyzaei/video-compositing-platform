@@ -1,0 +1,21 @@
+# The apptainer image for DiffusionHarmonizer: the repository's Dockerfile.cosmos (commit 826c199) as an apptainer
+# definition. Built on the cluster's head node by gen/setup_cluster.sh; the patches come from the repository's checkout.
+Bootstrap: docker
+From: nvcr.io/nvidia/pytorch:25.10-py3
+
+%files
+    code/tokenizer.patch /opt/tokenizer.patch
+    code/text2image_dit.patch /opt/text2image_dit.patch
+    code/requirements.txt /opt/harmonizer-requirements.txt
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update && apt-get install -y --no-install-recommends git patch ffmpeg && rm -rf /var/lib/apt/lists/*
+    git clone https://github.com/nvidia-cosmos/cosmos-predict2.5.git /cosmos-predict2.5
+    cd /cosmos-predict2.5 && git checkout a2c298b0a3df3778b973fe65e9e58877b292d8a7
+    pip install --no-cache-dir -r docker/nightly-requirements.txt
+    pip install --no-cache-dir --no-deps "cosmos-predict2==1.0.9"
+    pip install --no-cache-dir -r /opt/harmonizer-requirements.txt "torchmetrics[image]"
+    D=/usr/local/lib/python3.12/dist-packages/cosmos_predict2
+    patch $D/tokenizers/tokenizer.py /opt/tokenizer.patch
+    patch $D/models/text2image_dit.py /opt/text2image_dit.patch

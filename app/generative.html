@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Generative pass</title>
+<link rel="stylesheet" href="app.css">
+<style>
+  .intro { max-width: 70ch; display: grid; gap: 8px; margin-bottom: 32px; }
+  .case { margin-bottom: 40px; display: grid; gap: 12px; }
+  .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .controls input { flex: 1 1 160px; }
+  .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+  .tiles figure { display: grid; gap: 4px; }
+  .tiles video { width: 100%; aspect-ratio: 16 / 9; background: var(--media); border-radius: var(--radius); }
+  .tiles figcaption { font-size: var(--small); color: var(--muted); }
+</style>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html">Compositing studio</a>
+  <nav aria-label="Views">
+    <a href="index.html#library">Library</a>
+    <a href="index.html#configs">Configs</a>
+    <a href="index.html#stage">Stage</a>
+    <a href="index.html#compare">Compare</a>
+    <a href="generative.html" aria-current="page">Generative</a>
+  </nav>
+</header>
+<main id="main">
+  <div class="intro">
+    <h1>A generative finishing pass</h1>
+    <p>NVIDIA's DiffusionHarmonizer, a one-step diffusion model, ran over finished frames: once over the plain paste and once over our composite, each on the whole frame and on a square crop around the object pasted back with a soft edge. It was trained on driving scenes, so these scenes are new to it. Judge by eye; there are no scores here.</p>
+    <p>What to look for: does the shadow point the same way as the scene's shadows, and is it as soft; does the object's colour match the light; does anything flicker from frame to frame; and did the object itself change its look (shape, texture, face).</p>
+  </div>
+  <div id="cases"><p class="muted">Loading…</p></div>
+</main>
+<script type="module">
+const base = '../data/out/p033-outputs/videos/';
+const holder = document.getElementById('cases');
+const index = await fetch(base + 'index.json').then(r => r.ok ? r.json() : null).catch(() => null);
+if (!index) holder.innerHTML = '<p>No outputs yet: run <code>gen/harmonize.py</code> and <code>gen/sidebyside.py</code> (<code>gen/README.md</code>).</p>';
+else {
+  holder.textContent = '';
+  for (const c of index.cases) holder.append(caseView(c));
+}
+
+// One case: its videos play together; the first is the clock, the others follow it.
+function caseView(c) {
+  const section = document.createElement('section');
+  section.className = 'case';
+  section.innerHTML = `<h2>${c.name}</h2>
+    <div class="controls"><button type="button" aria-pressed="false">Play</button>
+      <label class="sr-only" for="seek-${c.name}">Frame</label>
+      <input type="range" id="seek-${c.name}" min="0" max="149" value="0">
+      <span class="small muted" aria-live="off">frame 0</span></div>
+    <div class="tiles">${c.streams.map(s => `<figure><video src="${base + s.src}" muted playsinline loop preload="auto"></video>
+      <figcaption>${s.label}</figcaption></figure>`).join('')}</div>`;
+  const videos = [...section.querySelectorAll('video')];
+  const [button, seek, label] = [section.querySelector('button'), section.querySelector('input'), section.querySelector('span')];
+  const clock = videos[0];
+  clock.addEventListener('loadedmetadata', () => { seek.max = Math.round(clock.duration * 30) - 1; });
+  const show = () => { const f = Math.min(Math.round(clock.currentTime * 30), +seek.max); seek.value = f; label.textContent = `frame ${f}`; };
+  function follow() {
+    for (const v of videos.slice(1)) if (Math.abs(v.currentTime - clock.currentTime) > 1 / 30) v.currentTime = clock.currentTime;
+    show();
+    if (!clock.paused) requestAnimationFrame(follow);
+  }
+  button.addEventListener('click', () => {
+    const play = clock.paused;
+    videos.forEach(v => play ? v.play() : v.pause());
+    button.textContent = play ? 'Pause' : 'Play';
+    button.setAttribute('aria-pressed', play);
+    if (play) requestAnimationFrame(follow);
+  });
+  seek.addEventListener('input', () => {
+    videos.forEach(v => { v.pause(); v.currentTime = (+seek.value + 0.5) / 30; });
+    button.textContent = 'Play'; button.setAttribute('aria-pressed', 'false'); show();
+  });
+  return section;
+}
+</script>
+</body>
+</html>

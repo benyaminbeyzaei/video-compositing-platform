@@ -233,6 +233,7 @@ thead th { font-weight: 600; white-space: nowrap; }
   main { padding-top: 24px; }
   .pick { display: none; }
   .bar { gap: 8px 12px; }
+  nav { flex-wrap: wrap; }
   .bar .primary { margin-left: auto; }
   .screens.two { grid-template-columns: 1fr; }
   .compare-table th[scope="row"] { min-width: 170px; }

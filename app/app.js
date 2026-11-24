@@ -423,6 +423,8 @@ function route() {
   main.focus({ preventScroll: true });
 }
 addEventListener('hashchange', route);
+// the generative pass (gen/README.md) is linked only once its outputs exist
+fetch('../data/out/p033-outputs/videos/index.json', { method: 'HEAD' }).then(r => { document.getElementById('generative').hidden = !r.ok; }, () => {});
 
 try {
   const r = await fetch('../data/catalog/catalog.json');
