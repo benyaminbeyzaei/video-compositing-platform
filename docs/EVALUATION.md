@@ -1,5 +1,13 @@
 # Evaluation
 
+**A try that did not work out.** Scoring whole approaches (configs) with this benchmark was tried, and we decided not to
+move forward with it: an approach can score badly on the benchmark while what is drawn on the screen looks good, and the
+other way round (the story article, section 6, shows a fox that looks right and scores worse than a fox that is missing
+from its box). The approaches are compared by eye, on the Stage. The camera scores (`camera.*`) and the scores for hiding
+behind things (`rows.order_pct`, `end_to_end.occlusion_share_error`) are kept because they proved useful; they are the
+only scores the website shows. The benchmark, its result files and the tools below stay in the repository as the record
+of the try.
+
 One command scores one config (`configs/<name>.json`, `prep/README.md`, Configs and the store) on a frozen benchmark
 and writes one result file, `results/<config>.<bench>.json`. Two result files compare line by line. The results table
 `docs/results.md` is written from the result files.
@@ -10,8 +18,8 @@ A page server from the repository root on a free port, then:
 
 ```bash
 python3 -m http.server 8000 --bind 127.0.0.1 &
-.venv/bin/python tools/evaluate.py --config default --port 8000         # results/default.v1.json
-.venv/bin/python tools/evaluate.py --compare default depth-fit          # side by side, better side marked
+.venv/bin/python tools/evaluate.py --config depthpro-dav2 --port 8000         # results/depthpro-dav2.v1.json
+.venv/bin/python tools/evaluate.py --compare depthpro-dav2 depth-fit          # side by side, better side marked
 .venv/bin/python tools/evaluate.py --table                              # docs/results.md from results/*.v1.json
 ```
 
@@ -21,7 +29,7 @@ headless, runs every score and writes the result. Captures and their numbers are
 reused: the exact clips' under `exact/`, a prepared pair's under `runs/<hash of its runs' store keys>/`, so two configs
 with the same outputs share them, and a changed stage gives a new folder. To measure again, delete the folder.
 
-A first run of the default config, with every stage output already in the store, took about 40 minutes on the development laptop,
+A first run of the config depthpro-dav2, with every stage output already in the store, took about 40 minutes on the development laptop,
 nearly all of it captures; a run whose captures exist takes a few minutes (the shadow stills, about 10 minutes, are
 also kept per method). A config with a new method runs that stage first (times in `prep/README.md`).
 
@@ -45,9 +53,9 @@ which scores apply:
 | `exact` | lawn-v1, meadow-v1, park-v1, lawn-cloud-v1, lawn-sunmove-v1 | the rendered clip itself on the page, in the seven variants (bare background, plain composite, each feature off, ours); the same for every config, kept as the page's reference |
 | `videos` | park-v1 and meadow-v1 from two videos; lawn-v1, lawn-cloud-v1, lawn-sunmove-v1 from a background video | the config's runs of the clip's background frames encoded as a video (and its `object_backdrop.mp4` with the true height 0.6 m): camera, light, shadow, cut-out, final picture, cost |
 | `stills` | the five depth-test scenes; the five park-sunturn stills and four depth-test scenes | the config's depth method and ground rows on still pictures with exact depth; the shadow method on stills with a known sun |
-| `live` | the green-screen test clip `data/live-test/lawn-v1` on park-v1 | only for a `live` config: the live cut-out against the known alpha, and the page's frame time with it |
 
-A `live` config has no prepared object, so its `videos` cases get the background scores only.
+The one exception to "never changes": plan 045 removed the live green-screen case from v1, v2 and v3, together with the
+live config it scored; no other config's result used it.
 
 ### v2: things that move (plan 038)
 
@@ -68,7 +76,7 @@ video, with park-v1's object video (the same fox), and scored only on what has t
 The pipeline assumes a fixed camera (one clean plate as a median over time, one camera per video), so bad numbers on
 the dolly and pull-back are the expected result, not a bug. How it shows (plan 038's first runs): on park-movers-v1
 every config's final-picture box is within 3 % of its park-v1 number, since the median removes the movers; on the dolly and pull-back
-the clean plate smears the tree and the bench, the camera errors grow, and the default's overlap error goes from 4.2 to 6.2 (dolly) and
+the clean plate smears the tree and the bench, the camera errors grow, and depthpro-dav2's overlap error goes from 4.2 to 6.2 (dolly) and
 13.1 (pull-back). The plate's camera-motion check does not warn: it finds whole-picture shifts (phase correlation), and a dolly
 or a sideways move with parallax gives at most 2.2 px of shift. The v2 summary averages over more clips than v1's, so a v1
 and a v2 number are never compared.
@@ -119,8 +127,8 @@ Lower is better unless the table says higher. This table is `BETTER` in `tools/e
 | `depth.edge_px` | lower | mean distance in pixels between the outline of what the depth hides and the outline the exact depth hides |
 | `rows.order_pct` | higher | the same ordering for the ground rows the page uses on a prepared background (an occluder pixel is in front when its ground row is below the object's foot row) |
 | `cutout.alpha` | lower | mean absolute alpha error of the cut-out tile, 0 to 255 |
-| `cutout.alpha_edge` | lower | the same in the band around the true edge (where the true alpha is between 0 and 255, widened 3 px; the live key: 3 px around alpha 0.5) |
-| `cutout.alpha_flicker` | lower | how much the alpha error changes from one frame to the next: an unsteady edge (not measured for the live key) |
+| `cutout.alpha_edge` | lower | the same in the band around the true edge (where the true alpha is between 0 and 255, widened 3 px) |
+| `cutout.alpha_flicker` | lower | how much the alpha error changes from one frame to the next: an unsteady edge |
 | `light.max_diff`, `light.mean_diff` | lower | the sun strength the estimated light gives (through the page's rule, with the clip's measured shadow darkness) against the true one per frame: largest and mean difference (1.0 = the sun of frame 0) |
 | `shadow.stills_compass_deg`, `shadow.stills_height_deg` | lower | how many degrees the estimated sun's compass direction and height are off, on the nine stills with a known sun |
 | `shadow.stills_darkness` | lower | how far the estimated shadow darkness (shadow over lit, per colour channel, mean) is from the measured one, on the park still |
@@ -144,12 +152,10 @@ copied from the runs' records; for the page, median and 95th percentile of the v
 The budget is one frame of the video, 1 / frame rate (33.3 ms at 30 fps).
 
 - Each frame-by-frame stage on the object side gets the frames per second it reached and `fast_enough` when its seconds
-  per frame are under the budget. For a prepared config these are the cut-out and the normals (mean seconds per frame
-  from the run's record); for a live config the live method on the page (95th percentile of its key pass).
+  per frame are under the budget: the cut-out and the normals (mean seconds per frame from the run's record).
 - The page is `fast_enough` when the 95th percentile of its video-frame time is within the budget plus 1 ms: a frame
   presented on time reads 33.4 ms against 33.3 (`docs/REPORT.md`, Frame rate).
-- A config is `real time: yes` only when it is `live` and the live method and the page are both fast enough. A `prepared`
-  config is `real time: no (prepared ahead)`, with the numbers that show how far each stage is from the budget
+- Every config is prepared ahead: `real time: no (prepared ahead)`, with the numbers that show how far each stage is from the budget
   (`times_over_budget`).
 - Background stages are prepared once per video and do not count against real time.
 - The verdict holds for the machine named in the result only.

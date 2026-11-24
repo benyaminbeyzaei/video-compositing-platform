@@ -1,6 +1,0 @@
-{
-  "title": "Live green-screen key",
-  "description": "The default's background stages; the object comes live from a camera or a video in front of a green backdrop and is cut out on every frame in the browser by the chroma key.",
-  "kind": "live",
-  "live": {"method": "chroma", "params": {}}
-}

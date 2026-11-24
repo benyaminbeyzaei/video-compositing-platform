@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 const { values: opt } = parseArgs({ options: { port: { type: 'string' }, dir: { type: 'string' }, frame: { type: 'string', default: '75' },
-                                               bg: { type: 'string', default: 'default.park-v1' }, method: { type: 'string' } } });
+                                               bg: { type: 'string', default: 'depthpro-dav2.park-v1' }, method: { type: 'string' } } });
 const hello = readFileSync(`${opt.dir}/hello.json`, 'utf8'), picture = readFileSync(`${opt.dir}/picture.bin`);
 
 const browser = await chromium.launch({ channel: 'chrome' });

@@ -15,7 +15,6 @@
     <a href="index.html#library">Library</a>
     <a href="index.html#configs">Configs</a>
     <a href="index.html#stage">Stage</a>
-    <a href="index.html#compare">Compare</a>
     <a href="article.html" aria-current="page">Story</a>
   </nav>
 </header>
@@ -106,9 +105,9 @@ in order:</p>
       <li><a href="#s-final">The page</a> puts them together, live</li>
     </ol>
 </div>
-<p>Below, each stage with what it produced on the park. All of it is the <a href="index.html#configs/default">default config</a>'s
-output; the same pictures, for every background and object, are in the website's
-<a href="index.html#process/bg/default.park-v1">Library</a>.</p>
+<p>Below, each stage with what it produced on the park. All of it is the output of the config <a href="index.html#configs/depthpro-dav2">Depth Pro + Depth Anything V2</a>,
+the one the other configs build on; the same pictures, for every background and object, are in the website's
+<a href="index.html#process/bg/depthpro-dav2.park-v1">Library</a>.</p>
 
 <article class="section" id="s-plate">
 <h3>Clean plate</h3>
@@ -126,7 +125,7 @@ frame number drawn below each frame so the page always knows exactly which frame
 <figcaption>The horizon of the estimated camera (blue) and of the true one (dashed white).</figcaption></figure>
 <p><b>Why:</b> to know how big the fox must be at each place on the ground, and where on screen a step forward lands, the page
 needs the camera: its focal length (how zoomed in it is), how far it tilts down, and how high above the ground it is. The
-horizon line follows from these. The default method combines two depth models,
+horizon line follows from these. Its method combines two depth models,
 <a href="https://github.com/apple/ml-depth-pro">Apple Depth Pro</a> and
 <a href="https://github.com/DepthAnything/Depth-Anything-V2">Depth Anything V2</a>, with the edge of the sky. The models run with <a href="https://pytorch.org/">PyTorch</a>.</p>
 <p>On the park it put the horizon 15 px too low, and it got the zoom badly wrong: a focal length of 2174 px against the true 1244,
@@ -155,7 +154,7 @@ stage's brightness); pixels that differ clearly, and are not just a darker patch
 thing. Each moving thing gets the ground row where it touches the ground, as the ground rows stage does for still things. The
 page then hides the fox behind it in the same way. The moving layer is packed into the empty band of a copy of the background's
 video, so the page still plays one video and each frame's layer arrives with that frame.</p>
-<p>The default method, <code>auto</code>, first measures how much moves. On the moving-things clip, every frame has a moving thing,
+<p>The method Depth Pro + Depth Anything V2 uses, <code>auto</code>, first measures how much moves. On the moving-things clip, every frame has a moving thing,
 and 0.95 % of the pixels are detected as moving on average, so it works frame by frame. On the park nothing moves, so it does nothing. When more
 than 3 % of the pixels are detected as moving, as with a moving camera, it also does nothing: there the difference to the plate is
 the camera's motion, not a thing (<a href="#moving">section 7</a>).</p>
@@ -231,7 +230,7 @@ darker. That needs to know which way each pixel of the fox faces.</p>
 disappears behind it. It is also too big and too far forward, because of the camera's zoom (above). Measured in headless Chrome
 on the development laptop's built-in graphics, 95 % of video frames arrive within 33.4 ms, against a budget of 33.3 ms per frame
 at 30 frames a second: the page meets the benchmark's target. That measurement does not show it for a visible window, where
-we could not measure it reliably. You can try it on the <a href="index.html#stage/default.park-v1/default.park-v1-obj/default">Stage</a>.</p>
+we could not measure it reliably. You can try it on the <a href="index.html#stage/depthpro-dav2.park-v1/depthpro-dav2.park-v1-obj/depthpro-dav2">Stage</a>.</p>
 </article>
 </section>
 
@@ -264,18 +263,16 @@ copy and change it. So we turned it into a small platform where trying another w
   method that writes those files fits.</li>
   <li><b>A method is one file.</b> A new way of doing a stage is one Python file with a version number, its settings and a
   <code>run</code> function.</li>
-  <li><b>A config is one small JSON file</b> that names a method for each stage. The default config is today's choice; another
-  config lists only what it changes. For example, the "MoGe-2 camera" config swaps only the camera method for
+  <li><b>A config is one small JSON file</b> that names a method for each stage. One config, named after its two depth models ("Depth Pro +
+  Depth Anything V2"), names every stage; another config lists only what it changes. For example, the "MoGe-2 camera" config swaps only the camera method for
   <a href="https://github.com/microsoft/MoGe">MoGe-2</a>.</li>
   <li><b>A shared store.</b> Every stage output is kept under a key made from everything that produced it (the input, the method,
   its version and settings, and the earlier stages' keys). Two configs that agree on a stage share its output, and a change reruns
   only what depends on it.</li>
   <li><b>Runtimes.</b> A stage runs on the laptop or on the university GPU cluster. Every stage that loads a model runs on the same
   GPU type, so the costs of different configs compare.</li>
-  <li><b>A live object source.</b> Instead of a prepared fox, the object can come from a camera in front of a green backdrop. The
-  page removes the green in the browser on every frame (a "chroma key").</li>
-  <li><b>One evaluation command</b> scores a config on a frozen set of test cases and writes one result file. Two result files
-  compare line by line (<a href="#evaluation">section 6</a>).</li>
+  <li><b>One evaluation command</b> scores a config on a frozen set of test cases and writes one result file. We tried to
+  rank whole approaches with it and gave that up; its camera and hiding scores stayed (<a href="#evaluation">section 6</a>).</li>
 </ul>
 <h3>Changing the inputs</h3>
 <p>Put a background video (from a camera that does not move) and an object video (the object in front of a plain backdrop) into
@@ -283,7 +280,7 @@ the input folder, write the object's height in a small file beside it, and run t
 address. The steps are in the repository's <code>prep/README.md</code>.</p>
 <h3>Adding a method or a calculation</h3>
 <p>Write the file <code>prep/&lt;stage&gt;/&lt;method&gt;.py</code>, check it alone against the stage's contract, make a config that names
-it, then score that config and compare it with the default. The contributor guide (<code>CONTRIBUTING.md</code>) walks through
+it, then try that config on the Stage next to the others. The contributor guide (<code>CONTRIBUTING.md</code>) walks through
 each case with a toy example. A new score goes into the evaluation script and its one-line meaning into
 <code>docs/EVALUATION.md</code>; a new test case means a new version of the frozen benchmark, so old and new results are never mixed.</p>
 <h3>Why a website</h3>
@@ -296,25 +293,24 @@ rule; now each config shows its own method's camera.</p>
 <ul>
   <li><a href="index.html#library">Library</a>: every background and object, with "How this was made", step by step, for the config
   picked at the top.</li>
-  <li><a href="index.html#configs">Configs</a>: one card per config, with its methods (the ones that differ from the default are
-  marked), four headline scores, and what preparing it cost and where it ran.</li>
-  <li><a href="index.html#stage/default.park-v1/default.park-v1-obj/default">Stage</a>: pick a config, a background and an object,
-  then walk with W, A, S, D or the on-screen buttons. Changing the config keeps the fox where it is, so you can flip between two
-  configs on the same spot.</li>
-  <li><a href="index.html#compare">Compare</a>: every config as a column, every score as a row, each explained in a line, with
-  ▲ better or ▼ worse than the default. Clicking a number opens that case on the Stage.</li>
+  <li><a href="index.html#configs">Configs</a>: one card per config, with its methods (the ones that differ from Depth Pro +
+  Depth Anything V2 are marked), its camera and hiding scores, and what preparing it cost and where it ran.</li>
+  <li><a href="index.html#stage/depthpro-dav2.park-v1/depthpro-dav2.park-v1-obj/depthpro-dav2">Stage</a>: pick a config, a background and an object,
+  then walk with W, A, S, D or the on-screen keys. Changing the config keeps the fox where it is, so you can flip between two
+  configs on the same spot. This is how the configs are compared.</li>
 </ul>
 </section>
 
 <section id="evaluation">
 <h2>6. How the evaluation works, in pictures</h2>
+<p><b>A try that did not work out.</b> We built a benchmark to score whole approaches, and we decided not to move forward with
+it: an approach can score badly on the benchmark while what is drawn on the screen looks good, and the other way round. So the
+approaches are compared by eye, on the Stage. Two kinds of score proved useful and stayed: the camera scores and the scores for
+hiding behind things. This section shows how the main score works and why it failed.</p>
 <p>The benchmark is frozen: once it is in the repository, it never changes, so results stay comparable. Ours (version 1) has
-five rendered clips, each with its truth. On all five, the page is scored with the exact inputs from the render, to test the
-drawing alone. Two of them, the park and the meadow, are also prepared from their plain videos, background and object, and
-scored end to end for each config. On the other three, the lawns, only the camera and the light are estimated from the
-background video and scored. Still pictures with exact depth and a known sun test the depth and shadow stages. The evaluation then plays the page
-headless (a browser with no window), saves every frame along a scripted walk, and compares the frames with the reference
-video, in which the fox was really rendered into the scene.</p>
+five rendered clips, each with its truth. Two of them, the park and the meadow, are prepared from their plain videos and scored
+end to end for each config: the evaluation plays the page headless (a browser with no window), saves every frame along a
+scripted walk, and compares the frames with the reference video, in which the fox was really rendered into the scene.</p>
 
 <h3>The main number: the object box</h3>
 <figure><img src="article/eval-box.jpg" alt="The reference frame: the fox to the right of the tree, inside a yellow square" loading="lazy" width="1280" height="720">
@@ -322,48 +318,38 @@ video, in which the fox was really rendered into the scene.</p>
 <p>For each frame we take a square around the true fox (its height, plus half of it on every side), and compute the mean
 difference of every colour value inside it between the page's frame and the reference, on a 0 to 255 scale. The number reported
 is the mean over the 150 frames. Lower is better; 0 would be identical.</p>
-<p>Here is that box, cut out of the same captured frames the result files were made from, for each config. Beside each, the
-difference from the truth: black is equal, red is far off. The first number is this frame; the second is the mean over all 150
-frames, exactly as the result file reports it. The script that makes these pictures computes both again while drawing: it stops if
-the frame's number differs from the scoring function's, or the mean from the result file.</p>
+<p>Here is that box, cut out of the same captured frames the result files were made from. Beside each, the difference from the
+truth: black is equal, red is far off. The first number is this frame; the second is the mean over all 150 frames, exactly as
+the result file reports it. The script that makes these pictures computes both again while drawing and stops if either differs.</p>
 <div class="tiles">
   <figure><img src="article/eval-truth.jpg" alt="The true fox in the box; its difference from itself is all black" loading="lazy" width="642" height="388"></figure>
-  <figure><img src="article/eval-default.jpg" alt="Default: the box shows only grass; the difference shows the whole fox in red" loading="lazy" width="642" height="388"></figure>
+  <figure><img src="article/eval-depthpro-dav2.jpg" alt="Depth Pro + Depth Anything V2: the box shows only grass; the difference shows the whole fox in red" loading="lazy" width="642" height="388"></figure>
   <figure><img src="article/eval-camera-moge2.jpg" alt="MoGe-2 camera: a fox in the box, slightly shifted; the difference shows two overlapping foxes" loading="lazy" width="642" height="388"></figure>
-  <figure><img src="article/eval-depthpro2.jpg" alt="Depth Pro 2: the box and its difference" loading="lazy" width="642" height="388"></figure>
-  <figure><img src="article/eval-camera-geocalib.jpg" alt="GeoCalib camera: the box and its difference" loading="lazy" width="642" height="388"></figure>
-  <figure><img src="article/eval-plain.jpg" alt="Plain composite: the box and its difference" loading="lazy" width="642" height="388"></figure>
   <figure><img src="article/eval-bare.jpg" alt="No object at all: only grass in the box" loading="lazy" width="642" height="388"></figure>
 </div>
-<p class="small muted">"Plain composite" is the simplest baseline on the default's runs: the fox pasted with a hard edge, no shadow,
-no hiding, no light. "No object at all" is the rendered clip with no fox.</p>
+<p class="small muted">"No object at all" is the rendered clip with no fox.</p>
 
-<h3>A picture can look fine and score badly, and the other way round</h3>
-<figure><img src="article/eval-box-default.jpg" alt="The default's frame 75: a believable fox with a shadow on the lawn, far to the right and below the yellow box" loading="lazy" width="1280" height="720">
-<figcaption>The default's own frame 75, with the same box. The fox looks at home, but it is not where the truth has it.</figcaption></figure>
-<p>Look at the default's frame on its own: a fox on a lawn, with a fitting shadow. Nothing looks wrong. But its camera puts the fox
+<h3>Why it failed: a picture can look fine and score badly, and the other way round</h3>
+<figure><img src="article/eval-box-depthpro-dav2.jpg" alt="Frame 75 of Depth Pro + Depth Anything V2: a believable fox with a shadow on the lawn, far to the right and below the yellow box" loading="lazy" width="1280" height="720">
+<figcaption>Frame 75 of Depth Pro + Depth Anything V2, with the same box. The fox looks at home, but it is not where the truth has it.</figcaption></figure>
+<p>Look at this frame on its own: a fox on a lawn, with a fitting shadow. Nothing looks wrong. But its camera puts the fox
 too big and in the wrong place, so the box holds only grass. Its score, 5.267, is almost the same as for no fox at all (5.256).</p>
-<p>The MoGe-2 camera puts the fox nearly in the right place: its walk is 15 px from the true feet, against 245 px for the
-default. On the Stage it is clearly the better picture. Yet it scores worse, 5.817, because a fox that is a few pixels off is
-counted twice: once where the true fox is missing, once where the drawn fox should not be. An empty box is "cheaper" than a
-nearly right fox.</p>
-<p>So this number is good at telling a good picture from a bad one when the camera is right, and misleading when the camera is
-far off. It is why we always look at the pictures too, and why the camera has scores of its own.</p>
+<p>The MoGe-2 camera puts the fox nearly in the right place: its walk is 15 px from the true feet, against 245 px. On the Stage
+it is clearly the better picture. Yet it scores worse, 5.817, because a fox that is a few pixels off is counted twice: once
+where the true fox is missing, once where the drawn fox should not be. An empty box is "cheaper" than a nearly right fox.</p>
+<p>A score that ranks the worse picture first cannot judge whole approaches, and the other end-to-end scores (flicker, the
+error where the fox overlaps things) are built the same way. That is why we stopped ranking approaches by them.</p>
 
-<h3>A stage score, drawn: the camera</h3>
-<figure><img src="article/eval-horizon.jpg" alt="The park plate with the dashed true horizon and four coloured horizon lines. Legend: Default +15.1 px, MoGe-2 camera -23.9 px, GeoCalib camera +1.7 px, Depth Pro 2 +17.0 px" loading="lazy" width="1280" height="720">
+<h3>What stayed: the camera scores</h3>
+<figure><img src="article/eval-horizon.jpg" alt="The park plate with the dashed true horizon and four coloured horizon lines. Legend: Depth Pro + Depth Anything V2 +15.1 px, MoGe-2 camera -23.9 px, GeoCalib camera +1.7 px, Depth Pro 2 +17.0 px" loading="lazy" width="1280" height="720">
 <figcaption>Each config's horizon against the true one on the park. The numbers are <code>camera.horizon_px</code> for this case: positive is too low.</figcaption></figure>
-<figure><img src="article/eval-walk.jpg" alt="The park plate with white dots along the true walk and coloured dots where each camera puts the same steps. Legend: Default 245 px off on average, MoGe-2 camera 15 px, GeoCalib camera 100 px, Depth Pro 2 90 px" loading="lazy" width="1280" height="720">
+<figure><img src="article/eval-walk.jpg" alt="The park plate with white dots along the true walk and coloured dots where each camera puts the same steps. Legend: Depth Pro + Depth Anything V2 245 px off on average, MoGe-2 camera 15 px, GeoCalib camera 100 px, Depth Pro 2 90 px" loading="lazy" width="1280" height="720">
 <figcaption>Where each camera puts the true walk's feet (every fifth frame), against the true foot pixels (white). The numbers are <code>camera.walk_px</code> for this case.</figcaption></figure>
 <p>The camera score compares the estimated camera with the true one. The horizon is the simplest part: <a href="https://github.com/cvg/GeoCalib">GeoCalib</a>'s is 1.7 px off,
 MoGe-2's 23.9 px too high. The walk shows what the viewer sees: the true walk projected through each estimated camera. MoGe-2's
-feet follow the white ones; the default's fan out far below them. Both pictures are drawn by the same code that computes the
-scores, and checked against the result files.</p>
-
-<h3>How far we trust the benchmark</h3>
-<p>The benchmark does not work that well as a judge of the whole result. As the pictures above show, a fox can look right and
-score badly, and the object-box score rewards a fox that is missing from its box over one that is nearly in place. So we
-decided to compare the approaches by eye, side by side, at the end.</p>
+feet follow the white ones; those of Depth Pro + Depth Anything V2 fan out far below them. These numbers agree with what the
+Stage shows, which is why they stayed. Both pictures are drawn by the same code that computes the scores, and checked against
+the result files. The scores for hiding behind things stayed too; the <a href="#s-movers">movers stage</a> below shows one.</p>
 </section>
 
 <section id="moving">
@@ -394,8 +380,7 @@ fox's box in yellow.</p>
   <li><b>A moving camera makes the picture worse.</b> The plate is a middle value of pictures that no longer line up, so the bench
   and the tree become streaks, and the shadow, light and hiding stages all work from that smear. One camera is estimated for the
   whole video, so the fox drifts from where it should stand: MoGe-2's feet are 127 px off on the dolly and 90 px on the pull-back,
-  against 15 px on the park and 16 px on park-movers-v1, where the camera stands still. Its object box goes from 5.817 to 6.533 and 7.795; the default's error where the fox overlaps
-  things goes from 4.23 to 7.08 and 13.04.</li>
+  against 15 px on the park and 16 px on park-movers-v1, where the camera stands still. Its object box goes from 5.817 to 6.533 and 7.795.</li>
   <li><b>The pipeline does not notice.</b> The plate stage warns when the camera moves, but it only looks for the whole picture
   shifting (by phase correlation), and warns above 3 px. Moving closer makes things grow from the middle rather than shift, and a
   sideways move shifts near things more than far ones, so the largest whole-picture shift it finds is 1.0 px on the dolly and 2.2 px
@@ -409,9 +394,9 @@ and the fox overlap we count the share of pixels where the right one is in front
 The test puts the fox's feet on the true screen path, whatever the estimated camera says, and leaves out its cast shadow, so
 it measures only hiding behind moving things. It says nothing about whether the estimated camera puts the fox in the right
 place.</p>
-<figure><img src="article/movers-compare.jpg" alt="The same frame twice, cut to the fox and the ball. Left, without the movers stage: the fox's legs are drawn over the ball, right one in front 14.8 % of the overlap. Right, with it: the ball hides the fox's legs, 99.0 %" loading="lazy" width="1272" height="482">
+<figure><img src="article/movers-compare.jpg" alt="The same frame twice, cut to the fox and the ball. Left, without the movers stage: the fox's legs are drawn over the ball, right one in front 14.8 % of the overlap. Right, with it (auto): the ball hides the fox's legs, 99.0 %" loading="lazy" width="1272" height="482">
 <figcaption>Frame 110 of that walk, where the ball is nearer than the fox: without the movers stage the fox stands over the ball; with it, the ball hides its legs. The numbers are each config's score for the whole walk.</figcaption></figure>
-<p>Without the stage the right one is in front for 14.8 % of the overlapping pixels; with the default (<code>auto</code>, which
+<p>Without the stage the right one is in front for 14.8 % of the overlapping pixels; with Depth Pro + Depth Anything V2 (<code>auto</code>, which
 works frame by frame on this clip) for 99.0 %. The script that draws the picture checks both numbers against the result files.</p>
 <p>The dolly and pull-back clips are still not handled. Their detected moving area is above <code>auto</code>'s 3 % limit
 (4.59 % and 3.83 % of the pixels on average, against 0.95 % on the moving-things clip), so <code>auto</code> does nothing there,

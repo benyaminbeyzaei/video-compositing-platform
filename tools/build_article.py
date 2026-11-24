@@ -43,9 +43,10 @@ TRUTH = DATA / 'clips' / 'park-v1'
 CASE = 'park-v1 from videos'
 FRAME = 75  # the frame shown in the evaluation pictures
 # The camera configs, each with the colour it is drawn in (distinct on the photo, and named in every legend).
-CAMERAS = {'default': (64, 132, 255), 'camera-moge2': (255, 150, 30), 'camera-geocalib': (235, 70, 200),
+CAMERAS = {'depthpro-dav2': (64, 132, 255), 'camera-moge2': (255, 150, 30), 'camera-geocalib': (235, 70, 200),
            'depthpro2': (60, 205, 90)}
-TITLES = {'default': 'Default', 'camera-moge2': 'MoGe-2 camera', 'camera-geocalib': 'GeoCalib camera',
+EXAMPLE = ('depthpro-dav2', 'camera-moge2')  # the two configs of the article's object-box example
+TITLES = {'depthpro-dav2': 'Depth Pro + Depth Anything V2', 'camera-moge2': 'MoGe-2 camera', 'camera-geocalib': 'GeoCalib camera',
           'depthpro2': 'Depth Pro 2'}
 
 
@@ -90,23 +91,23 @@ def capture_folder(config, case=CASE, bench='v1'):
 
 # ---- the stages ----
 def stages():
-    bg, obj = DATA / 'catalog' / 'bg' / 'default.park-v1', DATA / 'catalog' / 'obj' / 'default.park-v1-obj'
+    bg, obj = DATA / 'catalog' / 'bg' / 'depthpro-dav2.park-v1', DATA / 'catalog' / 'obj' / 'depthpro-dav2.park-v1-obj'
     for src, name in [(bg / 'plate.jpg', 'plate.jpg'), (bg / 'horizon.jpg', 'camera.jpg'), (bg / 'depth.jpg', 'depth.jpg'),
                       (bg / 'rows.jpg', 'rows.jpg'), (bg / 'shadow.jpg', 'shadow.jpg'), (bg / 'normals.jpg', 'normals.jpg'),
                       (obj / 'cutout.jpg', 'cutout.jpg'), (obj / 'mask.jpg', 'mask.jpg'), (obj / 'edge.png', 'edge.png'),
                       (obj / 'normals.jpg', 'obj-normals.jpg'),
-                      (DATA / 'catalog' / 'bg' / 'default.park-movers-v1' / 'movers.jpg', 'movers.jpg')]:
+                      (DATA / 'catalog' / 'bg' / 'depthpro-dav2.park-movers-v1' / 'movers.jpg', 'movers.jpg')]:
         if not src.exists():
             sys.exit(f'error: {src.relative_to(ROOT)} is missing: run tools/build_catalog.py first')
         shutil.copyfile(src, OUT / name)
 
     sheet_picture()
 
-    bg_video = json.loads((DATA / 'runs' / 'default' / 'park-v1' / 'clip.json').read_text())['input']['path']
-    obj_video = json.loads((DATA / 'runs' / 'default' / 'park-v1-obj' / 'clip.json').read_text())['input']['path']
+    bg_video = json.loads((DATA / 'runs' / 'depthpro-dav2' / 'park-v1' / 'clip.json').read_text())['input']['path']
+    obj_video = json.loads((DATA / 'runs' / 'depthpro-dav2' / 'park-v1-obj' / 'clip.json').read_text())['input']['path']
     loop(bg_video, 'background.mp4', 640)
     loop(obj_video, 'object.mp4', 360)
-    ours = capture_folder('default') / 'ours'
+    ours = capture_folder('depthpro-dav2') / 'ours'
     loop(ours / '%04d.png', 'composite.mp4', 640, framerate=30)
     jpeg(Image.open(ours / f'{FRAME:04d}.png'), 'composite.jpg')
     light_chart()
@@ -114,7 +115,7 @@ def stages():
 
 def sheet_picture():
     """The packed object sheet the page reads, every tile cut to where the fox is in any frame, on a checker."""
-    run = DATA / 'runs' / 'default' / 'park-v1-obj'
+    run = DATA / 'runs' / 'depthpro-dav2' / 'park-v1-obj'
     layout = json.loads((run / 'matte.json').read_text())['object_sheet']
     sheet, size = Image.open(run / 'object_sheet.png').convert('RGBA'), layout['tile']
     tiles = [sheet.crop((size * (i % layout['columns']), size * (i // layout['columns']),
@@ -133,7 +134,7 @@ def sheet_picture():
 
 def light_chart():
     """The light stage's output on the cloud clip (the park's light is steady), as an SVG line: ground brightness per frame."""
-    light = json.loads((DATA / 'runs' / 'default' / 'lawn-cloud-v1' / 'light.json').read_text())
+    light = json.loads((DATA / 'runs' / 'depthpro-dav2' / 'lawn-cloud-v1' / 'light.json').read_text())
     ys = [sum(f['gain']) / 3 for f in light['frames']]
     w, h, left, bottom = 640, 220, 48, 30
     def x(i): return left + (w - left - 12) * i / (len(ys) - 1)
@@ -200,22 +201,19 @@ def evaluation():
     ref = load_frames(TRUTH / 'reference')
     box = object_boxes(TRUTH / 'track.json', *ref.shape[:3])[FRAME]
     t, b, l, r = box
-    for frame, name in ((ref[FRAME], 'eval-box.jpg'), (load_frames(capture_folder('default') / 'ours')[FRAME], 'eval-box-default.jpg')):
+    for frame, name in ((ref[FRAME], 'eval-box.jpg'), (load_frames(capture_folder('depthpro-dav2') / 'ours')[FRAME], 'eval-box-depthpro-dav2.jpg')):
         whole = Image.fromarray(frame)
         ImageDraw.Draw(whole).rectangle([l, t, r - 1, b - 1], outline=(255, 210, 0), width=3)
         jpeg(whole, name)
     truth, zero = tile(ref[FRAME], ref[FRAME], box)  # the truth against itself: no difference
     jpeg(label(truth, ['The truth (rendered)', f'frame {FRAME}, against itself: {zero:.2f}']), 'eval-truth.jpg')
 
-    d = result('default')
+    d = result('depthpro-dav2')
     numbers = {}
-    for config, colour in CAMERAS.items():
+    for config in EXAMPLE:  # only the "looks fine, scores badly" example: whole approaches are not ranked by this score
         c = result(config)['cases'][CASE]['end_to_end']['ours']
-        img, numbers[config], _ = score_tile(capture_folder(config) / 'ours', TRUTH, c['box'], TITLES[config], colour)
+        img, numbers[config], _ = score_tile(capture_folder(config) / 'ours', TRUTH, c['box'], TITLES[config], CAMERAS[config])
         jpeg(img, f'eval-{config}.jpg')
-    plain = d['cases'][CASE]['end_to_end']['plain']
-    img, numbers['plain'], _ = score_tile(capture_folder('default') / 'plain', TRUTH, plain['box'], 'Plain composite')
-    jpeg(img, 'eval-plain.jpg')
     bare = d['cases']['park-v1']['end_to_end']['bare']  # the rendered clip with no object at all
     img, numbers['bare'], _ = score_tile(EVAL / 'exact' / 'park-v1' / 'bare', TRUTH, bare['box'], 'No object at all')
     jpeg(img, 'eval-bare.jpg')
@@ -225,7 +223,7 @@ def evaluation():
 def camera_figures():
     """The camera score drawn: each config's horizon row (solid) against the true one (dashed white) on the park's plate,
     and where each camera puts the true walk's feet (dots) against the true foot pixels (white)."""
-    plate = Image.open(DATA / 'runs' / 'default' / 'park-v1' / 'plate.png').convert('RGB')
+    plate = Image.open(DATA / 'runs' / 'depthpro-dav2' / 'park-v1' / 'plate.png').convert('RGB')
     true = json.loads((TRUTH / 'clip.json').read_text())
     track = json.loads((TRUTH / 'track.json').read_text())['frames']
     horizon, walk = plate.copy(), plate.copy()
@@ -253,7 +251,7 @@ def camera_figures():
         legend_w.append((colour, f'{TITLES[config]}: {s["foot_mean_px"]:.0f} px off on average'))
     for img, d, legend in ((horizon, dh, legend_h), (walk, dw, legend_w)):
         f = font(22)
-        d.rectangle([12, 12, 470, 20 + 32 * len(legend)], fill=(0, 0, 0))
+        d.rectangle([12, 12, 600, 20 + 32 * len(legend)], fill=(0, 0, 0))
         d.text((24, 18), legend[0], font=f, fill=(255, 255, 255))
         for k, (colour, text) in enumerate(legend[1:], 1):
             d.rectangle([24, 22 + 32 * k, 42, 40 + 32 * k], fill=colour)
@@ -299,7 +297,7 @@ def movers_figure():
     """The same moment of the movers walk (bench v3) without the movers stage and with it, cut to where the fox is drawn;
     each config's score, end_to_end.movers_right_pct, checked against its result file and the captures' own record."""
     tiles = []
-    for config, title in (('movers-none', 'Without the movers stage'), ('default', 'With it (the default)')):
+    for config, title in (('movers-none', 'Without the movers stage'), ('depthpro-dav2', 'With it (auto)')):
         r = result(config, 'v3')
         case = r['cases'][MOVERS_CASE]['end_to_end']['ours']['movers']
         folder = capture_folder(config, MOVERS_CASE, 'v3')
@@ -320,8 +318,8 @@ def movers_figure():
     jpeg(both, 'movers-compare.jpg')
     article = (ROOT / 'app' / 'article.html').read_text()
     for clip in ('park-movers-v1', 'park-dolly-v1', 'park-pullback-v1'):  # the share of moving pixels the text quotes
-        share = result('default', 'v3')['cases'][f'{clip} from videos']['movers']['measured']['pixel_share']
-        same(json.loads((DATA / 'runs' / 'default' / clip / 'movers' / 'movers.json').read_text())['measured']['pixel_share'],
+        share = result('depthpro-dav2', 'v3')['cases'][f'{clip} from videos']['movers']['measured']['pixel_share']
+        same(json.loads((DATA / 'runs' / 'depthpro-dav2' / clip / 'movers' / 'movers.json').read_text())['measured']['pixel_share'],
              share, f'{clip}, moving pixels share', 'v3 result file')
         if f'{100 * share:.2f} %' not in article:
             sys.exit(f'error: app/article.html does not say {100 * share:.2f} % for {clip}')
@@ -447,14 +445,30 @@ def stream_figures():
     print(f'stream: {LIVE_METHOD}, frame {header["frame"]}, {picture.width} x {picture.height}, panels {names}')
 
 
+def check_text(numbers):
+    """The evaluation section quotes the example's object-box means as drawn, says why the benchmark was given up, and
+    shows every picture in app/article/ and no other."""
+    article = (ROOT / 'app' / 'article.html').read_text()
+    for name, mean in numbers.items():
+        if f'{mean:.3f}' not in article:
+            sys.exit(f'error: app/article.html does not quote {mean:.3f}, the object box of {name}')
+    if 'we decided not to move forward with it' not in ' '.join(article.split()):
+        sys.exit('error: app/article.html no longer says why scoring whole approaches was given up')
+    shown = set(re.findall(r'"article/([^"]+)"', article))
+    made = {f.name for f in OUT.iterdir()}
+    if shown != made:
+        sys.exit(f'error: pictures shown but not made: {sorted(shown - made)}; made but not shown: {sorted(made - shown)}')
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     stages()
-    evaluation()
+    numbers = evaluation()
     camera_figures()
     harder_figures()
     movers_figure()
     stream_figures()
+    check_text(numbers)
     total = sum(f.stat().st_size for f in OUT.iterdir())
     print(f'{OUT.relative_to(ROOT)}: {len(list(OUT.iterdir()))} files, {total / 1e6:.1f} MB')
     if total > 20e6:

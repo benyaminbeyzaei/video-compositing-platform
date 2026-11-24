@@ -3,7 +3,7 @@
 const params = new URLSearchParams(location.search);
 // ?embed=1: the page inside the studio client (app/): only the picture; the parent sends keys and reads `state` messages.
 const embed = params.get('embed') === '1';
-// ?live=camera or ?live=<video address>: the object is cut out live from a camera or a looping video (loadLive).
+// ?live=gpu:<method>: the object comes as pictures from a live method on a GPU (loadLive, web/live/remote.js).
 const live = params.get('live');
 if (live) params.set('obj', 'live');
 document.body.classList.toggle('embed', embed);
@@ -322,27 +322,15 @@ async function loadObject(name) {
   gl.uniform2fv(u('foot'), clip.tile.foot);
 }
 
-// The live object (web/README.md, Live object): a method in web/live/ keys each new video frame into one square tile,
-// so to the shader it is a sheet of one tile, with no normals unless a GPU method sends them (a second tile, unit 3). Foot and height are found from the tile's alpha (findFoot).
+// The live object (web/README.md, Live object): web/live/remote.js draws each picture from the GPU into one square tile,
+// so to the shader it is a sheet of one tile, with no normals unless the method sends them (a second tile, unit 3). Foot and height are found from the tile's alpha (findFoot).
 const LIVE_TILE = 512;
 let liveFrame = 0;  // counts keyed frames, so each new one is drawn
 async function loadLive() {
-  const remote = live.startsWith('gpu:');  // ?live=gpu:<method>: pictures from a live method on a GPU (web/live/remote.js)
-  const method = remote ? 'remote' : params.get('method') ?? 'chroma';
-  if (!/^[a-z]+$/.test(method)) throw new Error(`live method ${method}: a module name in web/live/, such as chroma`);
-  const module = await import(`./live/${method}.js`);
-  const video = remote ? null : document.createElement('video');  // remote: no video, the method calls fresh() per picture
-  if (video) video.muted = video.loop = video.playsInline = true;
-  if (live === 'camera') {
-    if (!navigator.mediaDevices) throw new Error('the camera needs a secure page: open it on localhost or 127.0.0.1, or over https');
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
-  } else if (video) {
-    video.crossOrigin = 'anonymous';  // a video from another server must allow it (CORS), or WebGL cannot read it
-    video.src = live;
-  }
-  await video?.play();
-  const settings = { ...module.DEFAULTS, ...Object.fromEntries(Object.keys(module.DEFAULTS).filter(k => params.has(k)).map(k => [k, params.get(k)])) };
-  const keyer = module.create(gl, video, settings, { source: live, fresh: () => { if (obj?.live) obj.live.fresh = true; } });
+  if (!live.startsWith('gpu:')) throw new Error(`live=${live}: use live=gpu:<method>, a method in live/methods/`);
+  const method = 'remote';
+  const module = await import('./live/remote.js');  // no video here: the method calls fresh() per picture
+  const keyer = module.create(gl, null, {}, { source: live, fresh: () => { if (obj?.live) obj.live.fresh = true; } });
   const hello = await keyer.ready;
   const height = hello?.object_height ?? 1.7;  // a GPU method may know the object's real height
   gl.useProgram(prog);
@@ -361,15 +349,13 @@ async function loadLive() {
   // Until the first alpha is read: a guess, so the object is never drawn with zero pixels per metre.
   const clip = { tile: { size: T, foot: [T / 2, 0.9 * T], px_per_m: 0.6 * T / height }, object_height: height };
   obj = { name: 'live', dir: null, clip, tex, sheet: { columns: 1, rows: 1, frames: 1, tile: T }, normals, normalsNote: '',
-          live: { source: live, method, settings, video, keyer, fbo, small, nfbo, fresh: true, lastFind: -1e9, found: false, keyMs: [], findLog: [] } };
-  const onFrame = () => { obj.live.fresh = true; video.requestVideoFrameCallback(onFrame); };
-  video?.requestVideoFrameCallback(onFrame);
+          live: { source: live, method, keyer, fbo, small, nfbo, fresh: true, lastFind: -1e9, found: false } };
   gl.uniform2f(u('sheetSize'), T, T);
   gl.uniform2fv(u('foot'), clip.tile.foot);
 }
 
-function keyLive() {  // the method keys the newest video frame into the tile; the foot is looked for five times a second
-  const L = obj.live, t0 = performance.now();
+function keyLive() {  // the method draws the newest picture into the tile; the foot is looked for five times a second
+  const L = obj.live;
   gl.bindFramebuffer(gl.FRAMEBUFFER, L.fbo);
   gl.viewport(0, 0, LIVE_TILE, LIVE_TILE);
   L.keyer.frame(LIVE_TILE);
@@ -382,8 +368,6 @@ function keyLive() {  // the method keys the newest video frame into the tile; t
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, bg.clip.width, bg.clip.height);
   liveFrame++;
-  L.keyMs.push(performance.now() - t0);  // CPU ms, with the foot search when it ran (tools/check_live.mjs)
-  if (L.keyMs.length > 1000) L.keyMs.shift();
 }
 
 // Foot and height from the tile's alpha at 64 px (the mipmap level, a box average): the lowest and highest rows that
@@ -391,8 +375,7 @@ function keyLive() {  // the method keys the newest video frame into the tile; t
 // covered, and the alpha's centre column; smoothed over time so the object does not jitter.
 function findFoot() {
   const L = obj.live, n = LIVE_TILE / 8, px = new Uint8Array(n * n * 4);
-  const t0 = performance.now();
-  L.lastFind = t0;
+  L.lastFind = performance.now();
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D, obj.tex);
   gl.generateMipmap(gl.TEXTURE_2D);
@@ -406,8 +389,6 @@ function findFoot() {
     sum += a;
     sumX += a * (k % n + 0.5);
   }
-  L.findLog.push(performance.now() - t0);
-  if (L.findLog.length > 1000) L.findLog.shift();
   const top = rowMax.findIndex(a => a > 0.1), bottom = rowMax.findLastIndex(a => a > 0.1);
   if (top < 0) return;  // nothing keyed: keep the last values
   const foot = [8 * sumX / sum, 8 * (bottom + rowMax[bottom])], height = foot[1] - 8 * (top + 1 - rowMax[top]);
@@ -418,31 +399,6 @@ function findFoot() {
   gl.uniform2fv(u('foot'), T.foot);
   setPpm();
 }
-
-window.liveTile = () => {  // keys the live video's current frame and returns the tile's alpha, top row first (tools/check_live.mjs)
-  obj.live.lastFind = -1e9;
-  keyLive();
-  const px = new Uint8Array(LIVE_TILE * LIVE_TILE * 4), alpha = new Uint8Array(LIVE_TILE * LIVE_TILE);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, obj.live.fbo);
-  gl.readPixels(0, 0, LIVE_TILE, LIVE_TILE, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  for (let k = 0; k < alpha.length; k++) alpha[k] = px[4 * k + 3];
-  return alpha;
-};
-
-// The studio (a later plan) changes the key settings: parent.postMessage({type: 'live', settings: {t1: 0.06}}, origin).
-addEventListener('message', e => {
-  if (e.origin !== location.origin || e.data?.type !== 'live' || !obj?.live) return;
-  const next = { ...obj.live.settings, ...e.data.settings };
-  try {
-    obj.live.keyer.set(next);
-    obj.live.settings = next;  // only settings the method accepted, so one bad value does not stick
-  } catch (err) {
-    fail(err.message);
-  }
-  gl.useProgram(prog);
-  obj.live.fresh = true;
-});
 
 // The background: its atlas video, camera, sun, walk and shadow darkness. Everything about the scene comes from here.
 let video = null, frameHandle = null, depthTex = null, gbTex = [], litTex = null, litKey = null;
@@ -972,7 +928,7 @@ function report() {
                       sun_from: sunFrom(), sun_confidence: bg.clip.sun_confidence ?? null },
     switches: Object.fromEntries(['shadow', 'mask', 'occlusion', 'light', 'bgrelight'].map(k => [k, params.get(k)])),
     occlusion: !!depthTex, occlusion_test: bg?.occlusion ?? null, movers: bg?.movers ?? null, depth_available: !!bg?.settings?.depth || !!bg?.rowsAvailable, gbuffer: bg?.gbuffer ?? null,
-    live: obj?.live ? { source: obj.live.source, method: obj.live.method, settings: obj.live.settings, found: obj.live.found, stats: obj.live.keyer.stats?.() ?? null } : null,
+    live: obj?.live ? { source: obj.live.source, method: obj.live.method, found: obj.live.found, stats: obj.live.keyer.stats?.() ?? null } : null,
     light: bg?.lightFile?.source === 'estimated' ? (bg.light ? 'estimated' : 'steady') : bg?.light ? 'render' : 'steady',
   }, location.origin);
 }

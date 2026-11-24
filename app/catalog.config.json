@@ -4,13 +4,6 @@
     "background": "park-v1",
     "object": "park-v1-obj"
   },
-  "live_sources": [
-    {
-      "id": "test",
-      "title": "Test video: the block figure on green",
-      "path": "data/live-test/lawn-v1/green.mp4"
-    }
-  ],
   "backgrounds": [
     {
       "id": "lawn",

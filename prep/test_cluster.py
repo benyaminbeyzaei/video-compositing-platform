@@ -1,13 +1,13 @@
 # Checks the cluster runtime (prep/cluster.py) without a cluster: the light stage of park-v1 run once here and once
 # through the runtime with the fake helper tools/test_cluster_helper.sh (which runs the job script on this machine), and
-# which stages go into one job. Needs park-v1's plate and camera in data/store (prep/run.py --config default
+# which stages go into one job. Needs park-v1's plate and camera in data/store (prep/run.py --config depthpro-dav2
 # --background park-v1). Run: prep/.venv/bin/python prep/test_cluster.py   (prints ok)
 import json, os, shutil, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cluster, run
 
-PARK = {"plate": "d430d6afa215f2ab", "camera": "56cc4b4b2d5a6a61"}  # data/runs/default/park-v1/run.json
+PARK = {"plate": "d430d6afa215f2ab", "camera": "56cc4b4b2d5a6a61"}  # data/runs/depthpro-dav2/park-v1/run.json
 LIGHT = {"method": "ground_ratio", "params": {}}
 
 

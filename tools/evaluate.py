@@ -1,13 +1,12 @@
 """Scores one config on a frozen benchmark (bench/<bench>.json) and writes results/<config>.<bench>.json: the stages, the
 final picture, the cost, and whether the config is fast enough for real time (docs/EVALUATION.md).
 It prepares what is missing with prep/run.py, captures the page headless with tools/capture.mjs, measures it with
-tools/measure.py, walks occluders with tools/occlusion_pass.mjs, times the page with tools/bench.mjs (a live config:
-tools/check_live.mjs) and runs the stage scorers of prep/ through prep/score.py. A page server must run on --port.
+tools/measure.py, walks occluders with tools/occlusion_pass.mjs, times the page with tools/bench.mjs and runs the stage scorers of prep/ through prep/score.py. A page server must run on --port.
 Captures and their numbers are kept in data/out/p029-eval/ and reused (the folder of a prepared pair is named after its
 runs' store keys, so another config with the same outputs reuses them).
 Usage: .venv/bin/python tools/evaluate.py --config <name> [--bench v1] [--port 8000]
        .venv/bin/python tools/evaluate.py --compare <config> <config> [--bench v1]
-       .venv/bin/python tools/evaluate.py --table        docs/results.md from results/default.v1.json and the others"""
+       .venv/bin/python tools/evaluate.py --table        docs/results.md from results/depthpro-dav2.v1.json and the others"""
 import argparse
 import hashlib
 import json
@@ -305,8 +304,6 @@ def evaluate(config, bench, port):
                         folder, pair, port, truth, case["movers_walk"], screen_walk(bg_run, case["movers_walk"], folder)))
                 if "page_cost" in case["scores"]:
                     page = r["cost"]["page"] = bench_page(pair, port)
-            elif case.get("object"):
-                r["note"] = "a live config has no prepared object: no cut-out, final picture or page cost here"
         elif case["inputs"] == "stills":
             st = c["config"]["stages"]
             if "depth" in case["scores"]:
@@ -322,28 +319,6 @@ def evaluate(config, bench, port):
             if "shadow" in case["scores"] and st["shadow"]["method"] == "scene":
                 r["stages"]["shadow"] = cached(OUT / "stills" / "shadow-scene.json", lambda: prep_json("shadow-stills"))
                 assert list(r["stages"]["shadow"]) == case["stills"], f"{name}: the scorer's stills are not the bench's"
-        elif case["inputs"] == "live":
-            if kind != "live":
-                continue
-            live = c["config"]["live"]
-            query = "&".join([f"method={live['method']}"] + [f"{k}={v}" for k, v in live["params"].items()])
-            out = OUT / "live" / (hashlib.sha1(query.encode()).hexdigest()[:12] + ".json")
-            if not out.exists():
-                out.parent.mkdir(parents=True, exist_ok=True)
-                subprocess.run(["node", "tools/check_live.mjs", "--clip", truth, "--bg", case["background"], "--frames",
-                                case["frames"], "--port", str(port), "--query", query, "--out", str(out)], check=True)
-            k = read(out)
-            # check_live.mjs's alpha errors are 0-1; times 255 for the cut-out scale. Its edge band is 3 px around alpha 0.5.
-            r["stages"]["cutout"] = {"alpha": 255 * k["mae_tile"], "alpha_edge": 255 * k["mae_band"], "alpha_flicker": None,
-                                     "alpha_box": 255 * k["mae_box"]}
-            lb = k["bench"]["live"]
-            page = r["cost"]["page"] = {"query": f"bg={case['background']}&live=<green clip>&{query}", "frame_ms_median": lb["median"],
-                                        "frame_ms_p95": lb["p95"], "skipped": lb["skipped"],
-                                        "display_ms_median": lb["display_median"], "display_ms_p95": lb["display_p95"],
-                                        "key_ms_median": lb["key_ms_median"], "key_ms_p95": lb["key_ms_p95"],
-                                        "renderer": lb["renderer"]}
-            object_stages = [{"stage": f"live {live['method']} key", "seconds_per_frame": lb["key_ms_p95"] / 1000}]
-            fps = read(f"data/clips/{case['background']}/clip.json")["fps"]
         cases[name] = r
     result = {"config": config, "resolved": c["config"], "bench": bench, "versions": c["versions"],
               "date": time.strftime("%Y-%m-%d %H:%M"), "machine": c["machine"], "cases": cases}
@@ -426,7 +401,7 @@ def fmt(v):
 
 # ---- docs/results.md ----
 def table():
-    r = read("results/default.v1.json")
+    r = read("results/depthpro-dav2.v1.json")
     variants = read("bench/v1.json")["variants"]
     lines = ["| clip | variant | object box mean / max | extra flicker mean / max | overlap region mean / max | detail |",
              "|---|---|---|---|---|---|"]
@@ -453,7 +428,7 @@ def table():
     Path("docs/results.md").write_text(f"""# Results
 
 Written by `tools/evaluate.py --table` from the result files `results/<config>.v1.json` (`docs/EVALUATION.md` says what
-every score means and how to run it). The table below is the default config on bench v1: every row is the live page
+every score means and how to run it). The table below is the config depthpro-dav2 on bench v1: every row is the live page
 captured frame by frame with `tools/capture.mjs` along the clip's scripted walk and measured against the clip's
 `reference/` with `tools/measure.py`; each row's page address is in the result file.
 
@@ -464,7 +439,7 @@ captured frame by frame with `tools/capture.mjs` along the clip's scripted walk 
 - **detail**: mean brightness-gradient strength inside the object (the reference's object mask, shrunk 2 px) in the
   page's frames divided by the reference's; 1.0 is as sharp as the truth, below 1 blurrier. Valid only where the
   reference's object has the outline of the flat picture the page draws (`docs/REPORT.md`, Resolution and detail).
-- **ours from plain videos**: background and object prepared by `prep/` with the default config from two videos with
+- **ours from plain videos**: background and object prepared by `prep/` with the config depthpro-dav2 from two videos with
   only the object's height given; the walk is scaled by the estimated camera height over the true one. Where the
   estimated camera puts the object far from the true box, the box error mostly measures background (`docs/REPORT.md`).
 
@@ -472,7 +447,8 @@ captured frame by frame with `tools/capture.mjs` along the clip's scripted walk 
 
 ## Every config on bench v1
 
-One column per result file: the summary scores (`docs/EVALUATION.md`, The scores, says which way is better for each) and
+Ranking whole configs by these scores was given up (`docs/EVALUATION.md`, top): the configs are compared by eye; only the
+camera and hiding-behind-things rows are still used. One column per result file: the summary scores (`docs/EVALUATION.md`, The scores, says which way is better for each) and
 the real-time verdict, which holds only for the machine named in the file. Compare two with
 `.venv/bin/python tools/evaluate.py --compare <config> <config>`.
 

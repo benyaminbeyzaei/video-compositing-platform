@@ -35,8 +35,7 @@ OBJECT = ("matte", "normals")
 MODEL_STAGES = ("camera", "rows", "shadow", "gbuffer", "depth")  # take the "cache" param: data/store/models
 SETUP_STAGES = ("shadow", "gbuffer", "depth")  # use metric_depth: the saved set-up's f and theta_deg, its VERSION
 VIDEO_SETTINGS = ("object_height", "camera_height", "setup")
-CONFIG_KEYS, ENTRY_KEYS, LIVE_KEYS = {"title", "description", "kind", "stages", "live", "untested"}, {"method", "params", "runtime"}, \
-    {"method", "params"}
+CONFIG_KEYS, ENTRY_KEYS = {"title", "description", "kind", "stages", "untested"}, {"method", "params", "runtime"}
 TILE, SMALL_TILE, BIG_TILE_LOOP, MAX_LOOP = 512, 384, 150, 300  # longer loops get SMALL_TILE so the sheet fits the GPU
 CUT_S = 17  # seconds per frame of the matte stage with BiRefNet on this laptop's CPU (6 threads, plan 020: 2574 s for 150)
 
@@ -50,19 +49,19 @@ def module(stage, method):
 
 
 def resolve(config, name, runtime=None):
-    """The config with every stage filled in: configs/default.json's entry for each stage it does not name (or names
+    """The config with every stage filled in: configs/depthpro-dav2.json's entry for each stage it does not name (or names
     with the same method), the default's runtime for the stage when it names none (else local), the method's PARAMS for
     the params it leaves out. runtime: every stage on this runtime instead (--runtime local: a run without the
     cluster). ValueError for any unknown key, stage, method, param or runtime."""
     def bad(why):
         raise ValueError(f"configs/{name}.json: {why}")
-    default = json.load(open(f"{CONFIGS}/default.json"))["stages"]
+    default = json.load(open(f"{CONFIGS}/depthpro-dav2.json"))["stages"]
     if set(config) - CONFIG_KEYS:
         bad(f"unknown key {', '.join(sorted(set(config) - CONFIG_KEYS))}; keys: {', '.join(sorted(CONFIG_KEYS))}")
     kind = config.get("kind", "prepared")
-    if kind not in ("prepared", "live"):
-        bad(f"kind {kind!r} is not prepared or live")
-    names = [s for s in INPUTS if kind == "prepared" or s not in OBJECT]  # a live object is cut out by the page
+    if kind != "prepared":
+        bad(f"kind {kind!r}: the only kind is prepared")
+    names = list(INPUTS)
     given = config.get("stages", {})
     for s in given:
         if s not in names:
@@ -90,15 +89,6 @@ def resolve(config, name, runtime=None):
         stages[s] = {"method": entry["method"], "params": {**known, **entry.get("params", {})}, "runtime": entry["runtime"]}
     out = {"title": config.get("title", name), "description": config.get("description", ""), "kind": kind, "stages": stages,
            "untested": bool(config.get("untested"))}
-    if kind == "live":
-        live = config.get("live") or bad('a live config needs a "live" entry: {"method": "chroma", "params": {...}}')
-        if set(live) - LIVE_KEYS:
-            bad(f"live: unknown key {', '.join(sorted(set(live) - LIVE_KEYS))}; keys: method, params")
-        if not os.path.isfile(f"{ROOT}/web/live/{live.get('method')}.js"):
-            bad(f"live: no method {live.get('method')!r} in web/live/")
-        out["live"] = {"method": live["method"], "params": live.get("params", {})}  # the page checks the params
-    elif "live" in config:
-        bad('only a live config has a "live" entry')
     return out
 
 
@@ -342,8 +332,6 @@ def run_tasks(tasks, dry=None):
 
 def prepare(config_name, background, obj=None, force=(), dry=None, runtime=None):
     config = load_config(config_name, runtime)
-    if config["kind"] == "live" and obj:
-        raise ValueError(f"{config_name} is a live config: the page cuts the object out live, so give no --object")
     if config["untested"]:
         print(f"note: config {config_name} is marked untested: its methods have never run (prep/README.md)")
     bg_video, obj_video = find_video(background), obj and find_video(obj)
@@ -384,11 +372,7 @@ def prepare(config_name, background, obj=None, force=(), dry=None, runtime=None)
                        "background", bg_set.get("setup"))
     obj_name = obj and make_run(config_name, config, obj, obj_video, {s: k for s, k in ks.items() if s in OBJECT}, "object")
     print(f"done in {time.time() - start:.0f} s; ran {', '.join(ran) or 'nothing'}")
-    if config["kind"] == "live":
-        query = f"bg={bg_name}&live=camera&method={config['live']['method']}" + \
-            "".join(f"&{k}={v}" for k, v in config["live"]["params"].items())
-    else:
-        query = f"bg={bg_name}" + (f"&obj={obj_name}&normals={config['stages']['normals']['method']}" if obj else "")
+    query = f"bg={bg_name}" + (f"&obj={obj_name}&normals={config['stages']['normals']['method']}" if obj else "")
     print(f"start the server from {ROOT}:  python3 -m http.server 8000 --bind 127.0.0.1\n"
           f"then open http://127.0.0.1:8000/web/?{query}")
 

@@ -1,5 +1,5 @@
 {
- "config": "default",
+ "config": "depthpro-dav2",
  "resolved": {
   "title": "Default",
   "description": "Every step as the project does it today: the camera from depth models and the sky, hiding behind things by ground rows, the shadow from the scene's own, the object cut out with BiRefNet. Every stage that loads a model (DepthPro, Depth Anything V2, BiRefNet) runs on the cluster's GPU; the configs that name another method inherit that.",
@@ -547,7 +547,7 @@
      "overlap": 4.225605180392027,
      "overlap_max": 14.25837061135963,
      "detail": 0.5353596630939235,
-     "query": "obj=default.park-v1-obj&bg=default.park-v1&shadow=0&mask=hard&occlusion=0&light=off",
+     "query": "obj=depthpro-dav2.park-v1-obj&bg=depthpro-dav2.park-v1&shadow=0&mask=hard&occlusion=0&light=off",
      "occlusion": {
       "passes": [
        {
@@ -583,7 +583,7 @@
      "overlap": 4.225605180392027,
      "overlap_max": 14.25837061135963,
      "detail": 0.5353596630939235,
-     "query": "obj=default.park-v1-obj&bg=default.park-v1",
+     "query": "obj=depthpro-dav2.park-v1-obj&bg=depthpro-dav2.park-v1",
      "occlusion": {
       "passes": [
        {
@@ -752,7 +752,7 @@
      }
     ],
     "page": {
-     "query": "obj=default.park-v1-obj&bg=default.park-v1",
+     "query": "obj=depthpro-dav2.park-v1-obj&bg=depthpro-dav2.park-v1",
      "frame_ms_median": 33.3,
      "frame_ms_p95": 33.4,
      "skipped": 0,
@@ -763,8 +763,8 @@
     }
    },
    "runs": [
-    "data/runs/default/park-v1",
-    "data/runs/default/park-v1-obj"
+    "data/runs/depthpro-dav2/park-v1",
+    "data/runs/depthpro-dav2/park-v1-obj"
    ]
   },
   "meadow-v1 from videos": {
@@ -799,7 +799,7 @@
      "overlap": null,
      "overlap_max": null,
      "detail": 0.40312513818932505,
-     "query": "obj=default.meadow-v1-obj&bg=default.meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
+     "query": "obj=depthpro-dav2.meadow-v1-obj&bg=depthpro-dav2.meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
      "box": 9.584207385145076,
@@ -809,7 +809,7 @@
      "overlap": null,
      "overlap_max": null,
      "detail": 0.4029770843851472,
-     "query": "obj=default.meadow-v1-obj&bg=default.meadow-v1"
+     "query": "obj=depthpro-dav2.meadow-v1-obj&bg=depthpro-dav2.meadow-v1"
     },
     "walk_scale": 0.8827301929816664
    },
@@ -953,8 +953,8 @@
     ]
    },
    "runs": [
-    "data/runs/default/meadow-v1",
-    "data/runs/default/meadow-v1-obj"
+    "data/runs/depthpro-dav2/meadow-v1",
+    "data/runs/depthpro-dav2/meadow-v1-obj"
    ]
   },
   "lawn-v1 from video": {
@@ -1084,7 +1084,7 @@
     ]
    },
    "runs": [
-    "data/runs/default/lawn-v1"
+    "data/runs/depthpro-dav2/lawn-v1"
    ]
   },
   "lawn-cloud-v1 from video": {
@@ -1214,7 +1214,7 @@
     ]
    },
    "runs": [
-    "data/runs/default/lawn-cloud-v1"
+    "data/runs/depthpro-dav2/lawn-cloud-v1"
    ]
   },
   "lawn-sunmove-v1 from video": {
@@ -1344,7 +1344,7 @@
     ]
    },
    "runs": [
-    "data/runs/default/lawn-sunmove-v1"
+    "data/runs/depthpro-dav2/lawn-sunmove-v1"
    ]
   },
   "depth stills": {

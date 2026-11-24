@@ -44,9 +44,6 @@
      "stills": ["bench-box", "low-wide", "park-v1", "pole-bush", "two-trunks"], "scores": ["depth", "rows"]},
     {"name": "shadow stills", "inputs": "stills", "truth": "data/clips/park-sunturn-v1 and data/clips/depth-test-v1",
      "stills": ["park-sunturn 0 deg", "park-sunturn 15 deg", "park-sunturn 30 deg", "park-sunturn 45 deg",
-                "park-sunturn 60 deg", "two-trunks", "bench-box", "pole-bush", "low-wide"], "scores": ["shadow"]},
-
-    {"name": "live key", "inputs": "live", "truth": "data/live-test/lawn-v1", "background": "park-v1",
-     "frames": "0,5,10,15,20,25", "scores": ["cutout", "page_cost"]}
+                "park-sunturn 60 deg", "two-trunks", "bench-box", "pole-bush", "low-wide"], "scores": ["shadow"]}
   ]
 }

@@ -21,18 +21,11 @@ const TEXT = {
 function show() {
   const idle = live.state === 'none' || live.state === 'ended';
   box.dataset.state = live.state;
-  box.innerHTML = '<span class="dot" aria-hidden="true"></span><span></span>' +
-    (idle ? `<button type="button" class="copy-start" title="${START}">Copy start command</button>` : '');
+  box.innerHTML = '<span class="dot" aria-hidden="true"></span><span></span>';
   box.children[1].textContent = TEXT[live.state]?.(live) ?? '';
   box.title = live.state === 'nobackend' ? 'Serve the site with .venv/bin/python tools/serve.py to see GPU sessions'
     : idle ? `Start one with: ${START}` : live.job ? `job ${live.job} on ${live.node ?? 'the cluster'}` : '';
 }
-
-box.addEventListener('click', e => {
-  const b = e.target.closest('.copy-start');
-  if (!b) return;
-  navigator.clipboard?.writeText(START).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy start command'; }, 1500); });
-});
 
 async function poll() {
   try {

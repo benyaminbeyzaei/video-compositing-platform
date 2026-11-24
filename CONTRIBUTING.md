@@ -19,10 +19,9 @@ How the project fits together, which part to change for what, and the rules that
 
 - A **stage** is one step of the preparation (plate, camera, light, movers, rows, shadow, gbuffer, depth for the background; matte, normals for the object). Its output is fixed by its **contract** in [`docs/CONTRACTS.md`](docs/CONTRACTS.md).
 - A **method** is one way of doing a stage: one file `prep/<stage>/<method>.py`.
-- A **config** names a method for every stage; `configs/default.json` is today's choice, any other config lists only what differs.
+- A **config** names a method for every stage; `configs/depthpro-dav2.json` (named after its two depth models) is the one the others build on, and any other config lists only what differs.
 - The **store** keeps every stage output under a key of everything that made it, so configs share what they agree on and a change reruns only what depends on it. A **run** is the folder the page reads.
-- A **result** is one config scored on the frozen benchmark; two results compare line by line ([`docs/EVALUATION.md`](docs/EVALUATION.md)).
-- A **live** config cuts the object out in the browser on every frame, with a method in `web/live/`.
+- A **result** is one config scored on the frozen benchmark ([`docs/EVALUATION.md`](docs/EVALUATION.md)). Ranking whole configs by it was tried and given up, because a config can score badly while what is drawn looks good; configs are compared by eye on the Stage, and only the camera and hiding-behind-things scores are still used.
 
 ## Areas
 
@@ -39,7 +38,6 @@ Each area can be improved alone: keep its contract, then show its score did not 
 | prepared cut-out | `prep/matte/` | contract `matte` | `cutout.*`, `cost.object_seconds_per_frame` | the same |
 | object normals | `prep/normals/` | contract `normals` | not in bench v1; object box error with the light turned | `web/README.md`, The user's light |
 | background relighting | `prep/gbuffer/` | contract `gbuffer` | not in bench v1 | `tools/score_relight.py` (`docs/results.md`, Background relighting) |
-| live cut-out | `web/live/` | the module interface in `web/README.md`, Live object | `cutout.alpha`, `cutout.alpha_edge`, `cost.page_frame_ms_p95` | `tools/evaluate.py --config <live config>`; `node tools/check_live.mjs` |
 | the page | `web/main.js` | `clip.json` (`docs/CONTRACTS.md`, Assembled for the page) | `end_to_end.*`, `cost.page_frame_ms_p95` | `tools/evaluate.py`; `node tools/check_page.mjs` |
 | runner, store, runtimes | `prep/run.py`, `prep/cluster.py` | the config format (`prep/README.md`, Configs and the store) | | `prep/test_run.py`, `prep/test_cluster.py` |
 | the website | `app/` | the catalogue from `tools/build_catalog.py` | | `node tools/check_app.mjs` |
@@ -66,42 +64,29 @@ def run(inputs, out, params):
 ```
 
 ```bash
-prep/.venv/bin/python prep/stage.py light steady --in plate=data/runs/default/park-v1 --in camera=data/runs/default/park-v1 --out /tmp/light-steady
+prep/.venv/bin/python prep/stage.py light steady --in plate=data/runs/depthpro-dav2/park-v1 --in camera=data/runs/depthpro-dav2/park-v1 --out /tmp/light-steady
 ```
 
-**Add a config and compare it with the default** (1 min here; a config with a new method also prepares and captures again, up to about 40 min). Copy `configs/depth-fit.json` to `configs/<name>.json`, change `title`, `description` and `stages`, then:
+**Add a config and compare it with depthpro-dav2** (1 min here; a config with a new method also prepares and captures again, up to about 40 min). Copy `configs/depth-fit.json` to `configs/<name>.json`, change `title`, `description` and `stages`, then:
 
 ```bash
 prep/.venv/bin/python prep/run.py --config <name> --background park-v1 --object park-v1-obj   # optional: one pair to look at
 .venv/bin/python tools/evaluate.py --config <name> --port 8000       # results/<name>.v1.json
-.venv/bin/python tools/evaluate.py --compare default <name>          # paste this table into the pull request
+.venv/bin/python tools/evaluate.py --compare depthpro-dav2 <name>    # the camera and hiding rows go into the pull request
 .venv/bin/python tools/build_catalog.py                              # the website shows the new config
 ```
 
-**Add a live cut-out method** (1 min). A module `web/live/<name>.js` with the interface in `web/README.md`, Live object (`DEFAULTS`, `create(gl, video, settings)` returning `frame`, `set`, `destroy`). A toy:
-
-```js
-// web/live/soft.js: the chroma key with a softer edge.
-import * as chroma from './chroma.js';
-export const DEFAULTS = { ...chroma.DEFAULTS, t2: 0.25 };
-export const create = chroma.create;
-```
-
-```bash
-node tools/check_live.mjs --port 8000 --query "method=soft" --skip-bench    # alpha error against the known alpha
-```
-
-To score it, a live config: `configs/live-chroma.json` with `"live": {"method": "soft", "params": {}}`, then `tools/evaluate.py --config` and `--compare live-chroma <name>` as above.
+Then compare the two on the Stage, on the same spot (`app/README.md`): that is the comparison that counts.
 
 **Add a benchmark case** (1 min for a case whose truth exists). A merged bench never changes, so a new case is a new version: copy `bench/v1.json` to `bench/v2.json`, set `"name": "v2"`, add the case (the truth files each score needs: `docs/EVALUATION.md`, Adding a case), then score every config you compare on it:
 
 ```bash
-.venv/bin/python tools/evaluate.py --config default --bench v2 --port 8000    # results/default.v2.json
+.venv/bin/python tools/evaluate.py --config depthpro-dav2 --bench v2 --port 8000    # results/depthpro-dav2.v2.json
 ```
 
 ## Rules
 
-- **Changing the default config** (`configs/default.json`): it may not make any benchmark score worse without saying why. Put the `tools/evaluate.py --compare` table of the old and the new default into the pull request, and the new result file and `docs/results.md` (`tools/evaluate.py --table`) into the commit.
+- **Changing the base config** (`configs/depthpro-dav2.json`): it may not make a camera or hiding-behind-things score worse, or the picture on the Stage, without saying why. Put the `tools/evaluate.py --compare` table of the old and the new version into the pull request, and the new result file and `docs/results.md` (`tools/evaluate.py --table`) into the commit.
 - **Changing a contract**: raise it with the team first, because every method of that stage, `prep/assemble.py`, the page, the website and the scorers depend on it. Change `docs/CONTRACTS.md`, the stage's `check` in `prep/<stage>/__init__.py` and every reader in the same pull request.
 - **Raise a method's `VERSION`** whenever its output changes for the same inputs; the store key includes it, so the old outputs are not reused.
 - **Before pushing**, run the fast check (about 30 s, no data and no models needed):
@@ -125,6 +110,5 @@ To score it, a live config: `configs/live-chroma.json` with `"live": {"method": 
 | `data/store/`, `data/runs/` | rebuilt by `prep/run.py` (and `tools/evaluate.py`) |
 | `data/catalog/`, `web/clips.local.json` | rebuilt by `tools/build_catalog.py` |
 | `data/out/` (captures, demo videos) | rebuilt by the tools that write them |
-| `data/live-test/` | rebuilt by `tools/make_green.py` (`web/README.md`, Live object) |
 
 GPU work: a stage with `"runtime": "cluster"` needs `runtimes.local.json` (copy `runtimes.example.json`) and a helper script for your cluster with four commands (`prep/README.md`, Runtimes). Every prepared config runs its model stages on `cluster` (plan 036); without a cluster, add `--runtime local` to `prep/run.py` to run every stage on your machine (`prep/README.md`, Configs and the store).
