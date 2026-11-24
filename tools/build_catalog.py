@@ -35,6 +35,7 @@ made = 0
 
 
 RUNS = DATA / 'runs'
+BASE = 'depthpro-dav2'  # the config the others build on (configs/depthpro-dav2.json)
 
 
 def folder(name):  # a page name: a run <config>.<video> is data/runs/<config>/<video>; else data/clips/<name>, else data/prepared/<name>
@@ -396,10 +397,13 @@ def obj(name, item, box):
 
 
 def list_runs():
-    """Every run in data/runs/ as {(config, video): page name}; lists them for the live page like prep/run.py's make_run."""
+    """Every run in data/runs/ of a config in configs/ as {(config, video): page name}; lists them for the live page like
+    prep/run.py's make_run. Runs of a removed config stay on disk, unlisted."""
     runs, entries = {}, []
     for f in sorted(RUNS.glob('*/*/run.json')):
         r = json.loads(f.read_text())
+        if not (ROOT / 'configs' / f'{r["config"]}.json').exists():
+            continue
         name, d = f'{r["config"]}.{r["video"]}', f.parent
         runs[r['config'], r['video']] = name
         entries.append({'name': name, 'path': rel(d), 'kind': 'object' if (d / 'object_sheet.png').exists() else 'background'})
@@ -434,14 +438,12 @@ def score_texts():
     return texts
 
 
-def resolve(config, default):
+def resolve(config, base):
     """The stages of a config with no run or result yet, as prep/run.py resolves them (without its checks and the methods'
-    default params): the default's entry for a stage it does not name or names with the default's method, and the
-    default's runtime for a stage that names none."""
+    default params): BASE's entry for a stage it does not name or names with BASE's method, and BASE's runtime for a
+    stage that names none."""
     stages = {}
-    for s, d in default.items():
-        if config.get('kind') == 'live' and s in ('matte', 'normals'):  # a live object is cut out by the page
-            continue
+    for s, d in base.items():
         e = config.get('stages', {}).get(s, {})
         base = d if e.get('method', d['method']) == d['method'] else {}
         stages[s] = {'method': e.get('method', base.get('method')), 'params': {**base.get('params', {}), **e.get('params', {})},
@@ -462,10 +464,10 @@ def stage_times(d):
 
 
 def configs(runs, settings):
-    """Every configs/<name>.json, the default first: its stages (marked where they differ from the default), its runs by
-    video, the cost of its runs of the cost case and its result."""
-    files = sorted((ROOT / 'configs').glob('*.json'), key=lambda f: (f.stem != 'default', f.stem))
-    default = None
+    """Every configs/<name>.json, BASE first: its stages (marked where they differ from BASE's), its runs by video, the
+    cost of its runs of the cost case and its result."""
+    files = sorted((ROOT / 'configs').glob('*.json'), key=lambda f: (f.stem != BASE, f.stem))
+    base = None
     out = []
     for f in files:
         raw = json.loads(f.read_text())
@@ -474,12 +476,12 @@ def configs(runs, settings):
         run_files = sorted(RUNS.glob(f'{f.stem}/*/run.json'))
         # the newest run's config first: a result on an older bench may predate a stage (movers, plan 041)
         resolved = (json.loads(run_files[-1].read_text())['resolved'] if run_files else None) or (result or {}).get('resolved')
-        stages = (resolved or {}).get('stages') or resolve(raw, default or {s: {**e, 'runtime': 'local'} for s, e in raw['stages'].items()})
-        if default is None:
-            default = stages
+        stages = (resolved or {}).get('stages') or resolve(raw, base or {s: {**e, 'runtime': 'local'} for s, e in raw['stages'].items()})
+        if base is None:
+            base = stages
         given = raw.get('stages', {})
-        rows = [{'stage': s, **e, 'differs': s in given and (s not in default or e['method'] != default[s]['method'] or e['runtime'] != default[s]['runtime']
-                                                            or any(e['params'].get(k) != default[s]['params'].get(k) for k in given[s].get('params', {})))}
+        rows = [{'stage': s, **e, 'differs': s in given and (s not in base or e['method'] != base[s]['method'] or e['runtime'] != base[s]['runtime']
+                                                         or any(e['params'].get(k) != base[s]['params'].get(k) for k in given[s].get('params', {})))}
                 for s, e in stages.items()]
         records = []
         for video in settings['cost_case'].values():
@@ -497,7 +499,7 @@ def configs(runs, settings):
                                                       'peak_mb', 'device')} | {'machine': machine_name(r['machine'])} for r in records]}
         out.append({'name': f.stem, 'title': raw.get('title', f.stem), 'description': raw.get('description', ''),
                     'kind': raw.get('kind', 'prepared'), 'untested': bool(raw.get('untested')), 'stages': rows,
-                    'live': raw.get('live'), 'runs': {v: n for (c, v), n in runs.items() if c == f.stem}, 'cost': cost,
+                    'runs': {v: n for (c, v), n in runs.items() if c == f.stem}, 'cost': cost,
                     'result': result and {'bench': result['bench'], 'date': result['date'], 'machine': machine_name(result['machine']),
                                           'summary': result['summary'], 'real_time': result['real_time']}})
     return out
@@ -532,7 +534,7 @@ def main():
                                        'video': item.get('video'), 'tags': item.get('tags', []),
                                        'reference_object': item.get('reference_object'), 'versions': versions})
     texts = score_texts()
-    catalog.update(configs=configs(runs, config), live_sources=config['live_sources'], bench=config['bench'], cost_case=config['cost_case'],
+    catalog.update(configs=configs(runs, config), bench=config['bench'], cost_case=config['cost_case'],
                    scores={k: {'better': way, 'text': texts.get(k, '')} for k, way in BETTER.items()})
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / 'catalog.json').write_text(json.dumps(catalog, indent=1))

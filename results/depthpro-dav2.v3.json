@@ -1,5 +1,5 @@
 {
- "config": "default",
+ "config": "depthpro-dav2",
  "resolved": {
   "title": "Default",
   "description": "Every step as the project does it today: the camera from depth models and the sky, hiding behind things by ground rows, the shadow from the scene's own, the object cut out with BiRefNet. Every stage that loads a model (DepthPro, Depth Anything V2, BiRefNet) runs on the cluster's GPU; the configs that name another method inherit that.",
@@ -17,6 +17,11 @@
    },
    "light": {
     "method": "ground_ratio",
+    "params": {},
+    "runtime": "local"
+   },
+   "movers": {
+    "method": "auto",
     "params": {},
     "runtime": "local"
    },
@@ -58,11 +63,12 @@
   },
   "untested": false
  },
- "bench": "v2",
+ "bench": "v3",
  "versions": {
   "plate": 1,
   "camera": 2,
   "light": 1,
+  "movers": 1,
   "rows": 1,
   "shadow": 1,
   "gbuffer": 1,
@@ -70,7 +76,7 @@
   "matte": 1,
   "normals": 1
  },
- "date": "2026-11-22 17:04",
+ "date": "2026-11-22 20:59",
  "machine": {
   "cpu": "Intel(R) Core(TM) Ultra 5 235U",
   "cores": 14,
@@ -547,7 +553,7 @@
      "overlap": 4.225605180392027,
      "overlap_max": 14.25837061135963,
      "detail": 0.5353596630939235,
-     "query": "obj=default.park-v1-obj&bg=default.park-v1&shadow=0&mask=hard&occlusion=0&light=off",
+     "query": "obj=depthpro-dav2.park-v1-obj&bg=depthpro-dav2.park-v1&shadow=0&mask=hard&occlusion=0&light=off",
      "occlusion": {
       "passes": [
        {
@@ -583,7 +589,7 @@
      "overlap": 4.225605180392027,
      "overlap_max": 14.25837061135963,
      "detail": 0.5353596630939235,
-     "query": "obj=default.park-v1-obj&bg=default.park-v1",
+     "query": "obj=depthpro-dav2.park-v1-obj&bg=depthpro-dav2.park-v1",
      "occlusion": {
       "passes": [
        {
@@ -654,6 +660,23 @@
       "seconds_per_frame": 0.074,
       "frames": 150,
       "peak_mb": 289,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 11.88,
+      "seconds_per_frame": 0.079,
+      "frames": 150,
+      "peak_mb": 200,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -761,20 +784,29 @@
      }
     ],
     "page": {
-     "query": "obj=default.park-v1-obj&bg=default.park-v1",
+     "query": "obj=depthpro-dav2.park-v1-obj&bg=depthpro-dav2.park-v1",
      "frame_ms_median": 33.3,
      "frame_ms_p95": 33.4,
-     "skipped": 1,
+     "skipped": 0,
      "display_ms_median": 16.7,
      "display_ms_p95": 16.7,
-     "load": 0.41,
+     "load": 1.38,
      "renderer": "ANGLE (Intel, Vulkan 1.4.318 (Intel(R) Graphics (ARL) (0x00007D41)), Intel open-source Mesa driver)"
     }
    },
    "runs": [
-    "data/runs/default/park-v1",
-    "data/runs/default/park-v1-obj"
-   ]
+    "data/runs/depthpro-dav2/park-v1",
+    "data/runs/depthpro-dav2/park-v1-obj"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "0% of frames have moving things, 0.00% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.0,
+     "pixel_share": 0.0
+    }
+   }
   },
   "meadow-v1 from videos": {
    "stages": {
@@ -808,7 +840,7 @@
      "overlap": null,
      "overlap_max": null,
      "detail": 0.40312513818932505,
-     "query": "obj=default.meadow-v1-obj&bg=default.meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
+     "query": "obj=depthpro-dav2.meadow-v1-obj&bg=depthpro-dav2.meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
      "box": 9.584207385145076,
@@ -818,7 +850,7 @@
      "overlap": null,
      "overlap_max": null,
      "detail": 0.4029770843851472,
-     "query": "obj=default.meadow-v1-obj&bg=default.meadow-v1"
+     "query": "obj=depthpro-dav2.meadow-v1-obj&bg=depthpro-dav2.meadow-v1"
     },
     "walk_scale": 0.8827301929816664
    },
@@ -863,6 +895,23 @@
       "seconds_per_frame": 0.091,
       "frames": 150,
       "peak_mb": 340,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "meadow-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 12.09,
+      "seconds_per_frame": 0.081,
+      "frames": 150,
+      "peak_mb": 198,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -971,9 +1020,18 @@
     ]
    },
    "runs": [
-    "data/runs/default/meadow-v1",
-    "data/runs/default/meadow-v1-obj"
-   ]
+    "data/runs/depthpro-dav2/meadow-v1",
+    "data/runs/depthpro-dav2/meadow-v1-obj"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "0% of frames have moving things, 0.00% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.0,
+     "pixel_share": 0.0
+    }
+   }
   },
   "lawn-v1 from video": {
    "stages": {
@@ -1048,6 +1106,23 @@
      },
      {
       "video": "lawn-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 11.83,
+      "seconds_per_frame": 0.079,
+      "frames": 150,
+      "peak_mb": 200,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-v1",
       "stage": "rows",
       "method": "depth_models",
       "runtime": "cluster",
@@ -1109,8 +1184,17 @@
     ]
    },
    "runs": [
-    "data/runs/default/lawn-v1"
-   ]
+    "data/runs/depthpro-dav2/lawn-v1"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "0% of frames have moving things, 0.00% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.0,
+     "pixel_share": 0.0
+    }
+   }
   },
   "lawn-cloud-v1 from video": {
    "stages": {
@@ -1185,6 +1269,23 @@
      },
      {
       "video": "lawn-cloud-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 12.07,
+      "seconds_per_frame": 0.08,
+      "frames": 150,
+      "peak_mb": 203,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-cloud-v1",
       "stage": "rows",
       "method": "depth_models",
       "runtime": "cluster",
@@ -1246,8 +1347,17 @@
     ]
    },
    "runs": [
-    "data/runs/default/lawn-cloud-v1"
-   ]
+    "data/runs/depthpro-dav2/lawn-cloud-v1"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "13% of frames have moving things, 2.78% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.1333,
+     "pixel_share": 0.027818
+    }
+   }
   },
   "lawn-sunmove-v1 from video": {
    "stages": {
@@ -1322,6 +1432,23 @@
      },
      {
       "video": "lawn-sunmove-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 11.75,
+      "seconds_per_frame": 0.078,
+      "frames": 150,
+      "peak_mb": 203,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-sunmove-v1",
       "stage": "rows",
       "method": "depth_models",
       "runtime": "cluster",
@@ -1383,8 +1510,17 @@
     ]
    },
    "runs": [
-    "data/runs/default/lawn-sunmove-v1"
-   ]
+    "data/runs/depthpro-dav2/lawn-sunmove-v1"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "0% of frames have moving things, 0.00% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.0,
+     "pixel_share": 0.0
+    }
+   }
   },
   "park-movers-v1 from videos": {
    "stages": {
@@ -1418,7 +1554,7 @@
      "overlap": 4.521347318992055,
      "overlap_max": 14.12274368231047,
      "detail": 0.5901522970280734,
-     "query": "obj=default.park-v1-obj&bg=default.park-movers-v1&shadow=0&mask=hard&occlusion=0&light=off"
+     "query": "obj=depthpro-dav2.park-v1-obj&bg=depthpro-dav2.park-movers-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
      "box": 5.388292319291434,
@@ -1428,7 +1564,104 @@
      "overlap": 4.522218581743763,
      "overlap_max": 14.12274368231047,
      "detail": 0.5901522970280734,
-     "query": "obj=default.park-v1-obj&bg=default.park-movers-v1"
+     "query": "obj=depthpro-dav2.park-v1-obj&bg=depthpro-dav2.park-movers-v1",
+     "movers": {
+      "right_pct": 99.01,
+      "pixels": 34865,
+      "frames": [
+       12,
+       13,
+       14,
+       15,
+       16,
+       17,
+       24,
+       25,
+       26,
+       27,
+       28,
+       29,
+       30,
+       31,
+       32,
+       33,
+       34,
+       37,
+       38,
+       39,
+       40,
+       41,
+       42,
+       43,
+       44,
+       45,
+       46,
+       47,
+       48,
+       49,
+       50,
+       51,
+       52,
+       53,
+       54,
+       55,
+       56,
+       57,
+       58,
+       59,
+       60,
+       61,
+       62,
+       63,
+       64,
+       65,
+       87,
+       88,
+       89,
+       90,
+       91,
+       92,
+       93,
+       94,
+       95,
+       96,
+       97,
+       98,
+       99,
+       100,
+       101,
+       102,
+       103,
+       104,
+       105,
+       106,
+       107,
+       108,
+       109,
+       110,
+       111,
+       112,
+       113,
+       114,
+       115,
+       116,
+       117,
+       118,
+       119,
+       120,
+       121,
+       122,
+       123,
+       124,
+       125,
+       126,
+       127
+      ],
+      "object_in_front_right_pct": 99.63,
+      "object_in_front_pixels": 5177,
+      "object_behind_right_pct": 98.9,
+      "object_behind_pixels": 29688
+     }
     },
     "walk_scale": 0.9698770253324676
    },
@@ -1473,6 +1706,23 @@
       "seconds_per_frame": 0.064,
       "frames": 150,
       "peak_mb": 276,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-movers-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 28.46,
+      "seconds_per_frame": 0.19,
+      "frames": 150,
+      "peak_mb": 577,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -1581,9 +1831,34 @@
     ]
    },
    "runs": [
-    "data/runs/default/park-movers-v1",
-    "data/runs/default/park-v1-obj"
-   ]
+    "data/runs/depthpro-dav2/park-movers-v1",
+    "data/runs/depthpro-dav2/park-v1-obj"
+   ],
+   "movers": {
+    "path": "frame_diff",
+    "method": "auto",
+    "reason": "100% of frames have moving things, 0.95% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 1.0,
+     "pixel_share": 0.009519
+    },
+    "atlas": {
+     "width": 1280,
+     "height": 1232
+    },
+    "layer": [
+     0,
+     720,
+     640,
+     360
+    ],
+    "scale": 2,
+    "row_code": {
+     "offset": 64,
+     "span": 191,
+     "rows": 719
+    }
+   }
   },
   "park-dolly-v1 from videos": {
    "stages": {
@@ -1617,7 +1892,7 @@
      "overlap": 6.180979146661254,
      "overlap_max": 22.796296296296298,
      "detail": 0.6092978185387047,
-     "query": "obj=default.park-v1-obj&bg=default.park-dolly-v1&shadow=0&mask=hard&occlusion=0&light=off"
+     "query": "obj=depthpro-dav2.park-v1-obj&bg=depthpro-dav2.park-dolly-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
      "box": 6.823905398739554,
@@ -1627,7 +1902,7 @@
      "overlap": 7.084211215287942,
      "overlap_max": 20.358024691358025,
      "detail": 0.6422762073653541,
-     "query": "obj=default.park-v1-obj&bg=default.park-dolly-v1"
+     "query": "obj=depthpro-dav2.park-v1-obj&bg=depthpro-dav2.park-dolly-v1"
     },
     "walk_scale": 0.578466492506988
    },
@@ -1672,6 +1947,23 @@
       "seconds_per_frame": 0.066,
       "frames": 150,
       "peak_mb": 340,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-dolly-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 12.38,
+      "seconds_per_frame": 0.083,
+      "frames": 150,
+      "peak_mb": 204,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -1780,9 +2072,18 @@
     ]
    },
    "runs": [
-    "data/runs/default/park-dolly-v1",
-    "data/runs/default/park-v1-obj"
-   ]
+    "data/runs/depthpro-dav2/park-dolly-v1",
+    "data/runs/depthpro-dav2/park-v1-obj"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "100% of frames have moving things, 4.59% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 1.0,
+     "pixel_share": 0.04591
+    }
+   }
   },
   "park-pullback-v1 from videos": {
    "stages": {
@@ -1816,7 +2117,7 @@
      "overlap": 13.088821323907819,
      "overlap_max": 37.981805487103664,
      "detail": 0.4206263139885383,
-     "query": "obj=default.park-v1-obj&bg=default.park-pullback-v1&shadow=0&mask=hard&occlusion=0&light=off"
+     "query": "obj=depthpro-dav2.park-v1-obj&bg=depthpro-dav2.park-pullback-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
      "box": 10.400257888142113,
@@ -1826,7 +2127,7 @@
      "overlap": 13.03567452965522,
      "overlap_max": 37.844792180055855,
      "detail": 0.4137821296718745,
-     "query": "obj=default.park-v1-obj&bg=default.park-pullback-v1"
+     "query": "obj=depthpro-dav2.park-v1-obj&bg=depthpro-dav2.park-pullback-v1"
     },
     "walk_scale": 0.4562447743790469
    },
@@ -1871,6 +2172,23 @@
       "seconds_per_frame": 0.062,
       "frames": 150,
       "peak_mb": 282,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-pullback-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 11.95,
+      "seconds_per_frame": 0.08,
+      "frames": 150,
+      "peak_mb": 201,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -1979,9 +2297,18 @@
     ]
    },
    "runs": [
-    "data/runs/default/park-pullback-v1",
-    "data/runs/default/park-v1-obj"
-   ]
+    "data/runs/depthpro-dav2/park-pullback-v1",
+    "data/runs/depthpro-dav2/park-v1-obj"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "100% of frames have moving things, 3.83% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 1.0,
+     "pixel_share": 0.038274
+    }
+   }
   },
   "depth stills": {
    "stages": {
@@ -2106,6 +2433,7 @@
   "end_to_end.overlap": 7.216927376769738,
   "end_to_end.occlusion_share_error": 0.00275,
   "end_to_end.occlusion_flips_off": 0.0,
+  "end_to_end.movers_right_pct": 99.01,
   "cost.object_seconds_per_frame": 2.789,
   "cost.page_frame_ms_p95": 33.4
  },

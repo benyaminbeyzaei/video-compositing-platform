@@ -1,8 +1,8 @@
-// The studio client: Library, Process, Configs, Stage and Compare views over data/catalog/catalog.json (tools/build_catalog.py).
+// The studio client: Library, Process, Configs and Stage views over data/catalog/catalog.json (tools/build_catalog.py).
 // Every number shown comes from the catalogue or is quoted from docs/REPORT.md, prep/README.md or render/README.md.
 import './live.js';
 import { renderStage } from './stage.js';
-import { renderConfigs, renderCompare, stageTimes } from './configs.js';
+import { renderConfigs, stageTimes } from './configs.js';
 
 const main = document.getElementById('main');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -13,8 +13,9 @@ const NOUN = { bg: 'background', obj: 'object' };
 
 let catalog = null;
 export const getCatalog = () => catalog;
-// Page names of the chosen versions (a run is <config>.<video>, live sources live:<id>) and the chosen config.
-export const selection = { bg: null, obj: null, config: 'default' };
+// Page names of the chosen versions (a run is <config>.<video>, a GPU method gpu:<method>) and the chosen config.
+export const BASE = 'depthpro-dav2';  // the config the others build on (configs/depthpro-dav2.json)
+export const selection = { bg: null, obj: null, config: BASE };
 const shown = {};  // the version a card shows, by shelf and item id, until it is chosen
 
 // Every version by shelf and page name: { item, v }. A run a config has not made yet gives { item, v: null }.
@@ -36,10 +37,7 @@ export function follow(shelf, name, config) {
 }
 export const versionLabel = v => v.kind === 'exact' ? 'rendered' : 'from video';
 export const sentence = t => t[0].toUpperCase() + t.slice(1);
-export const kindLabel = c => c.kind === 'live' ? 'Live' : 'Prepared';
 export const gpuTitle = name => `${name.slice(4).replaceAll('_', ' ')} (online, GPU)`;
-export const liveTitle = name => name === 'live:camera' ? 'Camera' : name?.startsWith('gpu:') ? gpuTitle(name)
-  : catalog.live_sources.find(s => 'live:' + s.id === name)?.title;
 
 // The parts every view is built from: a page intro (title, one sentence, more), a list of facts, a table.
 export const intro = (title, text, more = '') => `<div class="intro"><h1>${title}</h1><p class="muted">${text}</p>${more}</div>`;
@@ -55,7 +53,6 @@ export function runCommand(config, item, bgVideo) {
 export const commandBox = cmd => `<div class="command"><code>${esc(cmd)}</code><button type="button" data-copy="${esc(cmd)}">Copy</button></div>`;
 export function missingText(shelf, item, config = selection.config) {
   const c = configOf(config);
-  if (shelf === 'obj' && c.kind === 'live') return `<p class="small muted">${esc(c.title)} cuts the object out live on the Stage, from a camera or a video: nothing is prepared ahead.</p>`;
   const bgVideo = find('bg', selection.bg)?.item.video;
   return `<p class="small muted">Not prepared with “${esc(c.title)}” yet. To make it, run from the repository root:</p>${commandBox(runCommand(config, item, bgVideo))}`;
 }
@@ -68,16 +65,10 @@ addEventListener('click', e => {
   function fallback() { getSelection().selectAllChildren(b.previousElementSibling); done('Selected'); }
 });
 
-// Header: what is chosen, and the Compose button.
+// Header: the Compose button, ready once a background and an object are chosen.
 function showPick() {
-  const isLive = /^(live|gpu):/.test(selection.obj ?? ''), b = find('bg', selection.bg), o = isLive ? null : find('obj', selection.obj);
-  const name = x => `${x.item.title}${x.v && visible(x.item).length > 1 ? ` (${versionLabel(x.v)})` : ''}`;
-  const objName = o ? name(o) : isLive ? liveTitle(selection.obj) : null;
-  document.getElementById('pick').textContent = (b && objName ? `${name(b)} · ${objName}`
-    : b ? `${name(b)} · now choose an object` : objName ? `${objName} · now choose a background` : 'Choose a background and an object')
-    + (catalog ? ` · ${configOf(selection.config).title}` : '');
+  const gpu = selection.obj?.startsWith('gpu:'), ready = find('bg', selection.bg) && (gpu || find('obj', selection.obj));
   const compose = document.getElementById('compose');
-  const ready = b && objName;
   compose.setAttribute('aria-disabled', ready ? 'false' : 'true');
   compose.href = ready ? `#stage/${selection.bg}/${selection.obj}/${selection.config}` : '#stage';
   compose.title = ready ? '' : 'Choose a background and an object first';
@@ -90,11 +81,11 @@ export function choose(shelf, name) {
 export function chooseConfig(name) {
   selection.config = name;
   if (selection.bg) selection.bg = follow('bg', selection.bg, name);
-  if (selection.obj && !selection.obj.startsWith('live:')) selection.obj = follow('obj', selection.obj, name);
+  if (selection.obj && !selection.obj.startsWith('gpu:')) selection.obj = follow('obj', selection.obj, name);
   showPick();
 }
 export const configOptions = chosen => catalog.configs.map(c =>
-  `<option value="${esc(c.name)}"${c.name === chosen ? ' selected' : ''}>${esc(c.title)} (${kindLabel(c)}${c.untested ? ', untested' : ''})</option>`).join('');
+  `<option value="${esc(c.name)}"${c.name === chosen ? ' selected' : ''}>${esc(c.title)}${c.untested ? ' (untested)' : ''}</option>`).join('');
 
 // A picture or video that says which file is missing instead of showing a broken icon.
 function missing(el) {
@@ -430,12 +421,11 @@ function renderProcess(shelf, name) {
 
 function route() {
   const [view, a, b, c] = (location.hash.slice(1) || 'library').split('/').map(decodeURIComponent);
-  const current = ['stage', 'configs', 'compare'].includes(view) ? view : 'library';
+  const current = ['stage', 'configs'].includes(view) ? view : 'library';
   document.querySelectorAll('nav a').forEach(n => n.dataset.view === current ? n.setAttribute('aria-current', 'page') : n.removeAttribute('aria-current'));
   if (!catalog) return;
   if (view === 'process') renderProcess(a, b);
   else if (view === 'configs') renderConfigs(main, a);
-  else if (view === 'compare') renderCompare(main);
   else if (view === 'stage') {  // #stage/<background>/<object>/<config>
     if (c && catalog.configs.some(x => x.name === c)) selection.config = c;
     if (a && b) { selection.bg = a; selection.obj = b; }

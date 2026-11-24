@@ -38,7 +38,7 @@ def build(folder, specs):
             print(f"{spec}: no cluster stage to run (all in the store)")
         manifest += [[config, spec, p[0]] for p in plans[n:]]
     shutil.rmtree(f"{folder}/dry")
-    obj = json.load(open(f"{run.RUNS}/default/park-v1-obj/run.json"))["keys"]  # the smoke test: default's normals again
+    obj = json.load(open(f"{run.RUNS}/depthpro-dav2/park-v1-obj/run.json"))["keys"]  # the smoke test: depthpro-dav2's normals again
     rec = json.load(open(f"{run.STORE}/normals/{obj['normals']}/stage.json"))
     smoke = [{"stage": "normals", "entry": {"method": rec["method"], "params": rec["params"], "runtime": "cluster"},
               "inputs": {"matte": f"data/store/matte/{obj['matte']}"}, "out": SMOKE, "extra": {},

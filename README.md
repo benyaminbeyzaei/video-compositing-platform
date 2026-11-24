@@ -1,6 +1,6 @@
 # video-compositing
 
-Interactive video compositing: an object walks on a background video, live in the browser, with its shadow, hidden behind things in the scene, and lit by the scene's light or by a light you turn with keys. Everything about a clip is prepared once offline from two plain videos and frozen; the browser composites each frame in one WebGL 2 shader. The object can also come live from a camera in front of a green backdrop. A university project.
+Interactive video compositing: an object walks on a background video, live in the browser, with its shadow, hidden behind things in the scene, and lit by the scene's light or by a light you turn with keys. Everything about a clip is prepared once offline from two plain videos and frozen; the browser composites each frame in one WebGL 2 shader. The object can also come picture by picture from a program on a GPU (below). A university project.
 
 ## Start
 
@@ -21,7 +21,7 @@ Every checkout (a clone, a worktree) needs its own set-up. Everything else needs
 .venv/bin/python tools/serve.py --port 8000       # the files, plus the live GPU session's status and stream
 ```
 
-Open `http://127.0.0.1:8000/app/` in Chrome: the website, with every background and object, how each config processed it, the configs' scores side by side and a stage to walk the object around ([`app/README.md`](app/README.md)). The bare page is `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1`: W, A, S, D walk, H shows the numbers, all keys in [`web/README.md`](web/README.md).
+Open `http://127.0.0.1:8000/app/` in Chrome: the website, with every background and object, how each config processed it with its camera and hiding scores, and a stage to walk the object around and compare configs by eye ([`app/README.md`](app/README.md)). The bare page is `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1`: W, A, S, D walk, H shows the numbers, all keys in [`web/README.md`](web/README.md).
 
 `python3 -m http.server 8000 --bind 127.0.0.1` still works for everything but the GPU session: the header then says the live back end is not running.
 
@@ -40,7 +40,7 @@ Your own two videos: [`prep/README.md`](prep/README.md), From two video files to
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how the parts fit, which folder to change for what, walk-throughs, the rules.
 - [`docs/CONTRACTS.md`](docs/CONTRACTS.md): the fixed output of every preparation stage.
-- [`docs/EVALUATION.md`](docs/EVALUATION.md): the benchmark, the scores and how to compare configs; results in [`docs/results.md`](docs/results.md).
+- [`docs/EVALUATION.md`](docs/EVALUATION.md): the benchmark and its scores, kept as the record of a try that did not work out. Scoring whole approaches with it was tried and we decided not to move forward with it, because an approach can score badly on the benchmark while what is drawn on the screen looks good (and the other way round); the approaches are compared by eye. The camera and occlusion (hiding behind things) scores are kept because they proved useful. Results in [`docs/results.md`](docs/results.md).
 - [`docs/REPORT.md`](docs/REPORT.md): the approach, results, limits and what was not checked.
 
 A generative experiment is in progress on a separate branch and is not merged yet.
@@ -51,9 +51,9 @@ A generative experiment is in progress on a separate branch and is not merged ye
 |---|---|
 | `prep/` | from plain videos to page-ready runs: the stages, their methods and the runner ([`prep/README.md`](prep/README.md)) |
 | `configs/` | one file per config: which method each stage uses |
-| `web/` | the live page, and the live cut-out methods in `web/live/` ([`web/README.md`](web/README.md)) |
+| `web/` | the live page, and in `web/live/` the client for objects streamed from a GPU ([`web/README.md`](web/README.md)) |
 | `app/` | the website over the page ([`app/README.md`](app/README.md)) |
-| `bench/`, `results/` | the frozen benchmark and each config's scores on it |
+| `bench/`, `results/` | the frozen benchmark and each config's scores on it (a try that did not work out, `docs/EVALUATION.md`) |
 | `tools/` | evaluation, capture, measurement, checks, demo videos ([`tools/README.md`](tools/README.md)) |
 | `render/` | Blender scripts for the test clips with exact ground truth ([`render/README.md`](render/README.md)) |
 | `docs/` | contracts, evaluation, results, report |

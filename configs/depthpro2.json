@@ -1,6 +1,6 @@
 {
   "title": "Depth Pro 2",
-  "description": "The default, but Apple's Depth Pro 2 (large) in DepthPro's place for the camera, the ground rows and the depth picture. Runs on the cluster only.",
+  "description": "Depth Pro + Depth Anything V2, but Apple's Depth Pro 2 (large) in DepthPro's place for the camera, the ground rows and the depth picture. Runs on the cluster only.",
   "kind": "prepared",
   "stages": {
     "camera": {"method": "depthpro2", "runtime": "cluster"},

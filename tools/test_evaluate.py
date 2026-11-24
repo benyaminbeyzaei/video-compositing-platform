@@ -4,9 +4,9 @@ MACHINE = {"cpu": "test CPU", "cores": 4, "memory_mb": 8000, "gpu": None}
 
 
 def test_fast_live_config_is_real_time():
-    r = real_time("live", [{"stage": "live chroma key", "seconds_per_frame": 0.007}], {"frame_ms_p95": 33.4}, 30, MACHINE)
+    r = real_time("live", [{"stage": "key", "seconds_per_frame": 0.007}], {"frame_ms_p95": 33.4}, 30, MACHINE)
     assert r["real_time"] == "yes" and r["machine"] == MACHINE
-    assert r["object_stages"]["live chroma key"]["fast_enough"] and r["page"]["fast_enough"]
+    assert r["object_stages"]["key"]["fast_enough"] and r["page"]["fast_enough"]
 
 
 def test_slow_live_config_is_not():

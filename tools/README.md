@@ -44,8 +44,8 @@ Frames are `0000.png`, `0001.png`, ... with the same size and count in both fold
 every score means, the real-time verdict, and how to add a case: `docs/EVALUATION.md`.
 
 ```bash
-.venv/bin/python tools/evaluate.py --config default --port 8000
-.venv/bin/python tools/evaluate.py --compare default depth-fit
+.venv/bin/python tools/evaluate.py --config depthpro-dav2 --port 8000
+.venv/bin/python tools/evaluate.py --compare depthpro-dav2 depth-fit
 .venv/bin/python tools/evaluate.py --table
 ```
 

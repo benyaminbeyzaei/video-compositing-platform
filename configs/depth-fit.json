@@ -1,6 +1,6 @@
 {
   "title": "Depth by scale fit",
-  "description": "The default, but the depth picture for hiding behind things comes from one depth model scaled to fit the ground.",
+  "description": "Depth Pro + Depth Anything V2, but the depth picture for hiding behind things comes from one depth model scaled to fit the ground.",
   "kind": "prepared",
   "stages": {"depth": {"method": "fit", "params": {}}}
 }

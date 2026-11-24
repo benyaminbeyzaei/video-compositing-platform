@@ -32,7 +32,7 @@ After stages run by hand, `prep/.venv/bin/python prep/assemble.py <folder>` buil
 
 ## Configs and the store
 
-A **config** is one JSON file `configs/<name>.json` (committed) that says which method, params and runtime each stage uses. `configs/default.json` names today's method and settings for every stage; any other config lists only what differs:
+A **config** is one JSON file `configs/<name>.json` (committed) that says which method, params and runtime each stage uses. `configs/depthpro-dav2.json` names today's method and settings for every stage; any other config lists only what differs:
 
 ```json
 {
@@ -43,9 +43,9 @@ A **config** is one JSON file `configs/<name>.json` (committed) that says which 
 }
 ```
 
-A stage a config does not name, or names with the default's method, takes the default's entry; params left out take the method's `PARAMS` defaults; `runtime` is `local` or a runtime named in `runtimes.local.json` (Runtimes, below); any other is refused with what to create. A stage that names no runtime takes the default's for that stage, also with another method. **Every stage that loads a model runs on the cluster in every prepared config** (plan 036): the default puts camera, rows, shadow, gbuffer, depth, matte and normals on `cluster`, and plate and light (no model) here, so the configs' costs are measured on one GPU type and compare. `live-chroma` inherits the same background stages.
+A stage a config does not name, or names with depthpro-dav2's method, takes depthpro-dav2's entry; params left out take the method's `PARAMS` defaults; `runtime` is `local` or a runtime named in `runtimes.local.json` (Runtimes, below); any other is refused with what to create. A stage that names no runtime takes depthpro-dav2's for that stage, also with another method. **Every stage that loads a model runs on the cluster in every prepared config** (plan 036): depthpro-dav2 puts camera, rows, shadow, gbuffer, depth, matte and normals on `cluster`, and plate and light (no model) here, so the configs' costs are measured on one GPU type and compare.
 
-**Without a cluster** (tests, contributors): `--runtime local` runs every stage of the config on this machine, for example `prep/.venv/bin/python prep/run.py --config default --background park-v1 --runtime local`. Its outputs have their own store keys (the runtime is part of the key), so they never mix with the GPU's, but the run folder `data/runs/<config>/<video>/` then links to them until the next run without `--runtime`. `"untested": true` marks a config whose methods have never run: `--list` and the run say so. An unknown key, stage, method or param is an error, not ignored. `kind` is `prepared` or `live`: a live config has the background stages and, in place of `matte` and `normals`, `"live": {"method": "chroma", "params": {...}}`, a method in `web/live/`; `run.py` prints the page address with `&live=camera&method=chroma` and the params (`web/README.md`, Live object). **To add a config**, copy `configs/depth-fit.json`, change the stages, then run it; `prep/test_run.py` loads every stage of the default.
+**Without a cluster** (tests, contributors): `--runtime local` runs every stage of the config on this machine, for example `prep/.venv/bin/python prep/run.py --config depthpro-dav2 --background park-v1 --runtime local`. Its outputs have their own store keys (the runtime is part of the key), so they never mix with the GPU's, but the run folder `data/runs/<config>/<video>/` then links to them until the next run without `--runtime`. `"untested": true` marks a config whose methods have never run: `--list` and the run say so. An unknown key, stage, method or param is an error, not ignored. `kind` is `prepared`, the only kind. **To add a config**, copy `configs/depth-fit.json`, change the stages, then run it; `prep/test_run.py` loads every stage of depthpro-dav2.
 
 **Videos.** Input videos are files in `data/inputs/` (or the older `data/prepared/inputs/`), each known by its file name without the ending (`park-v1`, `park-v1-obj`). What belongs to a video and not to a config lives beside it in `data/inputs/<name>.json`: `object_height` (m, the object's real height; default 1.0), `camera_height` (m; replaces the estimate in `camera.json`) and `setup` (a set-up saved from the page by `tools/save_setup.py`; its `f` and `theta_deg` are used by the shadow, gbuffer and depth stages). Any other key is an error. A replaced video keeps the saved values of its name (here and in the browser), so give a new video a new name.
 
@@ -95,7 +95,7 @@ A stage's **runtime** is where its command runs. `local` runs `prep/stage.py` he
 **Dry run.** `--dry-run [folder]` prints for every stage where it would run (`local`, the runtime's name, or `in store`), writes each job's `jobs/<name>.sbatch`, `jobs/<name>.json` and `jobs/<name>.commands.txt` (the copies and the helper calls) into the folder (default `data/out/dry/`), and runs and contacts nothing:
 
 ```bash
-prep/.venv/bin/python prep/run.py --config default --background park-v1 --object park-v1-obj --force plate --force matte --dry-run
+prep/.venv/bin/python prep/run.py --config depthpro-dav2 --background park-v1 --object park-v1-obj --force plate --force matte --dry-run
 ```
 
 **The cluster's environment** is made once by `tools/cluster_env.sh`, run on the cluster's head node from a synced copy (`bash tools/cluster_env.sh`, about 15 minutes): a venv from `/usr/bin/python3.12` (the cluster's default `python3` is 3.14, newer than torch 2.8's wheels) with `prep/requirements.txt`'s versions in their CUDA 12.8 builds, plus `prep/requirements-cluster.txt` (onnxruntime-gpu 1.25.1, GeoCalib v1.0, MoGe and Depth Pro 2 at the commits installed in plan 034), and the weights downloaded into `~/.cache/huggingface` and `~/.cache/torch` (GPU nodes may have no internet). onnxruntime-gpu must be a CUDA 12 build: 1.31 needs CUDA 13, fails to load its CUDA library and quietly runs BiRefNet on the CPU, so `matte/birefnet.py` prints the provider it got.
@@ -114,7 +114,7 @@ These methods cannot be installed on the development laptop (installing from sou
 | `camera-geocalib` | camera `geocalib`: focal length and gravity from one picture; tilt and roll from gravity, height not measured, so a stated 1.6 m (`scale_source`: `default 1.6 m (GeoCalib gives no height)`), the only constant any camera method uses; a horizon below the picture (no ground in view) is kept with a warning (VERSION 3; VERSION 2 of plan 034 put a level camera there); confidence high when the gravity uncertainty is at most 1 deg and the focal length's at most 10 % (guessed limits) | GeoCalib `pinhole` weights (param `weights`: `pinhole` or `distorted`), `github.com/cvg/GeoCalib` tag v1.0 | code Apache-2.0; weights CC-BY-4.0 | 110 MB (`geocalib-pinhole.tar` in `$TORCH_HOME/hub/geocalib/`) |
 | `depthpro2` | camera, rows and depth `depthpro2`: `sky_and_depth`, `depth_models` and `agree` with Depth Pro 2 in DepthPro's place (shadow and gbuffer keep DepthPro) | Apple Depth Pro 2, size `depthpro2-l` (param `size`; also `-s`, `-b`, `-h`), `github.com/apple-aiml-research/ml-depth-pro-2` at commit `aa389cbb` | code: the repository's `LICENSE` (Apple); weights: Apple Machine Learning Research Model licence, research only, non-commercial (fits this university project) | 1.34 GB + 94 MB field-of-view estimator, from Apple's CDN into `$TORCH_HOME/hub/checkpoints/` (the presets do not load the Hub repos `apple/DepthPro2-L` and `-focal`) |
 
-**Against the default** (`tools/evaluate.py --compare default <config>`, bench v1, plan 036: every method's own camera, all model stages on one NVIDIA L40S; lower is better except the order scores):
+**Against depthpro-dav2** (`tools/evaluate.py --compare depthpro-dav2 <config>`, bench v1, plan 036: every method's own camera, all model stages on one NVIDIA L40S; lower is better except the order scores):
 
 | score | default | camera-moge2 | camera-geocalib | depthpro2 |
 |---|---|---|---|---|
@@ -131,7 +131,7 @@ These methods cannot be installed on the development laptop (installing from sou
 | end_to_end.occlusion_flips_off | 0 | 2 | 0 | 0 |
 | depth.order_pct, rows.order_pct (stills) | 94.1, 94.4 | same | same | not scored |
 
-- **depth-fit** (not in the table) equals the default in every score but the depth on the stills: order 90.5 % against 94.1, edge 23.5 px against 4.4. **live-chroma**: cut-out alpha 0.33 against 0.21, edge 15.0 against 12.7, the page 50 ms per frame (p95) against 33.4.
+- **depth-fit** (not in the table) equals depthpro-dav2 in every score but the depth on the stills: order 90.5 % against 94.1, edge 23.5 px against 4.4.
 - **The default's own camera** is worse than the standard camera it used to fall back to: on park its focal length is 2174 (true 1244, 75 % off), where the old 55 deg start happened to give 1229. Its height on the three lawns is 0.01 to 0.07 m (true 1.6 m): the plane fit sees the lawn as a floor just below the lens. The lawn cases have no object, so the final picture does not show it.
 - **Depth Pro 2**'s 1.5 % of plan 034 came from the field-of-view clamp: on the lawns it estimates a focal length of about 2200 (a 32 deg view, outside 35 to 80), which the clamp replaced by 55 deg, close to the truth. Without it the focal length is 54 % off and the height on the lawns 0.3 m. The final picture is about even with the default's (box 8.73 against 7.43, steadier). Its depth on the stills is not scored: the stills' model outputs live in `data/prepared/`.
 - **MoGe-2** now gives the best camera over all five backgrounds (focal length 12.7 %, walk 43 px), a slightly worse horizon, and two extra visibility flips on park; box 8.97.
@@ -262,7 +262,7 @@ A darkened copy of the garden video tests a real recording: every frame's sRGB v
 ```bash
 ffmpeg -i data/prepared/inputs/plain-garden.mp4 -vf "format=gbrp,geq=r='r(X,Y)*(0.75+0.25*cos(2*PI*N/149))':g='g(X,Y)*(0.75+0.25*cos(2*PI*N/149))':b='b(X,Y)*(0.75+0.25*cos(2*PI*N/149))',format=yuv420p" \
     -c:v libx264 -crf 16 data/prepared/inputs/p019-garden-dark.mp4
-prep/.venv/bin/python prep/run.py --config default --background p019-garden-dark --object plain-obj
+prep/.venv/bin/python prep/run.py --config depthpro-dav2 --background p019-garden-dark --object plain-obj
 ```
 
 Its estimated gain is within 0.026 (linear; 0.019 as an sRGB factor) of the darkening times the garden's own gain, at every frame.
@@ -564,7 +564,7 @@ To try a prepared background on the page, add `{"name": "<name>", "path": "data/
 One command takes a background video (fixed camera, flat ground) and an object video (the object in its own scene, fixed camera) and prints the address of the page with the object standing in the background, moved with W, A, S, D. Set-up as above; put the two videos into `data/inputs/` (and the object's height into `data/inputs/<object>.json`, for example `{"object_height": 1.75}`); from the repository root:
 
 ```bash
-prep/.venv/bin/python prep/run.py --config default --background mybg --object myobj
+prep/.venv/bin/python prep/run.py --config depthpro-dav2 --background mybg --object myobj
 prep/.venv/bin/python prep/run.py --list          # the configs, the videos and the runs that exist
 python3 -m http.server 8000 --bind 127.0.0.1      # then open the printed address in Chrome
 ```
