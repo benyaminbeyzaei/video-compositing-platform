@@ -27,10 +27,9 @@ Open `http://127.0.0.1:8000/app/` in Chrome: the website, with every background 
 
 **A live GPU session** (plan 042, [`live/README.md`](live/README.md)): `.venv/bin/python tools/live_session.py start` submits one batch job to the cluster that runs `live/server.py` on a GPU, waits until it runs and connects it through an SSH port forward; `status` and `stop` do what they say, and the job ends by itself after 10 minutes without a browser or at its time limit (`--minutes`, default 30). `start --local` runs the same program on this machine's CPU, to try the path without the cluster. While a session is connected, every view's header says so and the Stage offers its methods as "Online (GPU)" objects: an object made on the GPU and composed in the browser (the first method, `given_mask`, sends a clip's true mask; no model yet), or whole frames made on the GPU. A new live method is one file in `live/methods/`.
 
-The browser checks, with the server running:
+The browser check, with the server running:
 
 ```bash
-node tools/check_page.mjs --obj park-v1 --bg park-v1 --port 8000
 node tools/check_app.mjs --port 8000
 ```
 
@@ -40,8 +39,7 @@ Your own two videos: [`prep/README.md`](prep/README.md), From two video files to
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how the parts fit, which folder to change for what, walk-throughs, the rules.
 - [`docs/CONTRACTS.md`](docs/CONTRACTS.md): the fixed output of every preparation stage.
-- [`docs/EVALUATION.md`](docs/EVALUATION.md): the benchmark and its scores, kept as the record of a try that did not work out. Scoring whole approaches with it was tried and we decided not to move forward with it, because an approach can score badly on the benchmark while what is drawn on the screen looks good (and the other way round); the approaches are compared by eye. The camera and occlusion (hiding behind things) scores are kept because they proved useful. Results in [`docs/results.md`](docs/results.md).
-- [`docs/REPORT.md`](docs/REPORT.md): the approach, results, limits and what was not checked.
+- [`docs/EVALUATION.md`](docs/EVALUATION.md): the benchmark and its scores, kept as the record of a try that did not work out. Scoring whole approaches with it was tried and we decided not to move forward with it, because an approach can score badly on the benchmark while what is drawn on the screen looks good (and the other way round); the approaches are compared by eye. The camera and occlusion (hiding behind things) scores are kept because they proved useful. The result files are in `results/`.
 
 A generative experiment is in progress on a separate branch and is not merged yet.
 

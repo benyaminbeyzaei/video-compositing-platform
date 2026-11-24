@@ -182,7 +182,7 @@ void main() {
   float ground = 1.0, inFront = 1.0;
   float horizon = c.y - f * sinT / cosT, zo = h * sinT + pos.y * cosT;
   float vo = c.y + f * (h * cosT - pos.y * sinT) / zo;  // the object's foot row on screen
-  // band: 3 rows, or 1 % of the distance to the horizon where one row is many metres (prep/score_depth.py --table rows)
+  // band: 3 rows, or 1 % of the distance to the horizon where one row is many metres (prep/README.md, Ground rows for occlusion)
   float bo = max(3.0, 0.01 * (vo - horizon));
   if (useRows) {  // the ground-row test: rows against rows, no camera needed (0: beyond the ground, never hides)
     vec4 d = texelFetch(depth, ivec2(px), 0);

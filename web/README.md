@@ -118,13 +118,6 @@ node tools/capture.mjs pair --query "obj=meadow-v1&bg=park-v1"     # a pair
 node tools/capture.mjs prep --query "obj=eval-park-obj&bg=eval-park-bg" --track walk.json  # a walk {"frames": [{"x", "z"}, ...]}
 ```
 
-Check a pair: the foot pixel in the H overlay against the formula in `render/README.md`, the object's height in pixels (within 1.5 px, always measured a little low: the faint first row of an anti-aliased edge often changes no 8-bit pixel; skipped when the object is fully hidden), and that no pixel outside the object and shadow boxes differs from `?noobject=1` (frames 0 and 100 by default). `--switch` presses O and B ten times each in four rounds, prints the memory after each, and then checks the frame code on 30 frames. Both exit with 1 when a check fails:
-
-```bash
-node tools/check_page.mjs --obj meadow-v1 --bg park-v1 --port 8000
-node tools/check_page.mjs --switch --port 8000
-```
-
 Measure against the reference (set up `.venv` as `tools/README.md` says):
 
 ```bash
@@ -270,7 +263,7 @@ prep/.venv/bin/python prep/stage.py normals model --in matte=data/clips/lawn-sun
 prep/.venv/bin/python prep/stage.py normals inflate --in matte=data/prepared/park-v1-obj --out data/prepared/park-v1-obj
 ```
 
-How good each normal source is, on `lawn-sunmove-v1` with the sun turning 60° from `light.json` (object-box error against `reference/`, 0-255; the page as above, only `?normals=` changes):
+How good each normal source is, on `lawn-sunmove-v1` with the sun turning 60° from `light.json` (object-box error against `reference/`, 0-255, and the extra flicker `tools/measure.py` measured until plan 047; the page as above, only `?normals=` changes):
 
 | normals | box, all frames | box, frames 120-149 | extra flicker mean / max |
 |---|---|---|---|
@@ -295,11 +288,10 @@ A background with `gbuffer/` (the gbuffer stage, `prep/README.md`: per pixel its
 C=data/clips/park-v1
 prep/.venv/bin/python prep/stage.py gbuffer from_depth --in plate=$C --in camera=$C --out $C                          # estimated ($C/gbuffer/)
 prep/.venv/bin/python prep/stage.py gbuffer from_depth --in plate=$C --in camera=$C --out $C --params '{"exact": true}'  # from the rendered depth, for ?gbuffer=exact
-.venv/bin/python tools/score_relight.py --port 8000 --fox # the scores below (renders park-sunturn-v1 first, render/README.md)
 node tools/light_circle.mjs p018-circle-park --query "obj=eval-park-obj&bg=eval-park-bg&normals=model" --port 8000  # writes result.json there
 ```
 
-Scores (`tools/score_relight.py`: mean absolute difference 0-255 to the rendered truth, whole picture and over the pixels that changed between the input and the truth, against "do nothing", the page's unrelit picture): see `docs/results.md`, Background relighting. On the park, with the rendered depth, it beats doing nothing on every still; with the estimated depth it does too, whole and changed (4.461 against 4.567 over the whole picture at 60°); before plan 022 the estimated G-buffer lost 0.06 to 0.18 over the whole picture (it was 0.1 better on the changed pixels at 15°: 10.928 against 11.034 now). On the empty lawn it is exactly a tie: the ground is flat, so a sun turning at the same height changes nothing a Lambertian model can see (the truth gets up to 5 % brighter: grass reflects more towards the sun).
+Scores (the former `tools/score_relight.py`, removed in plan 047: mean absolute difference 0-255 to the rendered truth, whole picture and over the pixels that changed between the input and the truth, against "do nothing", the page's unrelit picture). On the park, with the rendered depth, it beats doing nothing on every still; with the estimated depth it does too, whole and changed (4.461 against 4.567 over the whole picture at 60°); before plan 022 the estimated G-buffer lost 0.06 to 0.18 over the whole picture (it was 0.1 better on the changed pixels at 15°: 10.928 against 11.034 now). On the empty lawn it is exactly a tie: the ground is flat, so a sun turning at the same height changes nothing a Lambertian model can see (the truth gets up to 5 % brighter: grass reflects more towards the sun).
 
 **Limits** (what cannot be done from one picture): things outside the picture cast no shadow, so park-v1's tree crown, mostly above the picture, leaves its old shadow as a ghost and its new shadow is only the visible branches, dotted; the back sides of things are unknown (taken 0.3 m thick), so long shadows get the wrong shape; where the estimated depth disagrees with the real shape the old shadow stays or the new one is wrong; the sky and the far backdrop (beyond 12 m) do not change; reflections and bounce light are ignored; old shadows on the ground are read from one picture (frame 0 or the plate), so moving shadows in the video are not removed. With the depth before plan 021 the bench and leaves got speckles and green edges where the normals were noisy (49.6° from the true ones on park-v1's tree and bench); with the current depth (29.4°, plan 022) they are mostly gone in the light demo.
 

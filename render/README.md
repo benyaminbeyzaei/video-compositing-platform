@@ -132,7 +132,7 @@ blender -b -P render/park_v1.py -- --sunturn --out data/clips/park-sunturn-v1 --
 
 ## depth-test-v1 (stills with exact depth, plan 021)
 
-Test pictures for the background's depth estimate (`prep/score_depth.py`, `prep/README.md`, Depth for occlusion): park-v1's scene with other occluders or another camera, one background frame each. About 15 to 22 s per still on an idle machine:
+Test pictures for the background's depth estimate (`prep/score_rows.py`; plan 021's bake-off, `prep/README.md`, Depth for occlusion): park-v1's scene with other occluders or another camera, one background frame each. About 15 to 22 s per still on an idle machine:
 
 ```bash
 for s in two-trunks bench-box pole-bush low-wide; do

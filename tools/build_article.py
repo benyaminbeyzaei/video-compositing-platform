@@ -298,11 +298,14 @@ def movers_figure():
     """The same moment of the movers walk without the movers stage and with it, cut to where the fox is drawn;
     each config's score, end_to_end.movers_right_pct, checked against its result file and the captures' own record."""
     tiles = []
-    for config, title in (('movers-none', 'Without the movers stage'), ('depthpro-dav2', 'With it (auto)')):
-        r = result(config)
-        case = r['cases'][MOVERS_CASE]['end_to_end']['ours']['movers']
-        folder = capture_folder(config, MOVERS_CASE)
-        same(case['right_pct'], r['summary']['end_to_end.movers_right_pct'], f'{config}, movers right %', 'summary')
+    r = result('depthpro-dav2')
+    with_stage = r['cases'][MOVERS_CASE]['end_to_end']['ours']['movers']
+    same(with_stage['right_pct'], r['summary']['end_to_end.movers_right_pct'], 'depthpro-dav2, movers right %', 'summary')
+    # the config without the stage was removed (plan 047); its score and captures are kept in a small record
+    without = json.loads((ROOT / 'results' / 'movers-none.park-movers.json').read_text())
+    for config, title, case, folder in (
+            ('movers-none', 'Without the movers stage', without['movers'], ROOT / without['captures']),
+            ('depthpro-dav2', 'With it (auto)', with_stage, capture_folder('depthpro-dav2', MOVERS_CASE))):
         same(json.loads((folder / 'movers.json').read_text())['right_pct'], case['right_pct'], f'{config}, movers right %')
         if MOVERS_FRAME not in case['frames']:
             sys.exit(f'error: frame {MOVERS_FRAME} has no overlap with a moving thing in {config}\'s result')

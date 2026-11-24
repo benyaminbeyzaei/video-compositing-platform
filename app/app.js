@@ -1,5 +1,6 @@
 // The studio client: Library, Process, Configs and Stage views over data/catalog/catalog.json (tools/build_catalog.py).
-// Every number shown comes from the catalogue or is quoted from docs/REPORT.md, prep/README.md or render/README.md.
+// Every number shown comes from the catalogue or is quoted from prep/README.md, web/README.md or render/README.md; the
+// foot point's 15 to 26 px is from plans 010 and 013 (the report that held it was removed in plan 047).
 import './live.js';
 import { renderStage } from './stage.js';
 import { renderConfigs, stageTimes } from './configs.js';

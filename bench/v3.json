@@ -1,6 +1,6 @@
 {
   "name": "v3",
-  "about": "v2 plus the moving-things score (plan 041) on park-movers-v1, the clip with moving things and a fixed camera: is the right one in front where a moving thing overlaps the object, along a walk of its own (bench/v3-park-movers-walk.json) that puts the object in front of the second fox and behind the rolling ball. park-pullback-v1 also has moving things but a moving camera, which the movers stage does not handle: not scored for them (docs/EVALUATION.md).",
+  "about": "v2 plus the moving-things score (plan 041) on park-movers-v1, the clip with moving things and a fixed camera: is the right one in front where a moving thing overlaps the object, along a walk of its own (bench/v3-park-movers-walk.json) that puts the object in front of the second fox and behind the rolling ball. park-pullback-v1 also has moving things but a moving camera, which the movers stage does not handle: not scored for them (docs/EVALUATION.md). Plan 047 removed the scores nobody shows (depth, cut-out, light, shadow, flicker, overlap) and the shadow stills case that only fed them.",
   "variants": {
     "bare": ["bare background (no object)", "noobject=1"],
     "plain": ["plain composite (baseline)", "shadow=0&mask=hard&occlusion=0&light=off"],
@@ -28,26 +28,23 @@
     {"name": "park-v1 from videos", "inputs": "videos", "truth": "data/clips/park-v1", "walk": "data/clips/park-v1/track.json",
      "background": {"video": "park-v1", "frames": "data/clips/park-v1/background"},
      "object": {"video": "park-v1-obj", "from": "data/clips/park-v1/object_backdrop.mp4", "object_height": 0.6},
-     "variants": ["plain", "ours"], "scores": ["camera", "shadow", "cutout", "end_to_end", "occlusion", "page_cost"]},
+     "variants": ["plain", "ours"], "scores": ["camera", "end_to_end", "occlusion", "page_cost"]},
     {"name": "meadow-v1 from videos", "inputs": "videos", "truth": "data/clips/meadow-v1", "walk": "data/clips/meadow-v1/track.json",
      "background": {"video": "meadow-v1", "frames": "data/clips/meadow-v1/background"},
      "object": {"video": "meadow-v1-obj", "from": "data/clips/meadow-v1/object_backdrop.mp4", "object_height": 0.6},
-     "variants": ["plain", "ours"], "scores": ["camera", "cutout", "end_to_end"]},
+     "variants": ["plain", "ours"], "scores": ["camera", "end_to_end"]},
     {"name": "lawn-v1 from video", "inputs": "videos", "truth": "data/clips/lawn-v1",
-     "background": {"video": "lawn-v1", "frames": "data/clips/lawn-v1/background"}, "scores": ["camera", "light"]},
+     "background": {"video": "lawn-v1", "frames": "data/clips/lawn-v1/background"}, "scores": ["camera"]},
     {"name": "lawn-cloud-v1 from video", "inputs": "videos", "truth": "data/clips/lawn-cloud-v1",
-     "background": {"video": "lawn-cloud-v1", "frames": "data/clips/lawn-cloud-v1/background"}, "scores": ["camera", "light"]},
+     "background": {"video": "lawn-cloud-v1", "frames": "data/clips/lawn-cloud-v1/background"}, "scores": ["camera"]},
     {"name": "lawn-sunmove-v1 from video", "inputs": "videos", "truth": "data/clips/lawn-sunmove-v1",
-     "background": {"video": "lawn-sunmove-v1", "frames": "data/clips/lawn-sunmove-v1/background"}, "scores": ["camera", "light"]},
+     "background": {"video": "lawn-sunmove-v1", "frames": "data/clips/lawn-sunmove-v1/background"}, "scores": ["camera"]},
 
-    {"name": "park-movers-v1 from videos", "inputs": "videos", "truth": "data/clips/park-movers-v1", "walk": "data/clips/park-movers-v1/track.json", "background": {"video": "park-movers-v1", "frames": "data/clips/park-movers-v1/background"}, "object": {"video": "park-v1-obj", "from": "data/clips/park-v1/object_backdrop.mp4", "object_height": 0.6}, "movers_walk": "bench/v3-park-movers-walk.json", "variants": ["plain", "ours"], "scores": ["camera", "end_to_end", "movers"], "notes": "Fixed camera; a ball rolls in front of the object's path and a second fox walks behind it. The plate's median over time sees the movers only briefly. The overlap error uses the per-frame occluders/ (static and moving). The moving-things score walks movers_walk with the foot on its true screen pixel."},
+    {"name": "park-movers-v1 from videos", "inputs": "videos", "truth": "data/clips/park-movers-v1", "walk": "data/clips/park-movers-v1/track.json", "background": {"video": "park-movers-v1", "frames": "data/clips/park-movers-v1/background"}, "object": {"video": "park-v1-obj", "from": "data/clips/park-v1/object_backdrop.mp4", "object_height": 0.6}, "movers_walk": "bench/v3-park-movers-walk.json", "variants": ["plain", "ours"], "scores": ["camera", "end_to_end", "movers"], "notes": "Fixed camera; a ball rolls in front of the object's path and a second fox walks behind it. The plate's median over time sees the movers only briefly. The moving-things score walks movers_walk with the foot on its true screen pixel."},
     {"name": "park-dolly-v1 from videos", "inputs": "videos", "truth": "data/clips/park-dolly-v1", "walk": "data/clips/park-dolly-v1/track.json", "background": {"video": "park-dolly-v1", "frames": "data/clips/park-dolly-v1/background"}, "object": {"video": "park-v1-obj", "from": "data/clips/park-v1/object_backdrop.mp4", "object_height": 0.6}, "variants": ["plain", "ours"], "scores": ["camera", "end_to_end"], "notes": "The camera moves 3 m forward. The camera score uses frame 0's height, tilt and lens (they never change) and the true foot pixel of every frame, so camera.walk_px measures what a single fixed camera gets wrong. The pipeline assumes a fixed camera: a bad result is expected."},
     {"name": "park-pullback-v1 from videos", "inputs": "videos", "truth": "data/clips/park-pullback-v1", "walk": "data/clips/park-pullback-v1/track.json", "background": {"video": "park-pullback-v1", "frames": "data/clips/park-pullback-v1/background"}, "object": {"video": "park-v1-obj", "from": "data/clips/park-v1/object_backdrop.mp4", "object_height": 0.6}, "variants": ["plain", "ours"], "scores": ["camera", "end_to_end"], "notes": "The camera moves 2.5 m back and 1.2 m right; a fox walks behind a crate and comes out, a ball rolls out of the picture and back. Scored as park-dolly-v1."},
 
     {"name": "depth stills", "inputs": "stills", "truth": "data/clips/depth-test-v1",
-     "stills": ["bench-box", "low-wide", "park-v1", "pole-bush", "two-trunks"], "scores": ["depth", "rows"]},
-    {"name": "shadow stills", "inputs": "stills", "truth": "data/clips/park-sunturn-v1 and data/clips/depth-test-v1",
-     "stills": ["park-sunturn 0 deg", "park-sunturn 15 deg", "park-sunturn 30 deg", "park-sunturn 45 deg",
-                "park-sunturn 60 deg", "two-trunks", "bench-box", "pole-bush", "low-wide"], "scores": ["shadow"]}
+     "stills": ["bench-box", "low-wide", "park-v1", "pole-bush", "two-trunks"], "scores": ["rows"]}
   ]
 }

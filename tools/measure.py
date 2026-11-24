@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image
 
 
 def load_frames(folder):
@@ -48,30 +48,7 @@ def error_stats(per_frame):
     return {"mean": float(np.mean(per_frame)), "max": float(per_frame[worst]), "max_frame": worst}
 
 
-def gradient_strength(frame, mask):
-    """Mean length of the brightness gradient inside the mask."""
-    gy, gx = np.gradient(frame.astype(np.float32).mean(axis=2))
-    return float(np.hypot(gx, gy)[mask].mean())
-
-
-def detail_ratio(out, ref, masks):
-    """Gradient strength inside the masks, output over reference: 1.0 is as sharp as the reference, below 1 blurrier."""
-    used = [i for i, m in enumerate(masks) if m.any()]
-    return (sum(gradient_strength(out[i], masks[i]) for i in used) /
-            sum(gradient_strength(ref[i], masks[i]) for i in used))
-
-
-def object_masks(clip_dir, shape):
-    """Per frame, the inside of the reference's object: its alpha tile (above half) at the track's foot pixel,
-    shrunk by 2 px so the object's outline against the background does not count as detail."""
-    from shadow_ratio import object_mask
-    clip = Path(clip_dir)
-    info, track = json.loads((clip / "clip.json").read_text()), json.loads((clip / "track.json").read_text())["frames"]
-    return [object_mask(clip / "object" / f"{i % info['loop']:04d}.png", info["tile"], info["object_height"],
-                        f["foot"], f["head"], shape, ImageFilter.MinFilter(5), 127) for i, f in enumerate(track)]
-
-
-def measure(out_dir, ref_dir, track_file=None, times_file=None, mask_file=None, clip_dir=None):
+def measure(out_dir, ref_dir, track_file=None, times_file=None):
     out, ref = load_frames(out_dir), load_frames(ref_dir)
     if out.shape != ref.shape:
         sys.exit(f"error: output frames {out.shape[:3]} and reference frames {ref.shape[:3]} "
@@ -84,29 +61,6 @@ def measure(out_dir, ref_dir, track_file=None, times_file=None, mask_file=None, 
         "error_picture": error_stats([mad(out[i], ref[i], whole) for i in range(n)]),
         "error_box": error_stats([mad(out[i], ref[i], boxes[i]) for i in range(n)]),
     }
-
-    if mask_file is not None:  # error only where the object box overlaps the mask (an occluder), on frames with overlap
-        # one mask, or a list of one per frame (a clip whose occluders move)
-        files = mask_file if isinstance(mask_file, list) else [mask_file] * n
-        per = {}
-        for i, (t, b, l, r) in enumerate(boxes):
-            m = (np.asarray(Image.open(files[i]).convert("L")) > 127)[t:b, l:r]
-            if m.any():
-                per[i] = float(np.abs(out[i, t:b, l:r].astype(np.int16) - ref[i, t:b, l:r])[m].mean())
-        if per:
-            worst = max(per, key=per.get)
-            result["error_overlap"] = {"mean": float(np.mean(list(per.values()))), "max": per[worst],
-                                       "max_frame": worst, "frames": len(per)}
-
-    if clip_dir is not None:
-        result["detail"] = detail_ratio(out, ref, object_masks(clip_dir, (h, w)))
-
-    if n > 1:
-        e = np.array([mad(out[t], out[t - 1], boxes[t]) - mad(ref[t], ref[t - 1], boxes[t])
-                      for t in range(1, n)])
-        limit = e.mean() + 3 * e.std()
-        result["flicker"] = {"mean": float(e.mean()), "max": float(e.max()),
-                             "spikes": [t for t in range(1, n) if e[t - 1] > limit]}
 
     if times_file is not None:
         t = json.loads(Path(times_file).read_text())
@@ -124,17 +78,6 @@ def print_table(r):
         s = r[key]
         rows.append((f"{label}, mean", f"{s['mean']:.3f} (0-255)"))
         rows.append((f"{label}, max", f"{s['max']:.3f} (0-255) at frame {s['max_frame']}"))
-    if "error_overlap" in r:
-        s = r["error_overlap"]
-        rows.append(("error, overlap region, mean", f"{s['mean']:.3f} (0-255) over {s['frames']} frames"))
-        rows.append(("error, overlap region, max", f"{s['max']:.3f} (0-255) at frame {s['max_frame']}"))
-    if "detail" in r:
-        rows.append(("detail (gradient inside the object, output / reference)", f"{r['detail']:.3f}"))
-    if "flicker" in r:
-        f = r["flicker"]
-        rows.append(("extra flicker, mean", f"{f['mean']:.3f} (0-255)"))
-        rows.append(("extra flicker, max", f"{f['max']:.3f} (0-255)"))
-        rows.append(("flicker spike frames", ", ".join(map(str, f["spikes"])) or "none"))
     if "times" in r:
         t = r["times"]
         rows.append(("frame time, median", f"{t['median_ms']:.1f} ms ({t['fps']:.1f} fps)"))
@@ -152,11 +95,9 @@ def main(argv=None):
     p.add_argument("--ref", required=True, help="folder of reference frames, same names and size")
     p.add_argument("--track", help="JSON with frames[i].foot and frames[i].head as [u, v]")
     p.add_argument("--times", help="JSON with fps_target and frame_ms")
-    p.add_argument("--mask", help="PNG, white where an occluder is: adds the error where it overlaps the object box")
-    p.add_argument("--detail", metavar="CLIP", help="clip folder (object/, clip.json, track.json): adds the detail ratio")
     p.add_argument("--json", help="also write all numbers to this file")
     a = p.parse_args(argv)
-    r = measure(a.out, a.ref, a.track, a.times, a.mask, a.detail)
+    r = measure(a.out, a.ref, a.track, a.times)
     print_table(r)
     if a.json:
         Path(a.json).write_text(json.dumps(r, indent=2))

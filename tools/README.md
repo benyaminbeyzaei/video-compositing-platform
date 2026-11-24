@@ -32,21 +32,15 @@ save(d / 'ref', frames); save(d / 'out', [np.roll(f, 3, axis=1) for f in frames]
 
 Frames are `0000.png`, `0001.png`, ... with the same size and count in both folders. The object box comes from the track: a square around the object from its head to its foot, with half its size added on every side. Without `--track` it is the whole picture.
 
-`--mask data/clips/park-v1/occluders/0000.png` adds the error inside the part of the object box that the mask (white: an occluder) covers, over the frames where they overlap.
-
-`--detail data/clips/park-v1` adds the **detail** number: the mean brightness-gradient strength inside the object in the output divided by the same in the reference (1.0: as sharp as the truth; below 1: blurrier). The object is the reference's: its alpha tile from `object/` (above half) placed and scaled at the track's foot pixel, shrunk by 2 px so the outline against the background does not count. On meadow-v1 the flat tile matches the walking fox's outline only near X = 0 (about 80 % of the mask is on the fox at frames 0 and 120).
-
 ## The results table
 
 `evaluate.py --config <name>` scores one config on the frozen benchmark `bench/v3.json` and writes
-`results/<name>.v3.json`; `--compare <a> <b>` prints two side by side with the better side marked, and `--table` writes
-`docs/results.md` from the result files. Server running; captures are kept in `data/out/p029-eval/` and reused. What
+`results/<name>.v3.json`; `--compare <a> <b>` prints two side by side with the better side marked. Server running; captures are kept in `data/out/p029-eval/` and reused. What
 every score means, the real-time verdict, and how to add a case: `docs/EVALUATION.md`.
 
 ```bash
 .venv/bin/python tools/evaluate.py --config depthpro-dav2 --port 8000
 .venv/bin/python tools/evaluate.py --compare depthpro-dav2 depth-fit
-.venv/bin/python tools/evaluate.py --table
 ```
 
 ## Demo videos
@@ -88,9 +82,6 @@ Colour differences are mean absolute differences on a 0-255 scale over the three
 
 - **error, whole picture**: how far each output frame is from its reference; a high value means the background or the object is off.
 - **error, object box**: the same inside the object box; higher than the whole-picture error means the object is placed or blended wrongly.
-- **extra flicker, mean**: how much more the object box changes from frame to frame in the output than in the reference; above about 0 means steady flicker.
-- **extra flicker, max**: the worst single frame-to-frame jump beyond the reference; a high value means at least one visible pop.
-- **flicker spike frames**: frames whose extra flicker is more than three standard deviations above the mean; any entry is a frame to look at, but "none" does not prove there is no flicker: the rule needs more than about 11 frames and misses flicker that repeats often.
 - **frame time, median / fps**: the typical time between presented frames; a median above the target frame time means the page is too slow.
 - **frame time, 95th percentile and max**: the slow frames; values far above the median mean stutter.
 - **frames over 1.5x target**: the share of frames that took more than 1.5 times the target frame time; anything above a few percent is visible stutter.
