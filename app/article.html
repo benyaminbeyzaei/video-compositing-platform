@@ -340,7 +340,8 @@ too big and in the wrong place, so the box holds only grass. Its score, 5.267, i
 it is clearly the better picture. Yet it scores worse, 5.817, because a fox that is a few pixels off is counted twice: once
 where the true fox is missing, once where the drawn fox should not be. An empty box is "cheaper" than a nearly right fox.</p>
 <p>A score that ranks the worse picture first cannot judge whole approaches, and the other end-to-end scores (flicker, the
-error where the fox overlaps things) are built the same way. That is why we stopped ranking approaches by them.</p>
+error where the fox overlaps things) were built the same way. That is why we stopped ranking approaches by them, and later
+removed them.</p>
 
 <h3>What stayed: the camera scores</h3>
 <figure><img src="article/eval-horizon.jpg" alt="The park plate with the dashed true horizon and four coloured horizon lines. Legend: Depth Pro + Depth Anything V2 +15.1 px, MoGe-2 camera -23.9 px, GeoCalib camera +1.7 px, Depth Pro 2 +17.0 px" loading="lazy" width="1280" height="720">
@@ -399,7 +400,7 @@ place.</p>
 <figure><img src="article/movers-compare.jpg" alt="The same frame twice, cut to the fox and the ball. Left, without the movers stage: the fox's legs are drawn over the ball, right one in front 14.8 % of the overlap. Right, with it (auto): the ball hides the fox's legs, 99.0 %" loading="lazy" width="1272" height="482">
 <figcaption>Frame 110 of that walk, where the ball is nearer than the fox: without the movers stage the fox stands over the ball; with it, the ball hides its legs. The numbers are each config's score for the whole walk.</figcaption></figure>
 <p>Without the stage the right one is in front for 14.8 % of the overlapping pixels; with Depth Pro + Depth Anything V2 (<code>auto</code>, which
-works frame by frame on this clip) for 99.0 %. The script that draws the picture checks both numbers against the result files.</p>
+works frame by frame on this clip) for 99.0 %. The script that draws the picture checks both numbers against the saved results.</p>
 <p>The dolly and pull-back clips are still not handled. Their detected moving area is above <code>auto</code>'s 3 % limit
 (4.59 % and 3.83 % of the pixels on average, against 0.95 % on the moving-things clip), so <code>auto</code> does nothing there,
 and the moving camera itself stays a problem for every stage.</p>

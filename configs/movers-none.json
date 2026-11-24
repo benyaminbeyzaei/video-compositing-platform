@@ -1,8 +1,0 @@
-{
-  "title": "No moving occluders",
-  "kind": "prepared",
-  "description": "Depth Pro + Depth Anything V2, with the movers stage forced to none: everything about the background is estimated once from the clean plate, so things that move through the video never hide the object. Today's behaviour before plan 041, and the path auto takes for videos that hardly change.",
-  "stages": {
-    "movers": {"method": "none", "params": {}}
-  }
-}

@@ -1,8 +1,0 @@
-{
-  "title": "Moving occluders, frame by frame",
-  "kind": "prepared",
-  "description": "Depth Pro + Depth Anything V2, with the movers stage forced to frame_diff: every frame is compared with the clean plate, and the things that move hide the object when they touch the ground below its feet. The path auto takes for busy videos, here for every video.",
-  "stages": {
-    "movers": {"method": "frame_diff", "params": {}}
-  }
-}

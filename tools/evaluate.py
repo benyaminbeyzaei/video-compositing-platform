@@ -5,8 +5,7 @@ tools/measure.py, walks occluders with tools/occlusion_pass.mjs, times the page 
 Captures and their numbers are kept in data/out/p029-eval/ and reused (the folder of a prepared pair is named after its
 runs' store keys, so another config with the same outputs reuses them).
 Usage: .venv/bin/python tools/evaluate.py --config <name> [--port 8000]
-       .venv/bin/python tools/evaluate.py --compare <config> <config>
-       .venv/bin/python tools/evaluate.py --table        docs/results.md from results/depthpro-dav2.v3.json and the others"""
+       .venv/bin/python tools/evaluate.py --compare <config> <config>"""
 import argparse
 import hashlib
 import json
@@ -27,17 +26,11 @@ PREP = "prep/.venv/bin/python"
 # Every summary score and which way is better; --compare marks the better side from this table only.
 BETTER = {
     "camera.horizon_px": "lower", "camera.tilt_deg": "lower", "camera.f_pct": "lower", "camera.walk_px": "lower",
-    "depth.order_pct": "higher", "depth.edge_px": "lower", "rows.order_pct": "higher",
-    "cutout.alpha": "lower", "cutout.alpha_edge": "lower", "cutout.alpha_flicker": "lower",
-    "light.max_diff": "lower", "light.mean_diff": "lower",
-    "shadow.stills_compass_deg": "lower", "shadow.stills_height_deg": "lower", "shadow.stills_darkness": "lower",
-    "shadow.video_compass_deg": "lower", "shadow.video_height_deg": "lower", "shadow.video_darkness": "lower",
-    "end_to_end.box": "lower", "end_to_end.flicker": "lower", "end_to_end.overlap": "lower",
-    "end_to_end.occlusion_share_error": "lower", "end_to_end.occlusion_flips_off": "lower",
+    "rows.order_pct": "higher", "end_to_end.box": "lower", "end_to_end.occlusion_share_error": "lower",
     "end_to_end.movers_right_pct": "higher",
     "cost.object_seconds_per_frame": "lower", "cost.page_frame_ms_p95": "lower",
 }
-CLOCK_JITTER_MS = 1  # a video frame presented on time reads 33.4 ms against a 33.3 ms budget (docs/REPORT.md, Frame rate)
+CLOCK_JITTER_MS = 1  # a video frame presented on time reads 33.4 ms against a 33.3 ms budget (the browser's frame clock rounds)
 
 
 def prep_json(*args):
@@ -100,15 +93,9 @@ def captured(folder, query, port, truth, track=None):
     if capture(folder, query, port, truth, track):
         numbers.unlink(missing_ok=True)
     if not numbers.exists():
-        masks = sorted(Path(f"{truth}/occluders").glob("*.png"))  # one, or one per frame where things move
-        mask = masks if len(masks) > 1 else masks[0] if masks else None
-        numbers.write_text(json.dumps(measure(folder, f"{truth}/reference", f"{truth}/track.json",
-                                              mask_file=mask, clip_dir=truth), indent=2))
+        numbers.write_text(json.dumps(measure(folder, f"{truth}/reference", f"{truth}/track.json"), indent=2))
     m = read(numbers)
-    o = m.get("error_overlap")
-    return {"box": m["error_box"]["mean"], "box_max": m["error_box"]["max"], "flicker": m["flicker"]["mean"],
-            "flicker_max": m["flicker"]["max"], "overlap": o["mean"] if o else None,
-            "overlap_max": o["max"] if o else None, "detail": m["detail"], "query": query}
+    return {"box": m["error_box"]["mean"], "box_max": m["error_box"]["max"], "query": query}
 
 
 def scaled_walk(bg_run, case, folder):
@@ -195,8 +182,7 @@ def occlusion(page_obj, page_bg, passes, truth, port, screen, extra=""):
     rows = [{"flips": int(a), "truth_flips": int(b), "share_error": float(c)} for a, b, c in
             re.findall(r"flips (\d+); truth: min [\d.]+, flips (\d+), mean \|share - truth\| ([\d.]+)", out)]
     assert len(rows) == len(passes), out
-    return {"passes": rows, "share_error": sum(r["share_error"] for r in rows) / len(rows),
-            "flips_off": sum(abs(r["flips"] - r["truth_flips"]) for r in rows)}
+    return {"passes": rows, "share_error": sum(r["share_error"] for r in rows) / len(rows)}
 
 
 def cached(path, make):
@@ -274,14 +260,9 @@ def evaluate(config, port):
             r["runs"] = [str(bg_run)] + ([str(obj_run)] if obj_run else [])
             if "camera" in case["scores"]:
                 r["stages"]["camera"] = prep_json("camera", str(bg_run), clip)
-            if "shadow" in case["scores"]:
-                r["stages"]["shadow"] = prep_json("shadow", str(bg_run), clip)
-            if "light" in case["scores"]:
-                r["stages"]["light"] = prep_json("light", f"{bg_run}/light.json", clip)
             r["cost"]["stages"] = stage_costs(bg_run)
             r["movers"] = read(f"{bg_run}/clip.json").get("movers")  # the path the video took and why
             if obj_run:
-                r["stages"]["cutout"] = prep_json("cutout", str(obj_run), clip)
                 r["cost"]["stages"] += stage_costs(obj_run)
                 object_stages = object_stages or [s for s in stage_costs(obj_run) if "seconds_per_frame" in s]
                 fps = fps or read(f"{bg_run}/clip.json")["fps"]
@@ -305,21 +286,10 @@ def evaluate(config, port):
                         folder, pair, port, truth, case["movers_walk"], screen_walk(bg_run, case["movers_walk"], folder)))
                 if "page_cost" in case["scores"]:
                     page = r["cost"]["page"] = bench_page(pair, port)
-        elif case["inputs"] == "stills":
-            st = c["config"]["stages"]
-            if "depth" in case["scores"]:
-                m = st["depth"]["method"]
-                per = cached(OUT / "stills" / f"depth-{m}.json", lambda: prep_json("depth-stills", m))
-                if per is None:  # shortcut: the stills' model outputs live in data/prepared/; add the model there to score it
-                    r["note"] = f"depth method {m} has no recipe on the stills (prep/score_depth.py, METHOD_ON_STILLS): not scored"
-                else:
-                    assert sorted(per) == sorted(case["stills"]), f"{name}: the scorer's scenes {sorted(per)} are not the bench's"
-                    r["stages"]["depth"] = {s: {"order": v["order"], "edge": v["edge"]} for s, v in per.items()}
-                    if st["rows"]["method"] == "depth_models":
-                        r["stages"]["rows"] = {s: {"order": v["rows_order"]} for s, v in per.items()}
-            if "shadow" in case["scores"] and st["shadow"]["method"] == "scene":
-                r["stages"]["shadow"] = cached(OUT / "stills" / "shadow-scene.json", lambda: prep_json("shadow-stills"))
-                assert list(r["stages"]["shadow"]) == case["stills"], f"{name}: the scorer's stills are not the bench's"
+        elif case["inputs"] == "stills" and c["config"]["stages"]["rows"]["method"] == "depth_models":
+            per = cached(OUT / "stills" / "rows-depth_models.json", lambda: prep_json("rows-stills"))
+            assert sorted(per) == sorted(case["stills"]), f"{name}: the scorer's scenes {sorted(per)} are not the bench's"
+            r["stages"]["rows"] = {s: {"order": v["rows_order"]} for s, v in per.items()}
         cases[name] = r
     result = {"config": config, "resolved": c["config"], "bench": BENCH, "versions": c["versions"],
               "date": time.strftime("%Y-%m-%d %H:%M"), "machine": c["machine"], "cases": cases}
@@ -338,12 +308,8 @@ def mean(xs):
 
 def summary(cases):
     """One number per score of BETTER: means over the cases (camera errors as absolute values)."""
-    st = lambda part: [c["stages"][part] for c in cases.values() if part in c["stages"]]
-    cam, light, cut = st("camera"), st("light"), st("cutout")
-    first = lambda part, videos: next((c["stages"][part] for c in cases.values()
-                                       if part in c["stages"] and ("runs" in c) == videos), {})
-    depth, rows, sh_stills = first("depth", False), first("rows", False), first("shadow", False)
-    sh_video = [c["stages"]["shadow"] for c in cases.values() if "runs" in c and "shadow" in c["stages"]]
+    cam = [c["stages"]["camera"] for c in cases.values() if "camera" in c["stages"]]
+    rows = next((c["stages"]["rows"] for c in cases.values() if "rows" in c["stages"]), {})
     videos = [c["end_to_end"]["ours"] for c in cases.values() if c.get("runs") and "ours" in c["end_to_end"]]
     occl = [e["occlusion"] for e in videos if "occlusion" in e]
     obj_spf = [s["seconds_per_frame"] for c in cases.values() for s in c["cost"].get("stages", [])
@@ -352,21 +318,9 @@ def summary(cases):
     s = {
         "camera.horizon_px": mean([abs(x["horizon_px"]) for x in cam]), "camera.tilt_deg": mean([abs(x["theta_deg"]) for x in cam]),
         "camera.f_pct": mean([abs(x["f_pct"]) for x in cam]), "camera.walk_px": mean([x["foot_mean_px"] for x in cam]),
-        "depth.order_pct": mean([100 * v["order"] for v in depth.values()]), "depth.edge_px": mean([v["edge"] for v in depth.values()]),
         "rows.order_pct": mean([100 * v["order"] for v in rows.values()]),
-        "cutout.alpha": mean([x["alpha"] for x in cut]), "cutout.alpha_edge": mean([x["alpha_edge"] for x in cut]),
-        "cutout.alpha_flicker": mean([x["alpha_flicker"] for x in cut]),
-        "light.max_diff": mean([x["max"] for x in light]), "light.mean_diff": mean([x["mean"] for x in light]),
-        "shadow.stills_compass_deg": mean([v["compass_error"] for v in sh_stills.values()]),
-        "shadow.stills_height_deg": mean([v["height_error"] and abs(v["height_error"]) for v in sh_stills.values()]),
-        "shadow.stills_darkness": mean([v["darkness_error"] for v in sh_stills.values()]),
-        "shadow.video_compass_deg": mean([x["compass_error"] for x in sh_video]),
-        "shadow.video_height_deg": mean([x["height_error"] and abs(x["height_error"]) for x in sh_video]),
-        "shadow.video_darkness": mean([x["darkness_error"] for x in sh_video]),
-        "end_to_end.box": mean([e["box"] for e in videos]), "end_to_end.flicker": mean([abs(e["flicker"]) for e in videos]),  # negative: changes less than the truth
-        "end_to_end.overlap": mean([e["overlap"] for e in videos]),
+        "end_to_end.box": mean([e["box"] for e in videos]),
         "end_to_end.occlusion_share_error": mean([o["share_error"] for o in occl]),
-        "end_to_end.occlusion_flips_off": mean([o["flips_off"] for o in occl]),
         "end_to_end.movers_right_pct": mean([e["movers"]["right_pct"] for e in videos if "movers" in e]),
         # shortcut: the sum over the object stages of the first prepared pair; a config with per-video costs needs a mean
         "cost.object_seconds_per_frame": sum(obj_spf[:2]) if obj_spf else None,
@@ -400,79 +354,18 @@ def fmt(v):
     return "-" if v is None else f"{v:.4f}"
 
 
-# ---- docs/results.md ----
-def table():
-    r = read(f"results/depthpro-dav2.{BENCH}.json")
-    variants = read(f"bench/{BENCH}.json")["variants"]
-    lines = ["| clip | variant | object box mean / max | extra flicker mean / max | overlap region mean / max | detail |",
-             "|---|---|---|---|---|---|"]
-
-    def line(clip, label, m):
-        overlap = f"{m['overlap']:.3f} / {m['overlap_max']:.3f}" if m["overlap"] is not None else "-"
-        lines.append(f"| {clip} | {label} | {m['box']:.3f} / {m['box_max']:.3f} | {m['flicker']:.3f} / {m['flicker_max']:.3f} "
-                     f"| {overlap} | {m['detail']:.3f} |")
-    for name, c in r["cases"].items():
-        if "runs" in c or not any(k in variants for k in c["end_to_end"]):
-            continue
-        for v, m in c["end_to_end"].items():
-            line(name, variants[v][0], m)
-        videos = r["cases"].get(f"{name} from videos")
-        if videos:
-            line(name, "ours from plain videos", videos["end_to_end"]["ours"])
-    xs = [read(path) for path in sorted(Path("results").glob(f"*.{BENCH}.json"))]
-    configs = ["| score | better | " + " | ".join(x["config"] for x in xs) + " |", "|---|---|" + "---|" * len(xs),
-               "| kind | | " + " | ".join(x["resolved"]["kind"] for x in xs) + " |"]
-    configs += [f"| {k} | {way} | " + " | ".join(fmt(x["summary"][k]) for x in xs) + " |" for k, way in BETTER.items()]
-    configs.append("| **real time** | | " + " | ".join(x["real_time"]["real_time"] for x in xs) + " |")
-    old = Path("docs/results.md").read_text()
-    kept = old[old.find("\n## Light estimated"):]  # sections written from other tools (plans 019, 018, 022) stay
-    Path("docs/results.md").write_text(f"""# Results
-
-Written by `tools/evaluate.py --table` from the result files `results/<config>.{BENCH}.json` (`docs/EVALUATION.md` says what
-every score means and how to run it). The table below is the config depthpro-dav2 on bench {BENCH}: every row is the live page
-captured frame by frame with `tools/capture.mjs` along the clip's scripted walk and measured against the clip's
-`reference/` with `tools/measure.py`; each row's page address is in the result file.
-
-- **object box**: mean absolute colour difference (0-255) in a box around the object, mean and worst frame.
-- **extra flicker**: how much more the object box changes from frame to frame than in the reference (0-255); negative
-  when the box changes less than the reference (for example with no object at all).
-- **overlap region**: the error where the object box overlaps the trees and bench of `park-v1` (its occluder mask).
-- **detail**: mean brightness-gradient strength inside the object (the reference's object mask, shrunk 2 px) in the
-  page's frames divided by the reference's; 1.0 is as sharp as the truth, below 1 blurrier. Valid only where the
-  reference's object has the outline of the flat picture the page draws (`docs/REPORT.md`, Resolution and detail).
-- **ours from plain videos**: background and object prepared by `prep/` with the config depthpro-dav2 from two videos with
-  only the object's height given; the walk is scaled by the estimated camera height over the true one. Where the
-  estimated camera puts the object far from the true box, the box error mostly measures background (`docs/REPORT.md`).
-
-{chr(10).join(lines)}
-
-## Every config on bench {BENCH}
-
-Ranking whole configs by these scores was given up (`docs/EVALUATION.md`, top): the configs are compared by eye; only the
-camera and hiding-behind-things rows are still used. One column per result file: the summary scores (`docs/EVALUATION.md`, The scores, says which way is better for each) and
-the real-time verdict, which holds only for the machine named in the file. Compare two with
-`.venv/bin/python tools/evaluate.py --compare <config> <config>`.
-
-{chr(10).join(configs)}
-{kept}""")
-    print("wrote docs/results.md")
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config")
     p.add_argument("--compare", nargs=2, metavar="CONFIG")
-    p.add_argument("--table", action="store_true")
     p.add_argument("--port", default=8000, type=int)
     a = p.parse_args()
     if a.compare:
         compare(*a.compare)
-    elif a.table:
-        table()
     elif a.config:
         evaluate(a.config, a.port)
     else:
-        p.error("give --config, --compare or --table")
+        p.error("give --config or --compare")
 
 
 if __name__ == "__main__":

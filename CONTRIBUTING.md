@@ -14,7 +14,7 @@ How the project fits together, which part to change for what, and the rules that
  data/runs/<config>/<video>/  (links into the store + clip.json) ──► web/ (the page) ◄── app/ (the website)
           │
           ▼
- tools/evaluate.py --config <name> on bench/v3.json ──► results/<name>.v3.json ──► --compare, docs/results.md
+ tools/evaluate.py --config <name> on bench/v3.json ──► results/<name>.v3.json ──► --compare
 ```
 
 - A **stage** is one step of the preparation (plate, camera, light, movers, rows, shadow, gbuffer, depth for the background; matte, normals for the object). Its output is fixed by its **contract** in [`docs/CONTRACTS.md`](docs/CONTRACTS.md).
@@ -30,15 +30,15 @@ Each area can be improved alone: keep its contract, then show its score did not 
 | area | folder | what must hold | score that judges it | command for the score |
 |---|---|---|---|---|
 | camera | `prep/camera/` | contract `camera` | `camera.*` | `tools/evaluate.py --config <name>` |
-| light over time | `prep/light/` | contract `light` | `light.*` | the same |
-| hiding behind things | `prep/rows/`, `prep/depth/` | contracts `rows`, `depth` | `rows.order_pct`, `depth.*`, `end_to_end.occlusion_*` | the same |
+| light over time | `prep/light/` | contract `light` | not in the bench; by eye on the Stage | |
+| hiding behind things | `prep/rows/`, `prep/depth/` | contracts `rows`, `depth` | `rows.order_pct`, `end_to_end.occlusion_share_error` | the same |
 | moving things hiding the object | `prep/movers/`, the movers test in `web/main.js` | contract `movers` | `end_to_end.movers_right_pct` | `tools/evaluate.py --config <name>` |
-| shadow | `prep/shadow/` | contract `shadow` | `shadow.*` | the same |
+| shadow | `prep/shadow/` | contract `shadow` | not in the bench; by eye on the Stage | |
 | clean plate | `prep/plate/` | contract `plate` | every video score, indirectly | the same |
-| prepared cut-out | `prep/matte/` | contract `matte` | `cutout.*`, `cost.object_seconds_per_frame` | the same |
+| prepared cut-out | `prep/matte/` | contract `matte` | `cost.object_seconds_per_frame` | `tools/evaluate.py --config <name>` |
 | object normals | `prep/normals/` | contract `normals` | not in the bench; object box error with the light turned | `web/README.md`, The user's light |
-| background relighting | `prep/gbuffer/` | contract `gbuffer` | not in the bench | `tools/score_relight.py` (`docs/results.md`, Background relighting) |
-| the page | `web/main.js` | `clip.json` (`docs/CONTRACTS.md`, Assembled for the page) | `end_to_end.*`, `cost.page_frame_ms_p95` | `tools/evaluate.py`; `node tools/check_page.mjs` |
+| background relighting | `prep/gbuffer/` | contract `gbuffer` | not in the bench; by eye on the Stage | `web/README.md`, The background follows the light |
+| the page | `web/main.js` | `clip.json` (`docs/CONTRACTS.md`, Assembled for the page) | `end_to_end.box`, `cost.page_frame_ms_p95` | `tools/evaluate.py`; `node tools/check_app.mjs` |
 | runner, store, runtimes | `prep/run.py`, `prep/cluster.py` | the config format (`prep/README.md`, Configs and the store) | | `prep/test_run.py`, `prep/test_cluster.py` |
 | the website | `app/` | the catalogue from `tools/build_catalog.py` | | `node tools/check_app.mjs` |
 | test clips | `render/` | the files in `render/README.md` | | Blender, `render/README.md` |
@@ -86,7 +86,7 @@ Then compare the two on the Stage, on the same spot (`app/README.md`): that is t
 
 ## Rules
 
-- **Changing the base config** (`configs/depthpro-dav2.json`): it may not make a camera or hiding-behind-things score worse, or the picture on the Stage, without saying why. Put the `tools/evaluate.py --compare` table of the old and the new version into the pull request, and the new result file and `docs/results.md` (`tools/evaluate.py --table`) into the commit.
+- **Changing the base config** (`configs/depthpro-dav2.json`): it may not make a camera or hiding-behind-things score worse, or the picture on the Stage, without saying why. Put the `tools/evaluate.py --compare` table of the old and the new version into the pull request, and the new result file into the commit.
 - **Changing a contract**: raise it with the team first, because every method of that stage, `prep/assemble.py`, the page, the website and the scorers depend on it. Change `docs/CONTRACTS.md`, the stage's `check` in `prep/<stage>/__init__.py` and every reader in the same pull request.
 - **Raise a method's `VERSION`** whenever its output changes for the same inputs; the store key includes it, so the old outputs are not reused.
 - **Before pushing**, run the fast check (about 30 s, no data and no models needed):

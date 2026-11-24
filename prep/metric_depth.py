@@ -2,7 +2,7 @@
 # gbuffer and depth stages (none of them imports another stage).
 # Monocular depth has an unknown scale and offset (and squeezes far things nearer), so it is tied to the ground the camera
 # predicts, zc_ground = h / (q cos theta + sin theta) (render/README.md). Method "agree" (the default, chosen by
-# prep/score_depth.py, prep/README.md): Apple DepthPro (the camera stage has already run it on the plate) and Depth Anything
+# plan 021, prep/README.md): Apple DepthPro (the camera stage has already run it on the plate) and Depth Anything
 # V2 Large (relative), each mapped to 1/zc by a monotone curve through the ground's rows, then their mean 1/zc. Method
 # "agree2" (plan 030, untested): "agree" with Apple's Depth Pro 2 in DepthPro's place. Method
 # "fit" (plan 012): Depth Anything V2 Metric Outdoor Base, 1/zc = a / d + b over the lower 40 % of the picture. The camera

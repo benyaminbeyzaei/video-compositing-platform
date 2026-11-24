@@ -148,7 +148,7 @@ Check: the picture RGB, every key, the camera plausible, a known method, `inv_zc
 
 ### matte
 
-Methods: `key`, `birefnet`. Inputs: `video` (a square video, taken as one loop; `prep/run.py` pads and scales it to 512 px,
+Method: `birefnet`. Inputs: `video` (a square video, taken as one loop; `prep/run.py` pads and scales it to 512 px,
 384 px for loops over 150 frames, at the background's frame rate). Params: `height` (the object's real height, m;
 default 1.0).
 
@@ -156,7 +156,7 @@ default 1.0).
 |---|---|
 | `object/NNNN.png` | RGBA, `tile.size` square, one per frame from `0000`: the object's colour with straight alpha, 0 outside the mask |
 | `object_sheet.png` | RGBA, `columns x tile` by `rows x tile`: the frames row-major, colour premultiplied by alpha (`tools/make_sheet.py`) |
-| `matte.json` | `source` (the video's file name), `method` (`"key"` or `"birefnet"`), `loop` (frame count), `object_height` (m), `height_source` (`"given"` or `"default"`), `tile`: `size` (px), `foot` (`[x, y]` of the middle of the lowest mask row, px, median over the frames), `px_per_m` (object height in px over `object_height`); `object_sheet`: `{columns, rows, frames, tile}` |
+| `matte.json` | `source` (the video's file name), `method` (`"birefnet"`), `loop` (frame count), `object_height` (m), `height_source` (`"given"` or `"default"`), `tile`: `size` (px), `foot` (`[x, y]` of the middle of the lowest mask row, px, median over the frames), `px_per_m` (object height in px over `object_height`); `object_sheet`: `{columns, rows, frames, tile}` |
 
 `prep/run.py` passes a video's `object_height` (`data/inputs/<video>.json`) as `height`. Read by: normals (`object/`, `object_sheet` layout), assemble, the page (the sheet, the foot, the
 size). Check: every key, `object_height` and `px_per_m` positive, the foot inside the tile, the layout fits `loop` tiles,

@@ -1,4 +1,4 @@
-# Self-check of the key and the foot point on a synthetic object video.
+# Self-check of the matte stage's foot point.
 # Run: prep/.venv/bin/python prep/test_object.py
 import os, sys
 
@@ -6,33 +6,6 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from matte import foot_and_height
-from matte.key import backdrop, key_alpha
-
-H = W = 128
-
-
-def video():
-    """A grey wall and floor, an orange box (rows 40-79, columns 50-69) and a grey shadow beside it on the floor."""
-    y, x = np.mgrid[0:H, 0:W]
-    back = np.where(y < 64, 150.0, 170.0)[..., None] + np.array([0.0, 3.0, 6.0]) + 0.1 * x[..., None]
-    f = back.copy()
-    f[85:95, 70:110] *= 0.5                                  # shadow: darker, same tone
-    f[40:80, 50:70] = [180, 90, 40]                          # object
-    frames = np.repeat(f[None], 6, 0)
-    return np.clip(frames + np.random.default_rng(0).normal(0, 1, frames.shape), 0, 255).astype(np.uint8), back
-
-
-def test_backdrop_fit():
-    frames, back = video()
-    assert np.abs(backdrop(frames) - back).mean() < 1.5
-
-
-def test_key_keeps_object_drops_shadow():
-    frames, _ = video()
-    a = key_alpha(frames, backdrop(frames))
-    assert a[:, 42:78, 52:68].min() == 1, "object not solid"
-    assert a[:, 85:95, 72:110].max() == 0, "shadow kept"
-    assert a[:, :30].max() == 0, "wall kept"
 
 
 def test_foot_and_height():

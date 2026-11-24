@@ -139,11 +139,11 @@ if (opt.shots) {
   await page.waitForSelector('.config');
   const configs = await page.$$eval('.config', cs => cs.map(c => ({ id: c.id, scores: [...c.querySelectorAll('.scores th')].map(t => t.textContent),
     methods: c.querySelectorAll('.methods li').length, verdict: c.querySelector('.verdict').textContent, cost: c.querySelector('.verdict + p').textContent, text: c.textContent })));
-  check(configs.length >= 7 && configs.every(c => c.methods >= 7 && c.verdict), `${configs.length} config cards, each with its methods and a verdict`);
+  check(configs.length >= 6 && configs.every(c => c.methods >= 7 && c.verdict), `${configs.length} config cards, each with its methods and a verdict`);
   const SHOWN = ['Horizon off by', 'Tilt off by', 'Focal length off by', 'Walk off by', 'Ground rows order right', 'Visible share off by'];
   check(configs.every(c => !c.scores.length || c.scores.join() === SHOWN.join()), `the only scores shown: ${SHOWN.join(', ')}`);
   const scored = configs.filter(c => c.scores.length);
-  check(scored.length >= 7 && scored.every(c => c.text.includes('Bench v3,')), `${scored.length} configs with scores, each from Bench v3`);
+  check(scored.length >= 5 && scored.every(c => c.text.includes('Bench v3,')), `${scored.length} configs with scores, each from Bench v3`);
   check(!configs.some(c => /Final picture|Depth order|Cut-out edge|flicker|All scores/i.test(c.text)), 'no whole-approach scores and no link to them');
   const card = id => configs.find(c => c.id === 'config-' + id);
   check(configs[0].id === 'config-depthpro-dav2' && card('depthpro-dav2').text.includes('Depth Pro + Depth Anything V2'), 'the first card is Depth Pro + Depth Anything V2');

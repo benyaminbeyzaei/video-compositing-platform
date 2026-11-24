@@ -86,71 +86,36 @@
     "bare": {
      "box": 7.615357084526483,
      "box_max": 8.51256190646249,
-     "flicker": -2.7575522786052598,
-     "flicker_max": 0.3710950681087608,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.4193373412745073,
      "query": "obj=lawn-v1&bg=lawn-v1&noobject=1"
     },
     "plain": {
      "box": 3.7352026154193254,
      "box_max": 4.527666666666667,
-     "flicker": 0.30972977865542134,
-     "flicker_max": 1.4012708655308517,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8987089381841811,
      "query": "obj=lawn-v1&bg=lawn-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "no-shadow": {
      "box": 3.6427985734400106,
      "box_max": 4.464162384853956,
-     "flicker": 0.20707232180038923,
-     "flicker_max": 1.2165417762151938,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8718569049849251,
      "query": "obj=lawn-v1&bg=lawn-v1&shadow=0"
     },
     "hard-mask": {
      "box": 3.5121801363180567,
      "box_max": 4.278146572104019,
-     "flicker": 0.5161241617956646,
-     "flicker_max": 1.5689052536086878,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8987696751984845,
      "query": "obj=lawn-v1&bg=lawn-v1&mask=hard"
     },
     "no-occlusion": {
      "box": 3.4191807824479543,
      "box_max": 4.215358977919734,
-     "flicker": 0.41198953457821713,
-     "flicker_max": 1.3841843740186812,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8719260207246797,
      "query": "obj=lawn-v1&bg=lawn-v1&occlusion=0"
     },
     "no-relight": {
      "box": 3.4191807824479543,
      "box_max": 4.215358977919734,
-     "flicker": 0.41198953457821713,
-     "flicker_max": 1.3841843740186812,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8719260207246797,
      "query": "obj=lawn-v1&bg=lawn-v1&light=off"
     },
     "ours": {
      "box": 3.4191807824479543,
      "box_max": 4.215358977919734,
-     "flicker": 0.41198953457821713,
-     "flicker_max": 1.3841843740186812,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8719260207246797,
      "query": "obj=lawn-v1&bg=lawn-v1"
     }
    },
@@ -162,71 +127,36 @@
     "bare": {
      "box": 8.571868630885877,
      "box_max": 13.458053440812062,
-     "flicker": -6.529953064529853,
-     "flicker_max": -4.8048095703125,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.40393703464126407,
      "query": "obj=meadow-v1&bg=meadow-v1&noobject=1"
     },
     "plain": {
      "box": 7.856773214752696,
      "box_max": 12.13309255201147,
-     "flicker": -0.032498721273878005,
-     "flicker_max": 1.6273846687478315,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.9585677510815168,
      "query": "obj=meadow-v1&bg=meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "no-shadow": {
      "box": 7.750670178860519,
      "box_max": 12.041771501230961,
-     "flicker": -0.14842592188761705,
-     "flicker_max": 1.5275320846340614,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.958503073954698,
      "query": "obj=meadow-v1&bg=meadow-v1&shadow=0"
     },
     "hard-mask": {
      "box": 7.7451335784622275,
      "box_max": 12.043261531069827,
-     "flicker": 0.3492115918889188,
-     "flicker_max": 1.6897545959070408,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.9584959073981106,
      "query": "obj=meadow-v1&bg=meadow-v1&mask=hard"
     },
     "no-occlusion": {
      "box": 7.6475172280250145,
      "box_max": 11.955130258381379,
-     "flicker": 0.22429307864966427,
-     "flicker_max": 1.5914628858827609,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.9583885308947134,
      "query": "obj=meadow-v1&bg=meadow-v1&occlusion=0"
     },
     "no-relight": {
      "box": 7.6475172280250145,
      "box_max": 11.955130258381379,
-     "flicker": 0.22429307864966427,
-     "flicker_max": 1.5914628858827609,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.9583885308947134,
      "query": "obj=meadow-v1&bg=meadow-v1&light=off"
     },
     "ours": {
      "box": 7.6475172280250145,
      "box_max": 11.955130258381379,
-     "flicker": 0.22429307864966427,
-     "flicker_max": 1.5914628858827609,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.9583885308947134,
      "query": "obj=meadow-v1&bg=meadow-v1"
     }
    },
@@ -238,21 +168,11 @@
     "bare": {
      "box": 5.256147508125322,
      "box_max": 6.993549783549784,
-     "flicker": -3.7808232235002297,
-     "flicker_max": -0.08414662484024632,
-     "overlap": 3.8494542266291805,
-     "overlap_max": 14.172292259726175,
-     "detail": 0.5353205849406019,
      "query": "obj=park-v1&bg=park-v1&noobject=1"
     },
     "plain": {
      "box": 4.862038542269138,
      "box_max": 6.618679653679654,
-     "flicker": -0.2365205965429356,
-     "flicker_max": 3.7436679446961776,
-     "overlap": 4.424219436864507,
-     "overlap_max": 11.638219160607221,
-     "detail": 1.254246927434987,
      "query": "obj=park-v1&bg=park-v1&shadow=0&mask=hard&occlusion=0&light=off",
      "occlusion": {
       "passes": [
@@ -277,58 +197,32 @@
         "share_error": 0.0
        }
       ],
-      "share_error": 0.07175,
-      "flips_off": 6
+      "share_error": 0.07175
      }
     },
     "no-shadow": {
      "box": 4.59578427302056,
      "box_max": 6.540183982683983,
-     "flicker": -0.5562242283929733,
-     "flicker_max": 0.8819107802400739,
-     "overlap": 3.061084779423326,
-     "overlap_max": 11.638219160607221,
-     "detail": 1.249956669239636,
      "query": "obj=park-v1&bg=park-v1&shadow=0"
     },
     "hard-mask": {
      "box": 4.479138527705773,
      "box_max": 6.382813852813853,
-     "flicker": -0.23124301267452074,
-     "flicker_max": 1.0110803324099722,
-     "overlap": 3.0858160845022753,
-     "overlap_max": 11.570353361398137,
-     "detail": 1.2491378163208666,
      "query": "obj=park-v1&bg=park-v1&mask=hard"
     },
     "no-occlusion": {
      "box": 4.667780770289285,
      "box_max": 6.30827922077922,
-     "flicker": -0.05034828431607081,
-     "flicker_max": 3.826522016962937,
-     "overlap": 4.812802327948567,
-     "overlap_max": 11.570353361398137,
-     "detail": 1.2545342102979344,
      "query": "obj=park-v1&bg=park-v1&occlusion=0"
     },
     "no-relight": {
      "box": 4.415774019005016,
      "box_max": 6.30827922077922,
-     "flicker": -0.3148992095656699,
-     "flicker_max": 0.9270111957525393,
-     "overlap": 3.067984704784544,
-     "overlap_max": 11.570353361398137,
-     "detail": 1.2495383192948522,
      "query": "obj=park-v1&bg=park-v1&light=off"
     },
     "ours": {
      "box": 4.415774019005016,
      "box_max": 6.30827922077922,
-     "flicker": -0.3148992095656699,
-     "flicker_max": 0.9270111957525393,
-     "overlap": 3.067984704784544,
-     "overlap_max": 11.570353361398137,
-     "detail": 1.2495383192948522,
      "query": "obj=park-v1&bg=park-v1",
      "occlusion": {
       "passes": [
@@ -353,8 +247,7 @@
         "share_error": 0.0
        }
       ],
-      "share_error": 0.0,
-      "flips_off": 0
+      "share_error": 0.0
      }
     }
    },
@@ -366,71 +259,36 @@
     "bare": {
      "box": 6.825262665404288,
      "box_max": 8.165212519010646,
-     "flicker": -2.2585943979927734,
-     "flicker_max": 0.39179409309677315,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.4599869930278059,
      "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&noobject=1"
     },
     "plain": {
      "box": 4.143128458999067,
      "box_max": 4.988840976633063,
-     "flicker": 0.754705668437771,
-     "flicker_max": 2.454605058270092,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 1.1330037574249823,
      "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "no-shadow": {
      "box": 3.2779000161739607,
      "box_max": 4.257446734273757,
-     "flicker": 0.2734967642373993,
-     "flicker_max": 1.1610809745765325,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8405472451396812,
      "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&shadow=0"
     },
     "hard-mask": {
      "box": 3.1974706678367353,
      "box_max": 4.011230904691242,
-     "flicker": 0.49785322201294824,
-     "flicker_max": 1.501766117230777,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8700336478051439,
      "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&mask=hard"
     },
     "no-occlusion": {
      "box": 3.1149152911342335,
      "box_max": 3.9427330587180105,
-     "flicker": 0.40742900867966053,
-     "flicker_max": 1.321677575339626,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8405713070048759,
      "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&occlusion=0"
     },
     "no-relight": {
      "box": 3.9352784625536,
      "box_max": 4.901768544956588,
-     "flicker": 0.8366953578228511,
-     "flicker_max": 2.3831948291782092,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 1.1025757216645653,
      "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&light=off"
     },
     "ours": {
      "box": 3.1149152911342335,
      "box_max": 3.9427330587180105,
-     "flicker": 0.40742900867966053,
-     "flicker_max": 1.321677575339626,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8405713070048759,
      "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1"
     }
    },
@@ -442,71 +300,36 @@
     "bare": {
      "box": 7.109914790013533,
      "box_max": 7.504750352505095,
-     "flicker": -2.4451185217716396,
-     "flicker_max": 0.4010913385547088,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.4533941907527158,
      "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&noobject=1"
     },
     "plain": {
      "box": 4.503142550078951,
      "box_max": 5.920455968162684,
-     "flicker": 0.6147757988328896,
-     "flicker_max": 2.2137874132591175,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.9756183482415014,
      "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "no-shadow": {
      "box": 3.8616555707875047,
      "box_max": 4.774844169144978,
-     "flicker": 0.24460018900856367,
-     "flicker_max": 1.260268827466458,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8285591332931169,
      "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&shadow=0"
     },
     "hard-mask": {
      "box": 3.8128662912913085,
      "box_max": 4.6384316471349365,
-     "flicker": 0.5872480342147279,
-     "flicker_max": 1.6830060731445506,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.879549294228941,
      "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&mask=hard"
     },
     "no-occlusion": {
      "box": 3.7154017235493955,
      "box_max": 4.553157424923634,
-     "flicker": 0.4759334891389494,
-     "flicker_max": 1.51206111319775,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8285561618615345,
      "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&occlusion=0"
     },
     "no-relight": {
      "box": 4.670369701283281,
      "box_max": 6.381836392482354,
-     "flicker": 0.7259699540120177,
-     "flicker_max": 2.210322909034187,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.9462036033955109,
      "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&light=off"
     },
     "ours": {
      "box": 3.7154017235493955,
      "box_max": 4.553157424923634,
-     "flicker": 0.4759334891389494,
-     "flicker_max": 1.51206111319775,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.8285561618615345,
      "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1"
     }
    },
@@ -524,31 +347,12 @@
      "height_mean_pct": 31.953358172644634,
      "height_max_pct": 32.88501090357294,
      "confidence": "low"
-    },
-    "shadow": {
-     "compass_error": 6.761027088282475,
-     "height_error": -1.5772906047019397,
-     "darkness_error": 0.07133333333333336
-    },
-    "cutout": {
-     "alpha": 0.19253972172737122,
-     "alpha_edge": 13.392677307128906,
-     "alpha_flicker": 0.16655415296554565,
-     "colour": 0.2626704275608063,
-     "colour_edge": 9.896784782409668,
-     "foot_px": 17.996264114546467,
-     "shadow_kept": 0.00433454602574245
     }
    },
    "end_to_end": {
     "plain": {
      "box": 7.9446734605178,
      "box_max": 9.33095238095238,
-     "flicker": -0.23546450210185654,
-     "flicker_max": 2.4050407145885413,
-     "overlap": 6.322255144594738,
-     "overlap_max": 14.25837061135963,
-     "detail": 0.5717872285495618,
      "query": "obj=camera-geocalib.park-v1-obj&bg=camera-geocalib.park-v1&shadow=0&mask=hard&occlusion=0&light=off",
      "occlusion": {
       "passes": [
@@ -573,18 +377,12 @@
         "share_error": 0.0
        }
       ],
-      "share_error": 0.11249999999999999,
-      "flips_off": 8
+      "share_error": 0.11249999999999999
      }
     },
     "ours": {
      "box": 7.744809619576478,
      "box_max": 9.28883116883117,
-     "flicker": -0.49738001902207973,
-     "flicker_max": 1.5171657624560355,
-     "overlap": 5.071870481972915,
-     "overlap_max": 14.25837061135963,
-     "detail": 0.5581966368802158,
      "query": "obj=camera-geocalib.park-v1-obj&bg=camera-geocalib.park-v1",
      "occlusion": {
       "passes": [
@@ -609,8 +407,7 @@
         "share_error": 0.0
        }
       ],
-      "share_error": 0.0025,
-      "flips_off": 0
+      "share_error": 0.0025
      }
     },
     "walk_scale": 0.9411764705882354
@@ -792,36 +589,17 @@
      "height_mean_pct": 16.998240437362693,
      "height_max_pct": 17.061374543994724,
      "confidence": "low"
-    },
-    "cutout": {
-     "alpha": 0.22382786870002747,
-     "alpha_edge": 12.0733060836792,
-     "alpha_flicker": 0.2162906974554062,
-     "colour": 0.40317535400390625,
-     "colour_edge": 10.89838981628418,
-     "foot_px": 26.047634773900512,
-     "shadow_kept": 0.0013466696799117423
     }
    },
    "end_to_end": {
     "plain": {
      "box": 9.449481538088282,
      "box_max": 13.40762924814649,
-     "flicker": -2.7350199323254842,
-     "flicker_max": -0.8534796611356166,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.6914884399307872,
      "query": "obj=camera-geocalib.meadow-v1-obj&bg=camera-geocalib.meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
      "box": 9.536055936776604,
      "box_max": 14.060114693735384,
-     "flicker": -2.445167843591586,
-     "flicker_max": -0.5950175111709193,
-     "overlap": null,
-     "overlap_max": null,
-     "detail": 0.6595559854251418,
      "query": "obj=camera-geocalib.meadow-v1-obj&bg=camera-geocalib.meadow-v1"
     },
     "walk_scale": 1.142857142857143
@@ -1011,36 +789,17 @@
      "height_mean_pct": 31.300745765773,
      "height_max_pct": 32.24109150843617,
      "confidence": "low"
-    },
-    "cutout": {
-     "alpha": 0.19254086911678314,
-     "alpha_edge": 13.392759323120117,
-     "alpha_flicker": 0.16655679047107697,
-     "colour": 0.2626694440841675,
-     "colour_edge": 9.896730422973633,
-     "foot_px": 17.996264114546467,
-     "shadow_kept": 0.004283561805322467
     }
    },
    "end_to_end": {
     "plain": {
      "box": 8.155411065895699,
      "box_max": 14.319536690415811,
-     "flicker": -0.3093808690593352,
-     "flicker_max": 2.4038281979458453,
-     "overlap": 7.618032954265367,
-     "overlap_max": 42.795344827586206,
-     "detail": 0.622525429860032,
      "query": "obj=camera-geocalib.park-v1-obj&bg=camera-geocalib.park-movers-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
      "box": 7.959296593860174,
      "box_max": 14.234170591313449,
-     "flicker": -0.5732236651395568,
-     "flicker_max": 2.3059163059163073,
-     "overlap": 6.393250022355071,
-     "overlap_max": 42.402011494252875,
-     "detail": 0.6103030772054727,
      "query": "obj=camera-geocalib.park-v1-obj&bg=camera-geocalib.park-movers-v1"
     },
     "walk_scale": 0.9411764705882354
@@ -1212,36 +971,17 @@
      "height_mean_pct": 12.526848438301629,
      "height_max_pct": 25.42583997875599,
      "confidence": "low"
-    },
-    "cutout": {
-     "alpha": 0.19254086911678314,
-     "alpha_edge": 13.392759323120117,
-     "alpha_flicker": 0.16655679047107697,
-     "colour": 0.2626693844795227,
-     "colour_edge": 9.896727561950684,
-     "foot_px": 17.996264114546467,
-     "shadow_kept": 0.004279232018190943
     }
    },
    "end_to_end": {
     "plain": {
      "box": 7.4697590092002475,
      "box_max": 9.535842781557067,
-     "flicker": -0.21214382824856953,
-     "flicker_max": 2.8483522238431895,
-     "overlap": 7.424347197598824,
-     "overlap_max": 17.374245224892174,
-     "detail": 0.9956049833878565,
      "query": "obj=camera-geocalib.park-v1-obj&bg=camera-geocalib.park-dolly-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
      "box": 7.604666740430539,
      "box_max": 9.720231796422272,
-     "flicker": -0.24498618459772428,
-     "flicker_max": 2.719522687315303,
-     "overlap": 7.396700111515378,
-     "overlap_max": 17.319654959950707,
-     "detail": 0.944827037387792,
      "query": "obj=camera-geocalib.park-v1-obj&bg=camera-geocalib.park-dolly-v1"
     },
     "walk_scale": 0.9411764705882354
@@ -1413,36 +1153,17 @@
      "height_mean_pct": 44.24516180592112,
      "height_max_pct": 77.91451131025275,
      "confidence": "low"
-    },
-    "cutout": {
-     "alpha": 0.19254086911678314,
-     "alpha_edge": 13.392759323120117,
-     "alpha_flicker": 0.16655679047107697,
-     "colour": 0.26266971230506897,
-     "colour_edge": 9.896736145019531,
-     "foot_px": 17.996264114546467,
-     "shadow_kept": 0.004300088500754083
     }
    },
    "end_to_end": {
     "plain": {
      "box": 6.416865786381915,
      "box_max": 11.303691275167786,
-     "flicker": -1.3375515396851587,
-     "flicker_max": 7.092263111271265,
-     "overlap": 8.410711754859793,
-     "overlap_max": 36.57142857142857,
-     "detail": 0.493304061640454,
      "query": "obj=camera-geocalib.park-v1-obj&bg=camera-geocalib.park-pullback-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
      "box": 5.8829326831429904,
      "box_max": 10.890650571295588,
-     "flicker": -1.778973714051075,
-     "flicker_max": 5.121420957013949,
-     "overlap": 7.2525254756760535,
-     "overlap_max": 36.57142857142857,
-     "detail": 0.4804207128457862,
      "query": "obj=camera-geocalib.park-v1-obj&bg=camera-geocalib.park-pullback-v1"
     },
     "walk_scale": 0.9411764705882354
@@ -1603,28 +1324,6 @@
   },
   "depth stills": {
    "stages": {
-    "depth": {
-     "bench-box": {
-      "order": 0.9915044913338216,
-      "edge": 1.4978457225825266
-     },
-     "low-wide": {
-      "order": 0.9373751696646863,
-      "edge": 6.50841812065809
-     },
-     "park-v1": {
-      "order": 0.9563620100446595,
-      "edge": 2.301462212133771
-     },
-     "pole-bush": {
-      "order": 0.9398642904017301,
-      "edge": 8.292731682838479
-     },
-     "two-trunks": {
-      "order": 0.8823076473127301,
-      "edge": 3.2679542063441516
-     }
-    },
     "rows": {
      "bench-box": {
       "order": 0.9909807602680828
@@ -1645,59 +1344,6 @@
    },
    "end_to_end": {},
    "cost": {}
-  },
-  "shadow stills": {
-   "stages": {
-    "shadow": {
-     "park-sunturn 0 deg": {
-      "compass_error": 12.761047259131743,
-      "height_error": 1.4226968896898669,
-      "darkness_error": 0.07933333333333337
-     },
-     "park-sunturn 15 deg": {
-      "compass_error": 12.761014513682454,
-      "height_error": 3.4227426897246787,
-      "darkness_error": null
-     },
-     "park-sunturn 30 deg": {
-      "compass_error": 16.76104470621516,
-      "height_error": 9.42272065756626,
-      "darkness_error": null
-     },
-     "park-sunturn 45 deg": {
-      "compass_error": 5.238961292481093,
-      "height_error": 4.42272089924964,
-      "darkness_error": null
-     },
-     "park-sunturn 60 deg": {
-      "compass_error": 14.239018704039808,
-      "height_error": 3.4227353387154906,
-      "darkness_error": null
-     },
-     "two-trunks": {
-      "compass_error": 8.761046404624068,
-      "height_error": -1.5772909141593772,
-      "darkness_error": null
-     },
-     "bench-box": {
-      "compass_error": 7.7610203768716985,
-      "height_error": 1.4227180664748218,
-      "darkness_error": null
-     },
-     "pole-bush": {
-      "compass_error": 12.761029111841935,
-      "height_error": 8.422755590414361,
-      "darkness_error": null
-     },
-     "low-wide": {
-      "compass_error": 74.76103566024045,
-      "height_error": -21.577247433222787,
-      "darkness_error": null
-     }
-    }
-   },
-   "end_to_end": {},
-   "cost": {}
   }
  },
  "summary": {
@@ -1705,28 +1351,12 @@
   "camera.tilt_deg": 1.891476959524813,
   "camera.f_pct": 25.755198124476845,
   "camera.walk_px": 88.21018454873145,
-  "depth.order_pct": 94.14827217515256,
-  "depth.edge_px": 4.373682388911403,
   "rows.order_pct": 94.41841488270096,
-  "cutout.alpha": 0.19879803955554962,
-  "cutout.alpha_edge": 13.128852272033692,
-  "cutout.alpha_flicker": 0.17650304436683656,
-  "light.max_diff": null,
-  "light.mean_diff": null,
-  "shadow.stills_compass_deg": 18.42280200323649,
-  "shadow.stills_height_deg": 6.1237364976908095,
-  "shadow.stills_darkness": 0.07933333333333337,
-  "shadow.video_compass_deg": 6.761027088282475,
-  "shadow.video_height_deg": 1.5772906047019397,
-  "shadow.video_darkness": 0.07133333333333336,
   "end_to_end.box": 7.745552314757357,
-  "end_to_end.flicker": 1.1079462852804043,
-  "end_to_end.overlap": 6.528586522879854,
   "end_to_end.occlusion_share_error": 0.0025,
-  "end_to_end.occlusion_flips_off": 0.0,
+  "end_to_end.movers_right_pct": null,
   "cost.object_seconds_per_frame": 2.789,
-  "cost.page_frame_ms_p95": 33.4,
-  "end_to_end.movers_right_pct": null
+  "cost.page_frame_ms_p95": 33.4
  },
  "real_time": {
   "real_time": "no (prepared ahead)",

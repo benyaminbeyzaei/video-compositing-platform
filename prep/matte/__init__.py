@@ -1,5 +1,5 @@
 # Matte stage: the object cut out of a plain object video (the object in its own scene, no mask) for the live page. The
-# methods key.py and birefnet.py differ only in how the alpha is found; write() is shared.
+# method is birefnet.py; write() is shared.
 # inputs: {"video": <a square video, taken as one loop: frame 0 follows the last>}
 # params: {"height": <the object's real height in metres, default 1.0>}
 #   -> out/object/NNNN.png (straight alpha), out/object_sheet.png, out/matte.json (docs/CONTRACTS.md)

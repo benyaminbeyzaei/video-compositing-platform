@@ -5,7 +5,7 @@
 #       (then --only reference, then --only sunturn_files): five stills of the same scene, the sun turned
 #       0, 15, 30, 45, 60 deg about the vertical; reference/ has the fox standing at its frame-51 position.
 #   blender -b -P render/park_v1.py -- --depthtest <scene> --out data/clips/depth-test-v1/<scene> --only depthtest
-#       one still of another scene (DEPTH_TESTS) with its exact depth, for prep/score_depth.py (plan 021).
+#       one still of another scene (DEPTH_TESTS) with its exact depth, for plan 021's depth bake-off and prep/score_rows.py.
 # A full run (no options) also writes clip.json, track.json, atlas.mp4, reference.mp4,
 # object_backdrop.mp4, depth/0000.exr and occluders/0000.png. Assets: render/ASSETS.md.
 import copy, json, math, os, sys
@@ -140,7 +140,7 @@ def depth_frame(c, s, L, out, scale, tmp, f, check):
 
 
 # Depth test stills (plan 021): scene -> (camera, occluders as (model, x, z, turn_deg, scale)). Each is one background
-# frame with depth/0000.exr, occluders/0000.png and clip.json (the true camera), for prep/score_depth.py.
+# frame with depth/0000.exr, occluders/0000.png and clip.json (the true camera), for prep/score_rows.py.
 DEPTH_TESTS = {
     "two-trunks": (dict(cam_h=1.7, theta_deg=10.0, lens=35.0),  # the near trunk partly in front of the far one
                    [("tree_small_02", 0.2, 6.5, 0, 1), ("tree_small_02", 1.0, 11.5, 70, 1)]),

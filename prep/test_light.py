@@ -52,14 +52,6 @@ def test_smooth_is_centred():
     assert np.allclose(smooth(np.array([0.0, 0, 5, 0, 0])), [5 / 3, 5 / 4, 1, 5 / 4, 5 / 3])
 
 
-def test_sun_strength_inverts_ground_gain():
-    from score_light import sun_strength
-    ratio = np.array([0.61, 0.66, 0.78])
-    q = 1 / ratio ** 2.2 - 1
-    k = np.array([1.0, 0.25, 0.6])
-    assert np.allclose(sun_strength((1 + k[:, None] * q) / (1 + q), ratio), k)
-
-
 def test_mask_starts_below_horizon():
     plate = ground.round().astype(np.uint8)
     assert not ground_mask(plate, 20.5)[:20].any() and ground_mask(plate, 20.5)[20:].all()
