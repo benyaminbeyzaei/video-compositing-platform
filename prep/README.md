@@ -114,28 +114,28 @@ These methods cannot be installed on the development laptop (installing from sou
 | `camera-geocalib` | camera `geocalib`: focal length and gravity from one picture; tilt and roll from gravity, height not measured, so a stated 1.6 m (`scale_source`: `default 1.6 m (GeoCalib gives no height)`), the only constant any camera method uses; a horizon below the picture (no ground in view) is kept with a warning (VERSION 3; VERSION 2 of plan 034 put a level camera there); confidence high when the gravity uncertainty is at most 1 deg and the focal length's at most 10 % (guessed limits) | GeoCalib `pinhole` weights (param `weights`: `pinhole` or `distorted`), `github.com/cvg/GeoCalib` tag v1.0 | code Apache-2.0; weights CC-BY-4.0 | 110 MB (`geocalib-pinhole.tar` in `$TORCH_HOME/hub/geocalib/`) |
 | `depthpro2` | camera, rows and depth `depthpro2`: `sky_and_depth`, `depth_models` and `agree` with Depth Pro 2 in DepthPro's place (shadow and gbuffer keep DepthPro) | Apple Depth Pro 2, size `depthpro2-l` (param `size`; also `-s`, `-b`, `-h`), `github.com/apple-aiml-research/ml-depth-pro-2` at commit `aa389cbb` | code: the repository's `LICENSE` (Apple); weights: Apple Machine Learning Research Model licence, research only, non-commercial (fits this university project) | 1.34 GB + 94 MB field-of-view estimator, from Apple's CDN into `$TORCH_HOME/hub/checkpoints/` (the presets do not load the Hub repos `apple/DepthPro2-L` and `-focal`) |
 
-**Against depthpro-dav2** (`tools/evaluate.py --compare depthpro-dav2 <config>`, bench v1, plan 036: every method's own camera, all model stages on one NVIDIA L40S; lower is better except the order scores):
+**Against depthpro-dav2** (`tools/evaluate.py --compare depthpro-dav2 <config>`, bench v3, plan 036: every method's own camera, all model stages on one NVIDIA L40S; lower is better except the order scores; bold: the best of the three configs scored on every background):
 
 | score | default | camera-moge2 | camera-geocalib | depthpro2 |
 |---|---|---|---|---|
-| camera.horizon_px | **3.68** | 5.45 | 15.74 \* | 4.07 |
-| camera.tilt_deg | 1.67 | **0.91** | 1.51 \* | 2.69 |
-| camera.f_pct | 33.58 | **12.70** | 24.43 \* | 53.84 |
-| camera.walk_px | 109.3 | **42.6** | 70.9 \* | 181.7 |
+| camera.horizon_px | **13.14** | 13.67 | 8.47 \* | 23.04 |
+| camera.tilt_deg | 2.54 | **1.35** | 1.89 \* | 2.12 |
+| camera.f_pct | 38.14 | **11.19** | 25.76 \* | 43.15 |
+| camera.walk_px | 146.6 | **55.7** | 88.2 \* | 150.3 |
 | shadow.video_compass_deg | 7.24 | 16.76 | 6.76 | **4.76** |
 | shadow.video_height_deg | 9.58 | 4.42 | 1.58 | **0.58** |
 | light.mean_diff | 0.038 | 0.038 | none (lawns only) | 0.038 |
-| end_to_end.box | **7.43** | 8.97 | 8.64 | 8.73 |
-| end_to_end.flicker | 4.81 | **1.33** | 1.47 | 1.41 |
-| end_to_end.overlap | **4.23** | 4.26 | 5.07 | 4.76 |
+| end_to_end.box | **7.49** | 7.65 | 7.75 | 8.19 |
+| end_to_end.flicker | 3.17 | 1.41 | 1.11 | **0.86** |
+| end_to_end.overlap | 7.22 | **5.74** | 6.53 | 6.61 |
 | end_to_end.occlusion_flips_off | 0 | 2 | 0 | 0 |
 | depth.order_pct, rows.order_pct (stills) | 94.1, 94.4 | same | same | not scored |
 
-- **depth-fit** (not in the table) equals depthpro-dav2 in every score but the depth on the stills: order 90.5 % against 94.1, edge 23.5 px against 4.4.
+- **depth-fit** (not in the table) equals depthpro-dav2 in every camera and hiding score; it differs in the depth on the stills (order 90.5 % against 94.1, edge 23.5 px against 4.4) and in the final picture of park-dolly-v1 (box 5.95 against 6.82).
 - **The default's own camera** is worse than the standard camera it used to fall back to: on park its focal length is 2174 (true 1244, 75 % off), where the old 55 deg start happened to give 1229. Its height on the three lawns is 0.01 to 0.07 m (true 1.6 m): the plane fit sees the lawn as a floor just below the lens. The lawn cases have no object, so the final picture does not show it.
-- **Depth Pro 2**'s 1.5 % of plan 034 came from the field-of-view clamp: on the lawns it estimates a focal length of about 2200 (a 32 deg view, outside 35 to 80), which the clamp replaced by 55 deg, close to the truth. Without it the focal length is 54 % off and the height on the lawns 0.3 m. The final picture is about even with the default's (box 8.73 against 7.43, steadier). Its depth on the stills is not scored: the stills' model outputs live in `data/prepared/`.
-- **MoGe-2** now gives the best camera over all five backgrounds (focal length 12.7 %, walk 43 px), a slightly worse horizon, and two extra visibility flips on park; box 8.97.
-- **GeoCalib** (\* its camera scores are over park and meadow only, the others' over five backgrounds): on the three lawns its own camera looks about 33 deg up (no vertical lines to find gravity from), so the horizon is below the picture and there is no ground; the shadow stage then fails (`np.interp`: empty sample points), the lawn runs cannot be made, and its result file records the three cases as failed. On park and meadow its pictures are made: park f 1640, tilt 7.6 deg (true 1244, 10 deg); box 8.64, the steadiest of the four with MoGe-2 and Depth Pro 2.
+- **Depth Pro 2**'s 1.5 % of plan 034 came from the field-of-view clamp: on the lawns it estimates a focal length of about 2200 (a 32 deg view, outside 35 to 80), which the clamp replaced by 55 deg, close to the truth. Without it the focal length is 43 % off and the height on the lawns 0.3 m. The final picture is about even with the default's (box 8.19 against 7.49, steadier). Its depth on the stills is not scored: the stills' model outputs live in `data/prepared/`.
+- **MoGe-2** now gives the best camera over all eight backgrounds (focal length 11.2 %, walk 56 px), a slightly worse horizon, and two extra visibility flips on park; box 7.65.
+- **GeoCalib** (\* its camera scores are over park, meadow and the three clips where things move, the others' over eight backgrounds): on the three lawns its own camera looks about 33 deg up (no vertical lines to find gravity from), so the horizon is below the picture and there is no ground; the shadow stage then fails (`np.interp`: empty sample points), the lawn runs cannot be made, and its result file records the three cases as failed. On park and meadow its pictures are made: park f 1640, tilt 7.6 deg (true 1244, 10 deg); box 7.75, the steadiest of the four with MoGe-2 and Depth Pro 2.
 
 **GPU costs** (from the records, NVIDIA L40S; seconds are the stage process's wall time, so the first stage of a kind on a fresh node includes about 1 minute of loading torch and the weights from the network home, the second number):
 

@@ -4,9 +4,9 @@ It prepares what is missing with prep/run.py, captures the page headless with to
 tools/measure.py, walks occluders with tools/occlusion_pass.mjs, times the page with tools/bench.mjs and runs the stage scorers of prep/ through prep/score.py. A page server must run on --port.
 Captures and their numbers are kept in data/out/p029-eval/ and reused (the folder of a prepared pair is named after its
 runs' store keys, so another config with the same outputs reuses them).
-Usage: .venv/bin/python tools/evaluate.py --config <name> [--bench v1] [--port 8000]
-       .venv/bin/python tools/evaluate.py --compare <config> <config> [--bench v1]
-       .venv/bin/python tools/evaluate.py --table        docs/results.md from results/depthpro-dav2.v1.json and the others"""
+Usage: .venv/bin/python tools/evaluate.py --config <name> [--port 8000]
+       .venv/bin/python tools/evaluate.py --compare <config> <config>
+       .venv/bin/python tools/evaluate.py --table        docs/results.md from results/depthpro-dav2.v3.json and the others"""
 import argparse
 import hashlib
 import json
@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from measure import measure  # noqa: E402
 
 OUT = Path("data/out/p029-eval")
+BENCH = "v3"  # the one benchmark, bench/v3.json (docs/EVALUATION.md, Earlier versions)
 PREP = "prep/.venv/bin/python"
 # Every summary score and which way is better; --compare marks the better side from this table only.
 BETTER = {
@@ -240,8 +241,8 @@ def real_time(kind, object_stages, page, fps, machine):
 
 
 # ---- one config ----
-def evaluate(config, bench, port):
-    b = read(f"bench/{bench}.json")
+def evaluate(config, port):
+    b = read(f"bench/{BENCH}.json")
     c = read_config(config)
     kind = c["config"]["kind"]
     cases, object_stages, page, fps = {}, [], None, None
@@ -320,12 +321,12 @@ def evaluate(config, bench, port):
                 r["stages"]["shadow"] = cached(OUT / "stills" / "shadow-scene.json", lambda: prep_json("shadow-stills"))
                 assert list(r["stages"]["shadow"]) == case["stills"], f"{name}: the scorer's stills are not the bench's"
         cases[name] = r
-    result = {"config": config, "resolved": c["config"], "bench": bench, "versions": c["versions"],
+    result = {"config": config, "resolved": c["config"], "bench": BENCH, "versions": c["versions"],
               "date": time.strftime("%Y-%m-%d %H:%M"), "machine": c["machine"], "cases": cases}
     result["summary"] = summary(cases)
     result["real_time"] = real_time(kind, object_stages, page, fps or 30, c["machine"])
     Path("results").mkdir(exist_ok=True)
-    path = Path(f"results/{config}.{bench}.json")
+    path = Path(f"results/{config}.{BENCH}.json")
     path.write_text(json.dumps(result, indent=1) + "\n")
     print(f"wrote {path}: real time {result['real_time']['real_time']}")
 
@@ -376,8 +377,8 @@ def summary(cases):
 
 
 # ---- two configs ----
-def compare(a, b, bench):
-    ra, rb = read(f"results/{a}.{bench}.json"), read(f"results/{b}.{bench}.json")
+def compare(a, b):
+    ra, rb = read(f"results/{a}.{BENCH}.json"), read(f"results/{b}.{BENCH}.json")
     print(f"{'score':36} {'better':6} {a:>12} {b:>12} {'difference':>11}  better side")
     for k, way in BETTER.items():
         x, y = ra["summary"][k], rb["summary"][k]
@@ -401,8 +402,8 @@ def fmt(v):
 
 # ---- docs/results.md ----
 def table():
-    r = read("results/depthpro-dav2.v1.json")
-    variants = read("bench/v1.json")["variants"]
+    r = read(f"results/depthpro-dav2.{BENCH}.json")
+    variants = read(f"bench/{BENCH}.json")["variants"]
     lines = ["| clip | variant | object box mean / max | extra flicker mean / max | overlap region mean / max | detail |",
              "|---|---|---|---|---|---|"]
 
@@ -418,7 +419,7 @@ def table():
         videos = r["cases"].get(f"{name} from videos")
         if videos:
             line(name, "ours from plain videos", videos["end_to_end"]["ours"])
-    xs = [read(path) for path in sorted(Path("results").glob("*.v1.json"))]
+    xs = [read(path) for path in sorted(Path("results").glob(f"*.{BENCH}.json"))]
     configs = ["| score | better | " + " | ".join(x["config"] for x in xs) + " |", "|---|---|" + "---|" * len(xs),
                "| kind | | " + " | ".join(x["resolved"]["kind"] for x in xs) + " |"]
     configs += [f"| {k} | {way} | " + " | ".join(fmt(x["summary"][k]) for x in xs) + " |" for k, way in BETTER.items()]
@@ -427,8 +428,8 @@ def table():
     kept = old[old.find("\n## Light estimated"):]  # sections written from other tools (plans 019, 018, 022) stay
     Path("docs/results.md").write_text(f"""# Results
 
-Written by `tools/evaluate.py --table` from the result files `results/<config>.v1.json` (`docs/EVALUATION.md` says what
-every score means and how to run it). The table below is the config depthpro-dav2 on bench v1: every row is the live page
+Written by `tools/evaluate.py --table` from the result files `results/<config>.{BENCH}.json` (`docs/EVALUATION.md` says what
+every score means and how to run it). The table below is the config depthpro-dav2 on bench {BENCH}: every row is the live page
 captured frame by frame with `tools/capture.mjs` along the clip's scripted walk and measured against the clip's
 `reference/` with `tools/measure.py`; each row's page address is in the result file.
 
@@ -445,7 +446,7 @@ captured frame by frame with `tools/capture.mjs` along the clip's scripted walk 
 
 {chr(10).join(lines)}
 
-## Every config on bench v1
+## Every config on bench {BENCH}
 
 Ranking whole configs by these scores was given up (`docs/EVALUATION.md`, top): the configs are compared by eye; only the
 camera and hiding-behind-things rows are still used. One column per result file: the summary scores (`docs/EVALUATION.md`, The scores, says which way is better for each) and
@@ -462,15 +463,14 @@ def main():
     p.add_argument("--config")
     p.add_argument("--compare", nargs=2, metavar="CONFIG")
     p.add_argument("--table", action="store_true")
-    p.add_argument("--bench", default="v1")
     p.add_argument("--port", default=8000, type=int)
     a = p.parse_args()
     if a.compare:
-        compare(*a.compare, a.bench)
+        compare(*a.compare)
     elif a.table:
         table()
     elif a.config:
-        evaluate(a.config, a.bench, a.port)
+        evaluate(a.config, a.port)
     else:
         p.error("give --config, --compare or --table")
 

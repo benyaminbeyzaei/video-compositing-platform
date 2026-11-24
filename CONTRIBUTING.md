@@ -14,7 +14,7 @@ How the project fits together, which part to change for what, and the rules that
  data/runs/<config>/<video>/  (links into the store + clip.json) ──► web/ (the page) ◄── app/ (the website)
           │
           ▼
- tools/evaluate.py --config <name> on bench/v1.json ──► results/<name>.v1.json ──► --compare, docs/results.md
+ tools/evaluate.py --config <name> on bench/v3.json ──► results/<name>.v3.json ──► --compare, docs/results.md
 ```
 
 - A **stage** is one step of the preparation (plate, camera, light, movers, rows, shadow, gbuffer, depth for the background; matte, normals for the object). Its output is fixed by its **contract** in [`docs/CONTRACTS.md`](docs/CONTRACTS.md).
@@ -32,12 +32,12 @@ Each area can be improved alone: keep its contract, then show its score did not 
 | camera | `prep/camera/` | contract `camera` | `camera.*` | `tools/evaluate.py --config <name>` |
 | light over time | `prep/light/` | contract `light` | `light.*` | the same |
 | hiding behind things | `prep/rows/`, `prep/depth/` | contracts `rows`, `depth` | `rows.order_pct`, `depth.*`, `end_to_end.occlusion_*` | the same |
-| moving things hiding the object | `prep/movers/`, the movers test in `web/main.js` | contract `movers` | `end_to_end.movers_right_pct` (bench v3) | `tools/evaluate.py --config <name> --bench v3` |
+| moving things hiding the object | `prep/movers/`, the movers test in `web/main.js` | contract `movers` | `end_to_end.movers_right_pct` | `tools/evaluate.py --config <name>` |
 | shadow | `prep/shadow/` | contract `shadow` | `shadow.*` | the same |
 | clean plate | `prep/plate/` | contract `plate` | every video score, indirectly | the same |
 | prepared cut-out | `prep/matte/` | contract `matte` | `cutout.*`, `cost.object_seconds_per_frame` | the same |
-| object normals | `prep/normals/` | contract `normals` | not in bench v1; object box error with the light turned | `web/README.md`, The user's light |
-| background relighting | `prep/gbuffer/` | contract `gbuffer` | not in bench v1 | `tools/score_relight.py` (`docs/results.md`, Background relighting) |
+| object normals | `prep/normals/` | contract `normals` | not in the bench; object box error with the light turned | `web/README.md`, The user's light |
+| background relighting | `prep/gbuffer/` | contract `gbuffer` | not in the bench | `tools/score_relight.py` (`docs/results.md`, Background relighting) |
 | the page | `web/main.js` | `clip.json` (`docs/CONTRACTS.md`, Assembled for the page) | `end_to_end.*`, `cost.page_frame_ms_p95` | `tools/evaluate.py`; `node tools/check_page.mjs` |
 | runner, store, runtimes | `prep/run.py`, `prep/cluster.py` | the config format (`prep/README.md`, Configs and the store) | | `prep/test_run.py`, `prep/test_cluster.py` |
 | the website | `app/` | the catalogue from `tools/build_catalog.py` | | `node tools/check_app.mjs` |
@@ -71,17 +71,17 @@ prep/.venv/bin/python prep/stage.py light steady --in plate=data/runs/depthpro-d
 
 ```bash
 prep/.venv/bin/python prep/run.py --config <name> --background park-v1 --object park-v1-obj   # optional: one pair to look at
-.venv/bin/python tools/evaluate.py --config <name> --port 8000       # results/<name>.v1.json
+.venv/bin/python tools/evaluate.py --config <name> --port 8000       # results/<name>.v3.json
 .venv/bin/python tools/evaluate.py --compare depthpro-dav2 <name>    # the camera and hiding rows go into the pull request
 .venv/bin/python tools/build_catalog.py                              # the website shows the new config
 ```
 
 Then compare the two on the Stage, on the same spot (`app/README.md`): that is the comparison that counts.
 
-**Add a benchmark case** (1 min for a case whose truth exists). A merged bench never changes, so a new case is a new version: copy `bench/v1.json` to `bench/v2.json`, set `"name": "v2"`, add the case (the truth files each score needs: `docs/EVALUATION.md`, Adding a case), then score every config you compare on it:
+**Add a benchmark case** (1 min for a case whose truth exists). A merged bench never changes, so a new case is a new version: copy `bench/v3.json` to `bench/v4.json`, set `"name": "v4"`, add the case (the truth files each score needs: `docs/EVALUATION.md`, Adding a case), set `BENCH = "v4"` in `tools/evaluate.py`, delete the old bench and result files, then score every config again:
 
 ```bash
-.venv/bin/python tools/evaluate.py --config depthpro-dav2 --bench v2 --port 8000    # results/depthpro-dav2.v2.json
+.venv/bin/python tools/evaluate.py --config depthpro-dav2 --port 8000    # results/depthpro-dav2.v4.json
 ```
 
 ## Rules
