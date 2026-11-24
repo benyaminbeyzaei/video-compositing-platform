@@ -38,8 +38,8 @@ Frames are `0000.png`, `0001.png`, ... with the same size and count in both fold
 
 ## The results table
 
-`evaluate.py --config <name>` scores one config on the frozen benchmark `bench/v1.json` and writes
-`results/<name>.v1.json`; `--compare <a> <b>` prints two side by side with the better side marked, and `--table` writes
+`evaluate.py --config <name>` scores one config on the frozen benchmark `bench/v3.json` and writes
+`results/<name>.v3.json`; `--compare <a> <b>` prints two side by side with the better side marked, and `--table` writes
 `docs/results.md` from the result files. Server running; captures are kept in `data/out/p029-eval/` and reused. What
 every score means, the real-time verdict, and how to add a case: `docs/EVALUATION.md`.
 

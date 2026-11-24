@@ -20,8 +20,7 @@
 </header>
 <script type="module" src="live.js"></script>
 <main class="story">
-<!-- Every number below comes from a result file (results/*.v1.json; results/*.v2.json for the harder clips and *.v3.json for the
-     movers stage), a run's files in data/runs/, live/README.md (the live GPU runtime), or a plan's Result section. The pictures are made by tools/build_article.py, which checks every number it draws against the result files. -->
+<!-- Every number below comes from a result file (results/*.v3.json), a run's files in data/runs/, live/README.md (the live GPU runtime), or a plan's Result section. The pictures are made by tools/build_article.py, which checks every number it draws against the result files. -->
 <h1>How we put a fox into a park video</h1>
 <p class="lead muted">A walk through this project with one example: two plain videos go in, a fox walks around a park in the
 browser, live, with its shadow and behind the tree. What each step does, why it is there, how we measure it, and how a GPU
@@ -307,8 +306,11 @@ rule; now each config shows its own method's camera.</p>
 it: an approach can score badly on the benchmark while what is drawn on the screen looks good, and the other way round. So the
 approaches are compared by eye, on the Stage. Two kinds of score proved useful and stayed: the camera scores and the scores for
 hiding behind things. This section shows how the main score works and why it failed.</p>
-<p>The benchmark is frozen: once it is in the repository, it never changes, so results stay comparable. Ours (version 1) has
-five rendered clips, each with its truth. Two of them, the park and the meadow, are prepared from their plain videos and scored
+<p><b>The earlier versions.</b> We keep only the third version of the benchmark. The first had only scenes where nothing moves
+and the camera stands still, so it could not show what happens when things move. The second added three clips where things
+move, but no score for whether a moving thing and the fox hide each other correctly; the third added that score.</p>
+<p>The benchmark is frozen: once it is in the repository, it never changes, so results stay comparable. Ours has
+five rendered clips, each with its truth, and three harder ones (section 7). Two of them, the park and the meadow, are prepared from their plain videos and scored
 end to end for each config: the evaluation plays the page headless (a browser with no window), saves every frame along a
 scripted walk, and compares the frames with the reference video, in which the fox was really rendered into the scene.</p>
 
@@ -355,7 +357,7 @@ the result files. The scores for hiding behind things stayed too; the <a href="#
 <section id="moving">
 <h2>7. When things move: three harder clips</h2>
 <p>In the park nothing moves: the camera stands still and the light is constant. So we rendered three harder versions of it, each
-prepared from its background video with the same fox video as before, and scored on the camera and the final picture (bench v2):</p>
+prepared from its background video with the same fox video as before, and scored on the camera and the final picture:</p>
 <ul>
   <li><b>park-movers-v1:</b> the camera stands still; a ball rolls across in front of the fox's path and a second fox walks behind it.</li>
   <li><b>park-dolly-v1:</b> the camera moves 3 m forward.</li>
@@ -388,7 +390,7 @@ fox's box in yellow.</p>
 </ul>
 
 <h3>The movers stage: hiding behind things that move</h3>
-<p>To score hiding behind moving things, version 3 of the benchmark adds one number on the moving-things clip: the fox walks a
+<p>To score hiding behind moving things, the benchmark has one more number on the moving-things clip: the fox walks a
 fixed path that crosses both movers, once in front of the second fox and once behind the rolling ball, and wherever a mover
 and the fox overlap we count the share of pixels where the right one is in front (<code>end_to_end.movers_right_pct</code>).
 The test puts the fox's feet on the true screen path, whatever the estimated camera says, and leaves out its cast shadow, so

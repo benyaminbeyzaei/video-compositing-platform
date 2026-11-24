@@ -1,5 +1,4 @@
 {
-  "bench": "v1",
   "cost_case": {
     "background": "park-v1",
     "object": "park-v1-obj"

@@ -22,7 +22,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).parent))
-from evaluate import BETTER  # noqa: E402  which way is better for every score
+from evaluate import BENCH, BETTER  # noqa: E402  the benchmark, and which way is better for every score
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / 'data'
@@ -471,10 +471,10 @@ def configs(runs, settings):
     out = []
     for f in files:
         raw = json.loads(f.read_text())
-        result_file = ROOT / 'results' / f'{f.stem}.{settings["bench"]}.json'
+        result_file = ROOT / 'results' / f'{f.stem}.{BENCH}.json'
         result = json.loads(result_file.read_text()) if result_file.exists() else None
         run_files = sorted(RUNS.glob(f'{f.stem}/*/run.json'))
-        # the newest run's config first: a result on an older bench may predate a stage (movers, plan 041)
+        # the newest run's config first: a result may predate a stage (movers, plan 041)
         resolved = (json.loads(run_files[-1].read_text())['resolved'] if run_files else None) or (result or {}).get('resolved')
         stages = (resolved or {}).get('stages') or resolve(raw, base or {s: {**e, 'runtime': 'local'} for s, e in raw['stages'].items()})
         if base is None:
@@ -534,7 +534,7 @@ def main():
                                        'video': item.get('video'), 'tags': item.get('tags', []),
                                        'reference_object': item.get('reference_object'), 'versions': versions})
     texts = score_texts()
-    catalog.update(configs=configs(runs, config), bench=config['bench'], cost_case=config['cost_case'],
+    catalog.update(configs=configs(runs, config), bench=BENCH, cost_case=config['cost_case'],
                    scores={k: {'better': way, 'text': texts.get(k, '')} for k, way in BETTER.items()})
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / 'catalog.json').write_text(json.dumps(catalog, indent=1))

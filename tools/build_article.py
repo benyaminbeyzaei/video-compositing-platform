@@ -30,6 +30,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).parent))
 from build_catalog import checker, horizon_row  # noqa: E402
+from evaluate import BENCH  # noqa: E402
 from measure import load_frames, mad, measure, object_boxes  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,8 +55,8 @@ def font(size):
     return ImageFont.load_default(size)
 
 
-def result(config, bench='v1'):
-    return json.loads((ROOT / 'results' / f'{config}.{bench}.json').read_text())
+def result(config):
+    return json.loads((ROOT / 'results' / f'{config}.{BENCH}.json').read_text())
 
 
 def same(drawn, reported, what, source='result file'):
@@ -82,9 +83,9 @@ def loop(inp, name, width, seconds=5, framerate=None):
            '-preset', 'slow', '-movflags', '+faststart', OUT / name)
 
 
-def capture_folder(config, case=CASE, bench='v1'):
+def capture_folder(config, case=CASE):
     """The folder tools/evaluate.py captured this config's pair into: named after its runs' store keys."""
-    runs = result(config, bench)['cases'][case]['runs']
+    runs = result(config)['cases'][case]['runs']
     keys = [json.loads((ROOT / r / 'run.json').read_text())['keys'] for r in runs]
     return EVAL / 'runs' / hashlib.sha1(json.dumps(keys, sort_keys=True).encode()).hexdigest()[:12]
 
@@ -264,14 +265,14 @@ HARDER = {'park-movers-v1': 100, 'park-dolly-v1': 140, 'park-pullback-v1': 140} 
 
 
 def harder_figures(config='camera-moge2'):
-    """The clips where things move (bench v2), each prepared by one config: its clean plate next to its composite at one
+    """The clips where things move, each prepared by one config: its clean plate next to its composite at one
     frame with the true object box (yellow); the box mean and the walk error are measured again and checked against
-    results/<config>.v2.json."""
+    the result file."""
     for clip, frame in HARDER.items():
         case, truth = f'{clip} from videos', DATA / 'clips' / clip
-        c = result(config, 'v2')['cases'][case]
+        c = result(config)['cases'][case]
         run = ROOT / c['runs'][0]
-        folder = capture_folder(config, case, 'v2') / 'ours'
+        folder = capture_folder(config, case) / 'ours'
         _, mean, _ = score_tile(folder, truth, c['end_to_end']['ours']['box'], f'{clip}, {TITLES[config]}', frame=frame)
         s = score_background.score(run, clip)
         same(s['foot_mean_px'], c['stages']['camera']['foot_mean_px'], f'{clip}, {config}, walk px')
@@ -294,17 +295,17 @@ MOVERS_CASE, MOVERS_FRAME = 'park-movers-v1 from videos', 110  # a frame of the 
 
 
 def movers_figure():
-    """The same moment of the movers walk (bench v3) without the movers stage and with it, cut to where the fox is drawn;
+    """The same moment of the movers walk without the movers stage and with it, cut to where the fox is drawn;
     each config's score, end_to_end.movers_right_pct, checked against its result file and the captures' own record."""
     tiles = []
     for config, title in (('movers-none', 'Without the movers stage'), ('depthpro-dav2', 'With it (auto)')):
-        r = result(config, 'v3')
+        r = result(config)
         case = r['cases'][MOVERS_CASE]['end_to_end']['ours']['movers']
-        folder = capture_folder(config, MOVERS_CASE, 'v3')
+        folder = capture_folder(config, MOVERS_CASE)
         same(case['right_pct'], r['summary']['end_to_end.movers_right_pct'], f'{config}, movers right %', 'summary')
         same(json.loads((folder / 'movers.json').read_text())['right_pct'], case['right_pct'], f'{config}, movers right %')
         if MOVERS_FRAME not in case['frames']:
-            sys.exit(f'error: frame {MOVERS_FRAME} has no overlap with a moving thing in {config}\'s v3 result')
+            sys.exit(f'error: frame {MOVERS_FRAME} has no overlap with a moving thing in {config}\'s result')
         on, top, bare = (np.asarray(Image.open(folder / f'movers-{k}' / f'{MOVERS_FRAME:04d}.png').convert('RGB'), np.int32)
                          for k in ('on', 'top', 'bare'))
         ys, xs = np.nonzero(np.abs(top - bare).sum(axis=2) > 30)  # where the object is drawn, as tools/evaluate.py finds it
@@ -318,9 +319,9 @@ def movers_figure():
     jpeg(both, 'movers-compare.jpg')
     article = (ROOT / 'app' / 'article.html').read_text()
     for clip in ('park-movers-v1', 'park-dolly-v1', 'park-pullback-v1'):  # the share of moving pixels the text quotes
-        share = result('depthpro-dav2', 'v3')['cases'][f'{clip} from videos']['movers']['measured']['pixel_share']
+        share = result('depthpro-dav2')['cases'][f'{clip} from videos']['movers']['measured']['pixel_share']
         same(json.loads((DATA / 'runs' / 'depthpro-dav2' / clip / 'movers' / 'movers.json').read_text())['measured']['pixel_share'],
-             share, f'{clip}, moving pixels share', 'v3 result file')
+             share, f'{clip}, moving pixels share')
         if f'{100 * share:.2f} %' not in article:
             sys.exit(f'error: app/article.html does not say {100 * share:.2f} % for {clip}')
 
@@ -446,7 +447,8 @@ def stream_figures():
 
 
 def check_text(numbers):
-    """The evaluation section quotes the example's object-box means as drawn, says why the benchmark was given up, and
+    """The evaluation section quotes the example's object-box means as drawn, says why the benchmark was given up and why
+    its earlier versions were not enough, and
     shows every picture in app/article/ and no other."""
     article = (ROOT / 'app' / 'article.html').read_text()
     for name, mean in numbers.items():
@@ -454,6 +456,8 @@ def check_text(numbers):
             sys.exit(f'error: app/article.html does not quote {mean:.3f}, the object box of {name}')
     if 'we decided not to move forward with it' not in ' '.join(article.split()):
         sys.exit('error: app/article.html no longer says why scoring whole approaches was given up')
+    if 'The earlier versions.' not in article:
+        sys.exit('error: app/article.html no longer says why the earlier benchmark versions were not enough')
     shown = set(re.findall(r'"article/([^"]+)"', article))
     made = {f.name for f in OUT.iterdir()}
     if shown != made:

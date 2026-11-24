@@ -1,8 +1,8 @@
 {
- "config": "depth-fit",
+ "config": "depthpro2",
  "resolved": {
-  "title": "Depth by scale fit",
-  "description": "The default, but the depth picture for hiding behind things comes from one depth model scaled to fit the ground.",
+  "title": "Depth Pro 2",
+  "description": "Depth Pro + Depth Anything V2, but Apple's Depth Pro 2 (large) in DepthPro's place for the camera, the ground rows and the depth picture. Runs on the cluster only.",
   "kind": "prepared",
   "stages": {
    "plate": {
@@ -11,8 +11,10 @@
     "runtime": "local"
    },
    "camera": {
-    "method": "sky_and_depth",
-    "params": {},
+    "method": "depthpro2",
+    "params": {
+     "size": "depthpro2-l"
+    },
     "runtime": "cluster"
    },
    "light": {
@@ -20,9 +22,16 @@
     "params": {},
     "runtime": "local"
    },
-   "rows": {
-    "method": "depth_models",
+   "movers": {
+    "method": "auto",
     "params": {},
+    "runtime": "local"
+   },
+   "rows": {
+    "method": "depthpro2",
+    "params": {
+     "size": "depthpro2-l"
+    },
     "runtime": "cluster"
    },
    "shadow": {
@@ -39,8 +48,10 @@
     "runtime": "cluster"
    },
    "depth": {
-    "method": "fit",
-    "params": {},
+    "method": "depthpro2",
+    "params": {
+     "size": "depthpro2-l"
+    },
     "runtime": "cluster"
    },
    "matte": {
@@ -58,11 +69,12 @@
   },
   "untested": false
  },
- "bench": "v2",
+ "bench": "v3",
  "versions": {
   "plate": 1,
   "camera": 2,
   "light": 1,
+  "movers": 1,
   "rows": 1,
   "shadow": 1,
   "gbuffer": 1,
@@ -70,7 +82,7 @@
   "matte": 1,
   "normals": 1
  },
- "date": "2026-11-22 17:42",
+ "date": "2026-11-24 16:19",
  "machine": {
   "cpu": "Intel(R) Core(TM) Ultra 5 235U",
   "cores": 14,
@@ -513,20 +525,20 @@
   "park-v1 from videos": {
    "stages": {
     "camera": {
-     "horizon_px": 15.089820730334935,
-     "f_pct": 74.69642857142857,
-     "theta_deg": -4.630412130999228,
-     "h_ratio": 0.9722488797374507,
-     "foot_mean_px": 244.51802917529884,
-     "foot_max_px": 328.2670828870057,
-     "height_mean_pct": 75.65641158863409,
-     "height_max_pct": 78.02617301890973,
+     "horizon_px": 17.043245269377678,
+     "f_pct": 24.401911054338733,
+     "theta_deg": -2.551920269485615,
+     "h_ratio": 1.0301682885774404,
+     "foot_mean_px": 89.67860011635385,
+     "foot_max_px": 117.8149758435023,
+     "height_mean_pct": 24.57558594225854,
+     "height_max_pct": 25.496740562380914,
      "confidence": "low"
     },
     "shadow": {
-     "compass_error": 7.238941531858387,
-     "height_error": -9.577256853164698,
-     "darkness_error": 0.07133333333333336
+     "compass_error": 4.761038305203755,
+     "height_error": -0.5772688306001399,
+     "darkness_error": 0.07933333333333337
     },
     "cutout": {
      "alpha": 0.19253972172737122,
@@ -540,20 +552,20 @@
    },
    "end_to_end": {
     "plain": {
-     "box": 5.267107958127605,
-     "box_max": 6.856623376623377,
-     "flicker": -3.755336759878869,
-     "flicker_max": -0.05295108632508424,
-     "overlap": 4.225605180392027,
+     "box": 7.531675200994901,
+     "box_max": 9.31857142857143,
+     "flicker": -0.7140547137969506,
+     "flicker_max": 2.432290981389705,
+     "overlap": 5.525920488490753,
      "overlap_max": 14.25837061135963,
-     "detail": 0.5353596630939235,
-     "query": "obj=depth-fit.park-v1-obj&bg=depth-fit.park-v1&shadow=0&mask=hard&occlusion=0&light=off",
+     "detail": 0.5482920704495575,
+     "query": "obj=depthpro2.park-v1-obj&bg=depthpro2.park-v1&shadow=0&mask=hard&occlusion=0&light=off",
      "occlusion": {
       "passes": [
        {
         "flips": 0,
         "truth_flips": 2,
-        "share_error": 0.1
+        "share_error": 0.095
        },
        {
         "flips": 0,
@@ -563,7 +575,7 @@
        {
         "flips": 0,
         "truth_flips": 6,
-        "share_error": 0.319
+        "share_error": 0.285
        },
        {
         "flips": 0,
@@ -571,19 +583,19 @@
         "share_error": 0.0
        }
       ],
-      "share_error": 0.10475000000000001,
+      "share_error": 0.095,
       "flips_off": 8
      }
     },
     "ours": {
-     "box": 5.267372313067191,
-     "box_max": 6.856623376623377,
-     "flicker": -3.7557661101407334,
-     "flicker_max": -0.05295108632508424,
-     "overlap": 4.225605180392027,
+     "box": 7.401695966503656,
+     "box_max": 9.270541125541126,
+     "flicker": -0.915192804747708,
+     "flicker_max": 0.9509524436062745,
+     "overlap": 4.758765031086365,
      "overlap_max": 14.25837061135963,
-     "detail": 0.5353596630939235,
-     "query": "obj=depth-fit.park-v1-obj&bg=depth-fit.park-v1",
+     "detail": 0.5443643069611995,
+     "query": "obj=depthpro2.park-v1-obj&bg=depthpro2.park-v1",
      "occlusion": {
       "passes": [
        {
@@ -599,7 +611,7 @@
        {
         "flips": 6,
         "truth_flips": 6,
-        "share_error": 0.007
+        "share_error": 0.002
        },
        {
         "flips": 0,
@@ -607,11 +619,11 @@
         "share_error": 0.0
        }
       ],
-      "share_error": 0.00275,
+      "share_error": 0.0015,
       "flips_off": 0
      }
     },
-    "walk_scale": 0.9722488797374507
+    "walk_scale": 1.0301682885774404
    },
    "cost": {
     "stages": [
@@ -633,10 +645,12 @@
      {
       "video": "park-v1",
       "stage": "camera",
-      "method": "sky_and_depth",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 4.27,
-      "peak_mb": 6190,
+      "seconds": 48.35,
+      "peak_mb": 7525,
+      "gpu_peak_mb": 2952,
+      "gpu_process_mb": 4630,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -650,10 +664,27 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 11.09,
-      "seconds_per_frame": 0.074,
+      "seconds": 16.66,
+      "seconds_per_frame": 0.111,
       "frames": 150,
-      "peak_mb": 289,
+      "peak_mb": 276,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 12.34,
+      "seconds_per_frame": 0.082,
+      "frames": 150,
+      "peak_mb": 202,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -665,10 +696,12 @@
      {
       "video": "park-v1",
       "stage": "rows",
-      "method": "depth_models",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 1.66,
-      "peak_mb": 458,
+      "seconds": 50.4,
+      "peak_mb": 1998,
+      "gpu_peak_mb": 1846,
+      "gpu_process_mb": 2946,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -682,7 +715,7 @@
       "stage": "shadow",
       "method": "scene",
       "runtime": "cluster",
-      "seconds": 51.85,
+      "seconds": 50.07,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -697,7 +730,7 @@
       "stage": "gbuffer",
       "method": "from_depth",
       "runtime": "cluster",
-      "seconds": 3.49,
+      "seconds": 3.56,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -710,9 +743,9 @@
      {
       "video": "park-v1",
       "stage": "depth",
-      "method": "fit",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 1.29,
+      "seconds": 2.03,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -761,32 +794,41 @@
      }
     ],
     "page": {
-     "query": "obj=depth-fit.park-v1-obj&bg=depth-fit.park-v1",
+     "query": "obj=depthpro2.park-v1-obj&bg=depthpro2.park-v1",
      "frame_ms_median": 33.3,
      "frame_ms_p95": 33.4,
      "skipped": 1,
      "display_ms_median": 16.7,
      "display_ms_p95": 16.8,
-     "load": 4.48,
+     "load": 1.45,
      "renderer": "ANGLE (Intel, Vulkan 1.4.318 (Intel(R) Graphics (ARL) (0x00007D41)), Intel open-source Mesa driver)"
     }
    },
    "runs": [
-    "data/runs/depth-fit/park-v1",
-    "data/runs/depth-fit/park-v1-obj"
-   ]
+    "data/runs/depthpro2/park-v1",
+    "data/runs/depthpro2/park-v1-obj"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "0% of frames have moving things, 0.00% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.0,
+     "pixel_share": 0.0
+    }
+   }
   },
   "meadow-v1 from videos": {
    "stages": {
     "camera": {
      "horizon_px": 0.6371053311623314,
-     "f_pct": 80.70312500000001,
-     "theta_deg": -2.6914194995287897,
-     "h_ratio": 0.8827301929816664,
-     "foot_mean_px": 261.4000553647118,
-     "foot_max_px": 472.9768234541669,
-     "height_mean_pct": 81.71820336447364,
-     "height_max_pct": 83.02506415655697,
+     "f_pct": 2.816618510655,
+     "theta_deg": -0.19851224368759635,
+     "h_ratio": 1.0802546755302727,
+     "foot_mean_px": 9.50026726915935,
+     "foot_max_px": 16.80977994831516,
+     "height_mean_pct": 2.8434895825975794,
+     "height_max_pct": 2.897705354689273,
      "confidence": "high"
     },
     "cutout": {
@@ -801,26 +843,26 @@
    },
    "end_to_end": {
     "plain": {
-     "box": 9.591255562605351,
-     "box_max": 14.585559089406427,
-     "flicker": -5.8505655486782295,
-     "flicker_max": -3.511804794937325,
+     "box": 9.925957583734657,
+     "box_max": 12.968994128476886,
+     "flicker": -2.1824402258968005,
+     "flicker_max": -0.8414628858827617,
      "overlap": null,
      "overlap_max": null,
-     "detail": 0.40312513818932505,
-     "query": "obj=depth-fit.meadow-v1-obj&bg=depth-fit.meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
+     "detail": 0.8003773741742802,
+     "query": "obj=depthpro2.meadow-v1-obj&bg=depthpro2.meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
-     "box": 9.584207385145076,
-     "box_max": 14.568767598007364,
-     "flicker": -5.8684082653627785,
-     "flicker_max": -3.6092612875745407,
+     "box": 10.048488867249183,
+     "box_max": 13.048800816042196,
+     "flicker": -1.9118865567237355,
+     "flicker_max": -0.7250476933749566,
      "overlap": null,
      "overlap_max": null,
-     "detail": 0.4029770843851472,
-     "query": "obj=depth-fit.meadow-v1-obj&bg=depth-fit.meadow-v1"
+     "detail": 0.7602122908179213,
+     "query": "obj=depthpro2.meadow-v1-obj&bg=depthpro2.meadow-v1"
     },
-    "walk_scale": 0.8827301929816664
+    "walk_scale": 1.0802546755302727
    },
    "cost": {
     "stages": [
@@ -842,10 +884,12 @@
      {
       "video": "meadow-v1",
       "stage": "camera",
-      "method": "sky_and_depth",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 4.53,
-      "peak_mb": 6203,
+      "seconds": 35.49,
+      "peak_mb": 7182,
+      "gpu_peak_mb": 2952,
+      "gpu_process_mb": 4630,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -859,10 +903,27 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 13.61,
-      "seconds_per_frame": 0.091,
+      "seconds": 14.21,
+      "seconds_per_frame": 0.095,
       "frames": 150,
-      "peak_mb": 340,
+      "peak_mb": 285,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "meadow-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 11.51,
+      "seconds_per_frame": 0.077,
+      "frames": 150,
+      "peak_mb": 204,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -874,10 +935,12 @@
      {
       "video": "meadow-v1",
       "stage": "rows",
-      "method": "depth_models",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 2.88,
-      "peak_mb": 457,
+      "seconds": 8.98,
+      "peak_mb": 1999,
+      "gpu_peak_mb": 1846,
+      "gpu_process_mb": 2946,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -891,7 +954,7 @@
       "stage": "shadow",
       "method": "scene",
       "runtime": "cluster",
-      "seconds": 37.27,
+      "seconds": 37.41,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -906,7 +969,7 @@
       "stage": "gbuffer",
       "method": "from_depth",
       "runtime": "cluster",
-      "seconds": 4.1,
+      "seconds": 4.08,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -919,9 +982,9 @@
      {
       "video": "meadow-v1",
       "stage": "depth",
-      "method": "fit",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 0.85,
+      "seconds": 2.06,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -971,21 +1034,30 @@
     ]
    },
    "runs": [
-    "data/runs/depth-fit/meadow-v1",
-    "data/runs/depth-fit/meadow-v1-obj"
-   ]
+    "data/runs/depthpro2/meadow-v1",
+    "data/runs/depthpro2/meadow-v1-obj"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "0% of frames have moving things, 0.00% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.0,
+     "pixel_share": 0.0
+    }
+   }
   },
   "lawn-v1 from video": {
    "stages": {
     "camera": {
-     "horizon_px": 0.895260962975982,
-     "f_pct": -1.6428571428571348,
-     "theta_deg": 0.09077787198960685,
-     "h_ratio": 0.009601764143455272,
-     "foot_mean_px": 4.768842134185287,
-     "foot_max_px": 8.052503142581383,
-     "height_mean_pct": 1.64200324470246,
-     "height_max_pct": 1.6553038884893678,
+     "horizon_px": 0.8952609629760104,
+     "f_pct": 88.36828613281251,
+     "theta_deg": -3.754851753359466,
+     "h_ratio": 0.18656596485344878,
+     "foot_mean_px": 295.5692437341677,
+     "foot_max_px": 466.49928870898395,
+     "height_mean_pct": 89.1367095571672,
+     "height_max_pct": 90.20209484657701,
      "confidence": "high"
     },
     "light": {
@@ -1017,10 +1089,12 @@
      {
       "video": "lawn-v1",
       "stage": "camera",
-      "method": "sky_and_depth",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 5.35,
-      "peak_mb": 6204,
+      "seconds": 9.92,
+      "peak_mb": 7587,
+      "gpu_peak_mb": 2952,
+      "gpu_process_mb": 4630,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1034,8 +1108,8 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 11.7,
-      "seconds_per_frame": 0.078,
+      "seconds": 15.51,
+      "seconds_per_frame": 0.103,
       "frames": 150,
       "peak_mb": 276,
       "device": "cpu",
@@ -1048,11 +1122,30 @@
      },
      {
       "video": "lawn-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 11.93,
+      "seconds_per_frame": 0.08,
+      "frames": 150,
+      "peak_mb": 199,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-v1",
       "stage": "rows",
-      "method": "depth_models",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 1.46,
-      "peak_mb": 458,
+      "seconds": 47.11,
+      "peak_mb": 1999,
+      "gpu_peak_mb": 1846,
+      "gpu_process_mb": 2946,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1066,7 +1159,7 @@
       "stage": "shadow",
       "method": "scene",
       "runtime": "cluster",
-      "seconds": 1.87,
+      "seconds": 1.97,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -1081,7 +1174,7 @@
       "stage": "gbuffer",
       "method": "from_depth",
       "runtime": "cluster",
-      "seconds": 3.18,
+      "seconds": 3.11,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -1094,9 +1187,9 @@
      {
       "video": "lawn-v1",
       "stage": "depth",
-      "method": "fit",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 0.77,
+      "seconds": 1.69,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -1109,20 +1202,29 @@
     ]
    },
    "runs": [
-    "data/runs/depth-fit/lawn-v1"
-   ]
+    "data/runs/depthpro2/lawn-v1"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "0% of frames have moving things, 0.00% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.0,
+     "pixel_share": 0.0
+    }
+   }
   },
   "lawn-cloud-v1 from video": {
    "stages": {
     "camera": {
      "horizon_px": 0.8952609629760104,
-     "f_pct": -9.437499999999988,
-     "theta_deg": 0.7767220460500397,
-     "h_ratio": 0.044485409136395454,
-     "foot_mean_px": 30.523212794095393,
-     "foot_max_px": 48.79625065536045,
-     "height_mean_pct": 9.416000306617825,
-     "height_max_pct": 9.520839964595751,
+     "f_pct": 80.94615827287947,
+     "theta_deg": -3.5813985077728354,
+     "h_ratio": 0.19255744822187146,
+     "foot_mean_px": 270.7117213363741,
+     "foot_max_px": 427.2374690277521,
+     "height_mean_pct": 81.61548754467503,
+     "height_max_pct": 82.59092741661706,
      "confidence": "high"
     },
     "light": {
@@ -1154,10 +1256,12 @@
      {
       "video": "lawn-cloud-v1",
       "stage": "camera",
-      "method": "sky_and_depth",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 4.91,
-      "peak_mb": 6204,
+      "seconds": 9.45,
+      "peak_mb": 7588,
+      "gpu_peak_mb": 2952,
+      "gpu_process_mb": 4630,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1171,10 +1275,27 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 9.73,
-      "seconds_per_frame": 0.065,
+      "seconds": 16.31,
+      "seconds_per_frame": 0.109,
       "frames": 150,
-      "peak_mb": 281,
+      "peak_mb": 290,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-cloud-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 12.0,
+      "seconds_per_frame": 0.08,
+      "frames": 150,
+      "peak_mb": 200,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -1186,10 +1307,12 @@
      {
       "video": "lawn-cloud-v1",
       "stage": "rows",
-      "method": "depth_models",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 1.56,
-      "peak_mb": 458,
+      "seconds": 7.37,
+      "peak_mb": 2000,
+      "gpu_peak_mb": 1846,
+      "gpu_process_mb": 2946,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1203,7 +1326,7 @@
       "stage": "shadow",
       "method": "scene",
       "runtime": "cluster",
-      "seconds": 1.84,
+      "seconds": 1.95,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -1231,9 +1354,9 @@
      {
       "video": "lawn-cloud-v1",
       "stage": "depth",
-      "method": "fit",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 0.81,
+      "seconds": 1.72,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -1246,20 +1369,29 @@
     ]
    },
    "runs": [
-    "data/runs/depth-fit/lawn-cloud-v1"
-   ]
+    "data/runs/depthpro2/lawn-cloud-v1"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "13% of frames have moving things, 2.78% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.1333,
+     "pixel_share": 0.027818
+    }
+   }
   },
   "lawn-sunmove-v1 from video": {
    "stages": {
     "camera": {
      "horizon_px": 0.8952609629760104,
-     "f_pct": 1.4107142857142874,
-     "theta_deg": -0.1497593520389504,
-     "h_ratio": 0.007640417028561514,
-     "foot_mean_px": 5.39569783782345,
-     "foot_max_px": 8.001123653801011,
-     "height_mean_pct": 1.4103896326971967,
-     "height_max_pct": 1.433061048232731,
+     "f_pct": 72.68918718610493,
+     "theta_deg": -3.3710245588016816,
+     "h_ratio": 0.18959126266563825,
+     "foot_mean_px": 243.06974951141927,
+     "foot_max_px": 383.57586455456635,
+     "height_mean_pct": 73.25265507176172,
+     "height_max_pct": 74.12817694156146,
      "confidence": "high"
     },
     "light": {
@@ -1291,10 +1423,12 @@
      {
       "video": "lawn-sunmove-v1",
       "stage": "camera",
-      "method": "sky_and_depth",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 4.93,
-      "peak_mb": 6204,
+      "seconds": 9.14,
+      "peak_mb": 7588,
+      "gpu_peak_mb": 2952,
+      "gpu_process_mb": 4630,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1308,10 +1442,27 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 9.65,
-      "seconds_per_frame": 0.064,
+      "seconds": 16.64,
+      "seconds_per_frame": 0.111,
       "frames": 150,
-      "peak_mb": 281,
+      "peak_mb": 276,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-sunmove-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 12.0,
+      "seconds_per_frame": 0.08,
+      "frames": 150,
+      "peak_mb": 197,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -1323,10 +1474,12 @@
      {
       "video": "lawn-sunmove-v1",
       "stage": "rows",
-      "method": "depth_models",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 1.34,
-      "peak_mb": 458,
+      "seconds": 9.96,
+      "peak_mb": 1998,
+      "gpu_peak_mb": 1846,
+      "gpu_process_mb": 2946,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1340,7 +1493,7 @@
       "stage": "shadow",
       "method": "scene",
       "runtime": "cluster",
-      "seconds": 1.87,
+      "seconds": 1.91,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -1355,7 +1508,7 @@
       "stage": "gbuffer",
       "method": "from_depth",
       "runtime": "cluster",
-      "seconds": 3.22,
+      "seconds": 3.16,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -1368,9 +1521,9 @@
      {
       "video": "lawn-sunmove-v1",
       "stage": "depth",
-      "method": "fit",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 0.78,
+      "seconds": 1.71,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -1383,20 +1536,29 @@
     ]
    },
    "runs": [
-    "data/runs/depth-fit/lawn-sunmove-v1"
-   ]
+    "data/runs/depthpro2/lawn-sunmove-v1"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "0% of frames have moving things, 0.00% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.0,
+     "pixel_share": 0.0
+    }
+   }
   },
   "park-movers-v1 from videos": {
    "stages": {
     "camera": {
-     "horizon_px": 15.305036087476822,
-     "f_pct": 73.89285714285717,
-     "theta_deg": -4.611392817359187,
-     "h_ratio": 0.9698770253324676,
-     "foot_mean_px": 242.1911320252595,
-     "foot_max_px": 325.0688410125533,
-     "height_mean_pct": 74.83978529626998,
-     "height_max_pct": 77.18871349165894,
+     "horizon_px": 16.107650477245443,
+     "f_pct": 23.165988377162392,
+     "theta_deg": -2.4436614734954976,
+     "h_ratio": 1.0327123100298923,
+     "foot_mean_px": 85.04749681287134,
+     "foot_max_px": 111.74101029853513,
+     "height_mean_pct": 23.320651739057503,
+     "height_max_pct": 24.193613522972377,
      "confidence": "low"
     },
     "cutout": {
@@ -1411,26 +1573,103 @@
    },
    "end_to_end": {
     "plain": {
-     "box": 5.388504878954054,
-     "box_max": 7.178874458874459,
-     "flicker": -3.6522848775581176,
-     "flicker_max": -0.0697252236551644,
-     "overlap": 4.521347318992055,
-     "overlap_max": 14.12274368231047,
-     "detail": 0.5901522970280734,
-     "query": "obj=depth-fit.park-v1-obj&bg=depth-fit.park-movers-v1&shadow=0&mask=hard&occlusion=0&light=off"
+     "box": 7.734398678205347,
+     "box_max": 13.776951409548095,
+     "flicker": -0.629676194952554,
+     "flicker_max": 2.5722409835825912,
+     "overlap": 6.896314380850319,
+     "overlap_max": 40.21431892143189,
+     "detail": 0.6054169093772878,
+     "query": "obj=depthpro2.park-v1-obj&bg=depthpro2.park-movers-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
-     "box": 5.388292319291434,
-     "box_max": 7.178874458874459,
-     "flicker": -3.6539865169994514,
-     "flicker_max": -0.0697252236551644,
-     "overlap": 4.522218581743763,
-     "overlap_max": 14.12274368231047,
-     "detail": 0.5901522970280734,
-     "query": "obj=depth-fit.park-v1-obj&bg=depth-fit.park-movers-v1"
+     "box": 7.49096442448989,
+     "box_max": 9.634880952380952,
+     "flicker": -0.770389453665503,
+     "flicker_max": 1.5166086636674887,
+     "overlap": 4.996317488308075,
+     "overlap_max": 15.059654919236417,
+     "detail": 0.6012636787565873,
+     "query": "obj=depthpro2.park-v1-obj&bg=depthpro2.park-movers-v1",
+     "movers": {
+      "right_pct": 98.94,
+      "pixels": 31875,
+      "frames": [
+       30,
+       31,
+       38,
+       39,
+       40,
+       41,
+       42,
+       43,
+       44,
+       45,
+       46,
+       47,
+       48,
+       49,
+       50,
+       51,
+       52,
+       53,
+       54,
+       55,
+       56,
+       58,
+       59,
+       60,
+       61,
+       62,
+       87,
+       88,
+       89,
+       90,
+       91,
+       92,
+       93,
+       94,
+       95,
+       96,
+       97,
+       98,
+       99,
+       100,
+       101,
+       102,
+       103,
+       104,
+       105,
+       106,
+       107,
+       108,
+       109,
+       110,
+       111,
+       112,
+       113,
+       114,
+       115,
+       116,
+       117,
+       118,
+       119,
+       120,
+       121,
+       122,
+       123,
+       124,
+       125,
+       126,
+       127
+      ],
+      "object_in_front_right_pct": 99.69,
+      "object_in_front_pixels": 2937,
+      "object_behind_right_pct": 98.87,
+      "object_behind_pixels": 28938
+     }
     },
-    "walk_scale": 0.9698770253324676
+    "walk_scale": 1.0327123100298923
    },
    "cost": {
     "stages": [
@@ -1452,10 +1691,12 @@
      {
       "video": "park-movers-v1",
       "stage": "camera",
-      "method": "sky_and_depth",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 5.33,
-      "peak_mb": 6190,
+      "seconds": 41.87,
+      "peak_mb": 7506,
+      "gpu_peak_mb": 2952,
+      "gpu_process_mb": 4630,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1469,10 +1710,27 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 9.62,
-      "seconds_per_frame": 0.064,
+      "seconds": 9.39,
+      "seconds_per_frame": 0.063,
       "frames": 150,
-      "peak_mb": 276,
+      "peak_mb": 281,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-movers-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 27.39,
+      "seconds_per_frame": 0.183,
+      "frames": 150,
+      "peak_mb": 577,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -1484,9 +1742,9 @@
      {
       "video": "park-movers-v1",
       "stage": "rows",
-      "method": "depth_models",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 1.9,
+      "seconds": 2.22,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -1501,7 +1759,7 @@
       "stage": "shadow",
       "method": "scene",
       "runtime": "cluster",
-      "seconds": 58.76,
+      "seconds": 53.84,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -1516,7 +1774,7 @@
       "stage": "gbuffer",
       "method": "from_depth",
       "runtime": "cluster",
-      "seconds": 4.09,
+      "seconds": 4.64,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -1529,9 +1787,9 @@
      {
       "video": "park-movers-v1",
       "stage": "depth",
-      "method": "fit",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 1.18,
+      "seconds": 2.41,
       "peak_mb": 458,
       "device": "cuda",
       "machine": {
@@ -1581,21 +1839,46 @@
     ]
    },
    "runs": [
-    "data/runs/depth-fit/park-movers-v1",
-    "data/runs/depth-fit/park-v1-obj"
-   ]
+    "data/runs/depthpro2/park-movers-v1",
+    "data/runs/depthpro2/park-v1-obj"
+   ],
+   "movers": {
+    "path": "frame_diff",
+    "method": "auto",
+    "reason": "100% of frames have moving things, 0.95% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 1.0,
+     "pixel_share": 0.009519
+    },
+    "atlas": {
+     "width": 1280,
+     "height": 1232
+    },
+    "layer": [
+     0,
+     720,
+     640,
+     360
+    ],
+    "scale": 2,
+    "row_code": {
+     "offset": 64,
+     "span": 191,
+     "rows": 719
+    }
+   }
   },
   "park-dolly-v1 from videos": {
    "stages": {
     "camera": {
-     "horizon_px": -27.153108199629884,
-     "f_pct": -12.169642857142849,
-     "theta_deg": 2.713172070338075,
-     "h_ratio": 0.578466492506988,
-     "foot_mean_px": 114.29585680438831,
-     "foot_max_px": 295.79101584168745,
-     "height_mean_pct": 25.525836744212494,
-     "height_max_pct": 47.374543891884,
+     "horizon_px": -38.87725410383513,
+     "f_pct": 15.022245134626132,
+     "theta_deg": 0.22942764103603608,
+     "h_ratio": 0.6000764347129663,
+     "foot_mean_px": 61.762405330064965,
+     "foot_max_px": 218.56572059890362,
+     "height_mean_pct": 10.66566953839177,
+     "height_max_pct": 31.095309170441677,
      "confidence": "low"
     },
     "cutout": {
@@ -1610,26 +1893,26 @@
    },
    "end_to_end": {
     "plain": {
-     "box": 6.450590734895746,
-     "box_max": 7.878964325505809,
-     "flicker": -2.4319576767493367,
-     "flicker_max": 2.1239286807468627,
-     "overlap": 6.180979146661254,
-     "overlap_max": 22.796296296296298,
-     "detail": 0.6092978185387047,
-     "query": "obj=depth-fit.park-v1-obj&bg=depth-fit.park-dolly-v1&shadow=0&mask=hard&occlusion=0&light=off"
+     "box": 7.900303929981644,
+     "box_max": 9.031874265569918,
+     "flicker": -0.502341159020146,
+     "flicker_max": 3.604197059813713,
+     "overlap": 7.847155260095987,
+     "overlap_max": 21.838314728123876,
+     "detail": 0.9269994037379053,
+     "query": "obj=depthpro2.park-v1-obj&bg=depthpro2.park-dolly-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
-     "box": 5.94773522920537,
-     "box_max": 8.823197269866595,
-     "flicker": -3.424078528730824,
-     "flicker_max": -0.3971869973441067,
-     "overlap": 5.699530685233078,
-     "overlap_max": 15.19397021431166,
-     "detail": 0.6092976925974337,
-     "query": "obj=depth-fit.park-v1-obj&bg=depth-fit.park-dolly-v1"
+     "box": 8.41391557032049,
+     "box_max": 9.756589269939216,
+     "flicker": -0.26627250856556556,
+     "flicker_max": 3.435435603935211,
+     "overlap": 7.988880734960684,
+     "overlap_max": 20.552274636898332,
+     "detail": 0.8571890815580371,
+     "query": "obj=depthpro2.park-v1-obj&bg=depthpro2.park-dolly-v1"
     },
-    "walk_scale": 0.578466492506988
+    "walk_scale": 0.6000764347129663
    },
    "cost": {
     "stages": [
@@ -1651,10 +1934,12 @@
      {
       "video": "park-dolly-v1",
       "stage": "camera",
-      "method": "sky_and_depth",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 5.44,
-      "peak_mb": 6204,
+      "seconds": 38.11,
+      "peak_mb": 7587,
+      "gpu_peak_mb": 2952,
+      "gpu_process_mb": 4630,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1668,10 +1953,27 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 9.96,
-      "seconds_per_frame": 0.066,
+      "seconds": 10.31,
+      "seconds_per_frame": 0.069,
       "frames": 150,
-      "peak_mb": 340,
+      "peak_mb": 277,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-dolly-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 11.8,
+      "seconds_per_frame": 0.079,
+      "frames": 150,
+      "peak_mb": 200,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -1683,10 +1985,10 @@
      {
       "video": "park-dolly-v1",
       "stage": "rows",
-      "method": "depth_models",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 1.38,
-      "peak_mb": 458,
+      "seconds": 1.68,
+      "peak_mb": 457,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1700,8 +2002,8 @@
       "stage": "shadow",
       "method": "scene",
       "runtime": "cluster",
-      "seconds": 45.84,
-      "peak_mb": 458,
+      "seconds": 64.5,
+      "peak_mb": 491,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1716,7 +2018,7 @@
       "method": "from_depth",
       "runtime": "cluster",
       "seconds": 3.36,
-      "peak_mb": 458,
+      "peak_mb": 457,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1728,10 +2030,10 @@
      {
       "video": "park-dolly-v1",
       "stage": "depth",
-      "method": "fit",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 0.81,
-      "peak_mb": 458,
+      "seconds": 2.01,
+      "peak_mb": 457,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1780,21 +2082,30 @@
     ]
    },
    "runs": [
-    "data/runs/depth-fit/park-dolly-v1",
-    "data/runs/depth-fit/park-v1-obj"
-   ]
+    "data/runs/depthpro2/park-dolly-v1",
+    "data/runs/depthpro2/park-v1-obj"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "100% of frames have moving things, 4.58% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 1.0,
+     "pixel_share": 0.045845
+    }
+   }
   },
   "park-pullback-v1 from videos": {
    "stages": {
     "camera": {
-     "horizon_px": 44.224577446174266,
-     "f_pct": 51.15178571428574,
-     "theta_deg": -4.678574785573599,
-     "h_ratio": 0.4562447743790469,
-     "foot_mean_px": 269.75871379937774,
-     "foot_max_px": 355.7926902139035,
-     "height_mean_pct": 75.76699264888586,
-     "height_max_pct": 118.49909046029397,
+     "horizon_px": -108.98009409901152,
+     "f_pct": 37.7627182006836,
+     "theta_deg": 0.8442900647377876,
+     "h_ratio": 0.5776900085620307,
+     "foot_mean_px": 146.9994947888432,
+     "foot_max_px": 222.80284280088728,
+     "height_mean_pct": 59.27551062400126,
+     "height_max_pct": 94.97389921904858,
      "confidence": "low"
     },
     "cutout": {
@@ -1809,26 +2120,26 @@
    },
    "end_to_end": {
     "plain": {
-     "box": 10.45202119910323,
-     "box_max": 19.072715331206606,
-     "flicker": 0.3824545855072451,
-     "flicker_max": 8.792967283755987,
-     "overlap": 13.088821323907819,
-     "overlap_max": 37.981805487103664,
-     "detail": 0.4206263139885383,
-     "query": "obj=depth-fit.park-v1-obj&bg=depth-fit.park-pullback-v1&shadow=0&mask=hard&occlusion=0&light=off"
+     "box": 7.682212129059999,
+     "box_max": 29.499537092943687,
+     "flicker": -0.18583144424782408,
+     "flicker_max": 6.533989031226601,
+     "overlap": 8.88203998453924,
+     "overlap_max": 43.73107109879963,
+     "detail": 0.49630101957507533,
+     "query": "obj=depthpro2.park-v1-obj&bg=depthpro2.park-pullback-v1&shadow=0&mask=hard&occlusion=0&light=off"
     },
     "ours": {
-     "box": 10.400257888142113,
-     "box_max": 18.933555388753362,
-     "flicker": 0.24765130449878195,
-     "flicker_max": 8.512484422623606,
-     "overlap": 13.03567452965522,
-     "overlap_max": 37.844792180055855,
-     "detail": 0.4137821296718745,
-     "query": "obj=depth-fit.park-v1-obj&bg=depth-fit.park-pullback-v1"
+     "box": 7.590554001950994,
+     "box_max": 29.269381717183915,
+     "flicker": -0.45845775331596567,
+     "flicker_max": 5.9824944852569155,
+     "overlap": 8.700554783468768,
+     "overlap_max": 43.53658818097876,
+     "detail": 0.47875944842948576,
+     "query": "obj=depthpro2.park-v1-obj&bg=depthpro2.park-pullback-v1"
     },
-    "walk_scale": 0.4562447743790469
+    "walk_scale": 0.5776900085620307
    },
    "cost": {
     "stages": [
@@ -1850,10 +2161,12 @@
      {
       "video": "park-pullback-v1",
       "stage": "camera",
-      "method": "sky_and_depth",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 4.82,
-      "peak_mb": 6157,
+      "seconds": 16.91,
+      "peak_mb": 7588,
+      "gpu_peak_mb": 2952,
+      "gpu_process_mb": 4630,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1867,10 +2180,27 @@
       "stage": "light",
       "method": "ground_ratio",
       "runtime": "local",
-      "seconds": 9.34,
-      "seconds_per_frame": 0.062,
+      "seconds": 10.19,
+      "seconds_per_frame": 0.068,
       "frames": 150,
-      "peak_mb": 282,
+      "peak_mb": 340,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-pullback-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 12.73,
+      "seconds_per_frame": 0.085,
+      "frames": 150,
+      "peak_mb": 203,
       "device": "cpu",
       "machine": {
        "cpu": "Intel(R) Core(TM) Ultra 5 235U",
@@ -1882,10 +2212,10 @@
      {
       "video": "park-pullback-v1",
       "stage": "rows",
-      "method": "depth_models",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 1.55,
-      "peak_mb": 457,
+      "seconds": 1.62,
+      "peak_mb": 458,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1899,8 +2229,8 @@
       "stage": "shadow",
       "method": "scene",
       "runtime": "cluster",
-      "seconds": 36.85,
-      "peak_mb": 457,
+      "seconds": 45.45,
+      "peak_mb": 458,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1914,8 +2244,8 @@
       "stage": "gbuffer",
       "method": "from_depth",
       "runtime": "cluster",
-      "seconds": 3.14,
-      "peak_mb": 457,
+      "seconds": 3.27,
+      "peak_mb": 458,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1927,10 +2257,10 @@
      {
       "video": "park-pullback-v1",
       "stage": "depth",
-      "method": "fit",
+      "method": "depthpro2",
       "runtime": "cluster",
-      "seconds": 0.79,
-      "peak_mb": 457,
+      "seconds": 2.02,
+      "peak_mb": 458,
       "device": "cuda",
       "machine": {
        "cpu": "INTEL(R) XEON(R) SILVER 4510",
@@ -1979,54 +2309,24 @@
     ]
    },
    "runs": [
-    "data/runs/depth-fit/park-pullback-v1",
-    "data/runs/depth-fit/park-v1-obj"
-   ]
+    "data/runs/depthpro2/park-pullback-v1",
+    "data/runs/depthpro2/park-v1-obj"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "100% of frames have moving things, 3.83% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 1.0,
+     "pixel_share": 0.038274
+    }
+   }
   },
   "depth stills": {
-   "stages": {
-    "depth": {
-     "bench-box": {
-      "order": 0.9821246883167181,
-      "edge": 19.13731548881788
-     },
-     "low-wide": {
-      "order": 0.92256597838749,
-      "edge": 32.696814036646664
-     },
-     "park-v1": {
-      "order": 0.9336063837299625,
-      "edge": 21.21325998061244
-     },
-     "pole-bush": {
-      "order": 0.8361560369435276,
-      "edge": 19.052290011264283
-     },
-     "two-trunks": {
-      "order": 0.8509243982234126,
-      "edge": 25.301581763598772
-     }
-    },
-    "rows": {
-     "bench-box": {
-      "order": 0.9909807602680828
-     },
-     "low-wide": {
-      "order": 0.9454799355729818
-     },
-     "park-v1": {
-      "order": 0.9594109301474602
-     },
-     "pole-bush": {
-      "order": 0.9399761425241726
-     },
-     "two-trunks": {
-      "order": 0.8850729756223501
-     }
-    }
-   },
+   "stages": {},
    "end_to_end": {},
-   "cost": {}
+   "cost": {},
+   "note": "depth method depthpro2 has no recipe on the stills (prep/score_depth.py, METHOD_ON_STILLS): not scored"
   },
   "shadow stills": {
    "stages": {
@@ -2083,13 +2383,13 @@
   }
  },
  "summary": {
-  "camera.horizon_px": 13.13692883546328,
-  "camera.tilt_deg": 2.5427788217346845,
-  "camera.f_pct": 38.13811383928572,
-  "camera.walk_px": 146.60644249189255,
-  "depth.order_pct": 90.50754971202221,
-  "depth.edge_px": 23.480252256188006,
-  "rows.order_pct": 94.41841488270096,
+  "camera.horizon_px": 23.041391521195017,
+  "camera.tilt_deg": 2.1218858140470647,
+  "camera.f_pct": 43.14663910865785,
+  "camera.walk_px": 150.29237236240675,
+  "depth.order_pct": null,
+  "depth.edge_px": null,
+  "rows.order_pct": null,
   "cutout.alpha": 0.19879803955554962,
   "cutout.alpha_edge": 13.128852272033692,
   "cutout.alpha_flicker": 0.17650304436683656,
@@ -2098,14 +2398,15 @@
   "shadow.stills_compass_deg": 18.42280200323649,
   "shadow.stills_height_deg": 6.1237364976908095,
   "shadow.stills_darkness": 0.07933333333333337,
-  "shadow.video_compass_deg": 7.238941531858387,
-  "shadow.video_height_deg": 9.577256853164698,
-  "shadow.video_darkness": 0.07133333333333336,
-  "end_to_end.box": 7.317573026970237,
-  "end_to_end.flicker": 3.389978145146513,
-  "end_to_end.overlap": 6.870757244256023,
-  "end_to_end.occlusion_share_error": 0.00275,
+  "shadow.video_compass_deg": 4.761038305203755,
+  "shadow.video_height_deg": 0.5772688306001399,
+  "shadow.video_darkness": 0.07933333333333337,
+  "end_to_end.box": 8.189123766102842,
+  "end_to_end.flicker": 0.8644398154036954,
+  "end_to_end.overlap": 6.6111295094559726,
+  "end_to_end.occlusion_share_error": 0.0015,
   "end_to_end.occlusion_flips_off": 0.0,
+  "end_to_end.movers_right_pct": 98.94,
   "cost.object_seconds_per_frame": 2.789,
   "cost.page_frame_ms_p95": 33.4
  },

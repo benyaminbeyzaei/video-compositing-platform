@@ -62,7 +62,7 @@ A background prepared from a plain video has a **Ground rows** step (plan 024): 
 
 1. Add it to `app/catalog.config.json`, under `backgrounds` or `objects`: an `id`, a `title` in plain words, a one-line `description`, `video` (the input video's name in `data/inputs/` or `data/prepared/inputs/`; each config's run of it becomes the item's "From video" version) and `versions`, page names of other versions: the render of the same scene first, older prepared folders only for items without a `video`. Optional: `tags` (for example `["handheld"]`), `reference_object` (the object whose reference render matches this background), `camera_copied` (versions whose camera was copied from the render).
 2. A version that is not a run must be listed in `web/clips.json` or the git-ignored `web/clips.local.json`; the script warns otherwise.
-3. A new config needs nothing here: add `configs/<name>.json`, run it (`prep/run.py`) and score it (`tools/evaluate.py`). The top-level keys of `app/catalog.config.json` say which bench's results are shown (`bench`) and which run pair the cost block reports (`cost_case`).
+3. A new config needs nothing here: add `configs/<name>.json`, run it (`prep/run.py`) and score it (`tools/evaluate.py`). The key `cost_case` of `app/catalog.config.json` says which run pair the cost block reports; the scores shown are each config's `results/<config>.v3.json`.
 4. Run `tools/build_catalog.py` again and reload the page.
 
 ## Check

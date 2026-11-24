@@ -18,12 +18,12 @@ A page server from the repository root on a free port, then:
 
 ```bash
 python3 -m http.server 8000 --bind 127.0.0.1 &
-.venv/bin/python tools/evaluate.py --config depthpro-dav2 --port 8000         # results/depthpro-dav2.v1.json
+.venv/bin/python tools/evaluate.py --config depthpro-dav2 --port 8000         # results/depthpro-dav2.v3.json
 .venv/bin/python tools/evaluate.py --compare depthpro-dav2 depth-fit          # side by side, better side marked
-.venv/bin/python tools/evaluate.py --table                              # docs/results.md from results/*.v1.json
+.venv/bin/python tools/evaluate.py --table                              # docs/results.md from results/*.v3.json
 ```
 
-`--bench v1` is the default. The command prepares what is missing with `prep/run.py` (the runs
+The command prepares what is missing with `prep/run.py` (the runs
 `data/runs/<config>/<video>/`; outputs another config already made are reused from the store), captures the page
 headless, runs every score and writes the result. Captures and their numbers are kept in `data/out/p029-eval/` and
 reused: the exact clips' under `exact/`, a prepared pair's under `runs/<hash of its runs' store keys>/`, so two configs
@@ -44,32 +44,30 @@ slower page times; the result keeps the load beside them.
 
 ## The benchmark
 
-`bench/v1.json` lists the cases. Once merged it never changes: a better set is `v2`, and results of two bench versions
-are not compared. Each case names its inputs, its truth folder, the walk where there is one, the page variants and
-which scores apply:
+`bench/v3.json` lists the cases; it is the only version kept (Earlier versions, below, says why the first two were not
+enough). Each case names its inputs, its truth folder, the walk where there is one, the page variants and which scores
+apply:
 
-| inputs | cases in v1 | what is scored |
+| inputs | cases | what is scored |
 |---|---|---|
 | `exact` | lawn-v1, meadow-v1, park-v1, lawn-cloud-v1, lawn-sunmove-v1 | the rendered clip itself on the page, in the seven variants (bare background, plain composite, each feature off, ours); the same for every config, kept as the page's reference |
-| `videos` | park-v1 and meadow-v1 from two videos; lawn-v1, lawn-cloud-v1, lawn-sunmove-v1 from a background video | the config's runs of the clip's background frames encoded as a video (and its `object_backdrop.mp4` with the true height 0.6 m): camera, light, shadow, cut-out, final picture, cost |
+| `videos` | park-v1 and meadow-v1 from two videos; lawn-v1, lawn-cloud-v1, lawn-sunmove-v1 from a background video; park-movers-v1, park-dolly-v1, park-pullback-v1 from a background video with park-v1's object video | the config's runs of the clip's background frames encoded as a video (and its `object_backdrop.mp4` with the true height 0.6 m): camera, light, shadow, cut-out, final picture, cost; on park-movers-v1 also the moving-things score |
 | `stills` | the five depth-test scenes; the five park-sunturn stills and four depth-test scenes | the config's depth method and ground rows on still pictures with exact depth; the shadow method on stills with a known sun |
 
-The one exception to "never changes": plan 045 removed the live green-screen case from v1, v2 and v3, together with the
-live config it scored; no other config's result used it.
+Plan 045 removed the live green-screen case, together with the live config it scored; no other config's result used it.
 
-### v2: things that move (plan 038)
+### The clips where things move
 
-`bench/v2.json` is v1 with three more `videos` cases, the clips where things move (`render/README.md`):
 park-movers-v1 (a ball and a second fox move, fixed camera), park-dolly-v1 (the camera moves 3 m closer) and
-park-pullback-v1 (the camera moves back and sideways, things hide and come back). Each is prepared from its background
-video, with park-v1's object video (the same fox), and scored only on what has truth that fits a moving scene:
+park-pullback-v1 (the camera moves back and sideways, things hide and come back), `render/README.md`. Each is scored only
+on what has truth that fits a moving scene:
 
 - **camera**: height, tilt and lens never change in these clips, so `horizon_px`, `tilt_deg` and `f_pct` compare with
   the one true value. `walk_px` projects the true walk with the one estimated camera against the true foot pixel of
   every frame, which follows the moving camera: it shows directly how far a fixed camera is off on a moving shot.
 - **final picture** (`plain`, `ours`): box, flicker and the overlap error against the rendered reference. The overlap
   uses `occluders/NNNN.png` of every frame when the truth has one per frame (static occluders and movers), else
-  `occluders/0000.png` as before.
+  `occluders/0000.png`.
 - Not scored: shadow and light (no measured darkness for these clips), the occlusion passes (they place the object
   against one fixed depth picture), the cut-out (the same object video as park-v1's case).
 
@@ -78,14 +76,13 @@ the dolly and pull-back are the expected result, not a bug. How it shows (plan 0
 every config's final-picture box is within 3 % of its park-v1 number, since the median removes the movers; on the dolly and pull-back
 the clean plate smears the tree and the bench, the camera errors grow, and depthpro-dav2's overlap error goes from 4.2 to 6.2 (dolly) and
 13.1 (pull-back). The plate's camera-motion check does not warn: it finds whole-picture shifts (phase correlation), and a dolly
-or a sideways move with parallax gives at most 2.2 px of shift. The v2 summary averages over more clips than v1's, so a v1
-and a v2 number are never compared.
+or a sideways move with parallax gives at most 2.2 px of shift.
 
-### v3: moving things in front and behind (plan 041)
+### Moving things in front and behind (plan 041)
 
-`bench/v3.json` is v2 plus one score, `movers`, on park-movers-v1 (the one clip with moving things and a fixed camera;
-park-pullback-v1 has moving things too, but its camera moves, which the movers stage does not handle). It answers: where
-a moving thing overlaps the object, is the right one in front?
+The `movers` score, on park-movers-v1 only (the one clip with moving things and a fixed camera; park-pullback-v1 has
+moving things too, but its camera moves, which the movers stage does not handle), answers: where a moving thing
+overlaps the object, is the right one in front?
 
 - **The walk**: park-movers-v1's own walk barely meets the movers on the page, because the estimated camera is far off
   (focal length 2164 px against the true 1244). So the case has a walk of its own, `bench/v3-park-movers-walk.json`, in
@@ -101,7 +98,14 @@ a moving thing overlaps the object, is the right one in front?
   is the share of overlap pixels shown the right way round; the result also splits it into the pixels where the object
   is truly in front and truly behind.
 
-Every v2 score is computed as in v2, so a case the movers stage does not change gives the same numbers in both.
+### Earlier versions
+
+The first version had only scenes where nothing moves and the camera stands still, so it could not show what happens
+when things move. The second added the three clips where things move, but had no score for whether a moving thing and
+the object hide each other correctly, so the work on moving things could not be measured. The third added that score
+and is the one kept; the first two and their result files were removed (plan 046). camera-geocalib's result carries
+over its second-version numbers, because its lawn cases need the cluster; its file says so (`carried_over`). As the top of this page says,
+scoring whole approaches was given up: only the camera and hiding scores are still used.
 
 ## The result file
 
@@ -162,7 +166,9 @@ The budget is one frame of the video, 1 / frame rate (33.3 ms at 30 fps).
 
 ## Adding a case: a new bench version
 
-Copy `bench/v1.json` to `bench/v2.json`, change `name`, add or change cases, and run `tools/evaluate.py --bench v2`.
+Once merged a bench file never changes: copy `bench/v3.json` to `bench/v4.json`, change `name`, add or change cases,
+set `BENCH` in `tools/evaluate.py` to `v4`, score every config again and delete the old bench and result files: only one
+version is kept, and results of two versions are not compared.
 A rendered case needs a truth folder in `data/clips/<clip>/` as the Blender scripts write it (`render/README.md`):
 
 | score | files the truth folder needs |
