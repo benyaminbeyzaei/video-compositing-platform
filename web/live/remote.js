@@ -1,31 +1,34 @@
 // Live method: pictures made by a live method on a GPU (live/README.md), streamed through tools/serve.py's
 // /api/live/stream. Picked with ?live=gpu:<method>, which sets &method=remote. Two kinds, said by the GPU program:
-// object_layer: each picture is the object's tile (premultiplied colour left, alpha in the middle), drawn into the page's
-//   tile, so the shader composes it with the background as any live object; a method that said "normals" in its hello
-//   adds a third panel, its surface directions (n * 0.5 + 0.5, straight), drawn premultiplied into the normal tile;
+// object_layer: each picture is the object's tile as square panels left to right, named by the hello's "panels":
+//   "colour" (premultiplied) and "alpha", drawn into the page's tile, so the shader composes it with the background as any
+//   live object, and optionally "normals", its surface directions (n * 0.5 + 0.5, straight), drawn premultiplied into the
+//   normal tile; other names are warned about once and ignored;
 // frame: each picture is a finished frame, shown over the canvas; the tile stays empty.
-// The keys held are sent up in both kinds. stats() gives what the Stage shows beside the picture.
+// The keys held are sent up in both kinds, and state(s), the page's latest state, when it changes. The request (the
+// address's live_opt) goes up in the open message. stats() gives what the Stage shows beside the picture.
 export const DEFAULTS = {};
 
-// panel 0 colour, 1 alpha, 2 normals; out: colour and alpha, or (normals: true) the normals premultiplied by alpha.
+// The panel numbers of colour, alpha and normals; out: colour and alpha, or (the uniform normals on) the normals premultiplied by alpha.
 const FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D pic;
-uniform float size, panels;
+uniform float size, panels, colourPanel, alphaPanel, normalsPanel;
 uniform bool normals;
 out vec4 outColor;
 vec4 panel(float k, vec2 t) { return texture(pic, vec2((k + t.x) / panels, t.y)); }
 void main() {
   vec2 t = gl_FragCoord.xy / size;  // tile row 0 is the picture's top row
-  float a = panel(1.0, t).r;
-  outColor = vec4((normals ? panel(2.0, t).rgb * a : panel(0.0, t).rgb), a);
+  float a = panel(alphaPanel, t).r;
+  outColor = vec4((normals ? panel(normalsPanel, t).rgb * a : panel(colourPanel, t).rgb), a);
 }`;
+const KNOWN = ['colour', 'alpha', 'normals'];
 
 const median = a => a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : null;
 const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 const recent = (list, value, n = 60) => { list.push(value); if (list.length > n) list.shift(); };
 
-export function create(gl, video, settings, { source, fresh }) {
+export function create(gl, video, settings, { source, fresh, request = {} }) {
   const method = source.slice(4);  // gpu:<method>
   const prog = gl.createProgram();
   for (const [type, src] of [[gl.VERTEX_SHADER, `#version 300 es
@@ -49,13 +52,13 @@ void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 -
   screen.style.cssText = 'position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: none';
   gl.canvas.after(screen);
 
-  let kind = null, picture = null, fps = 30, hello, refuse;
+  let kind = null, picture = null, fps = 30, names = [], hello, refuse, lastState = null;
   const ready = new Promise((resolve, reject) => { hello = resolve; refuse = reject; });
   const arrivals = [], gpuMs = [], bytes = [], delays = [], rtts = [], steps = [], skips = [];
   let lastKeyT = null, lastFrame = null, opened = null;
   const ws = new WebSocket(new URL('../api/live/stream', location.href).href.replace(/^http/, 'ws'));
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({ type: 'open', method, request: {} }));
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'open', method, request }));
   ws.onclose = e => { refuse(new Error('the GPU stream closed')); if (!closing) setTimeout(() => { throw new Error(`the GPU stream closed${e.reason ? ': ' + e.reason : ''}`); }); };
   ws.onmessage = async e => {
     if (typeof e.data === 'string') {
@@ -69,7 +72,16 @@ void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 -
         g.fillText(`GPU: ${m.message}…`, 60, 380);
         screen.style.display = 'block';
       }
-      if (m.type === 'hello') { kind = m.kind; fps = m.fps; opened = m.open_ms; screen.style.display = kind === 'frame' ? 'block' : 'none'; hello(m); }
+      if (m.type === 'hello') {
+        names = m.panels ?? [];
+        if (m.kind === 'object_layer' && !(names.includes('colour') && names.includes('alpha'))) {
+          const message = `live method ${method}: its panels ${JSON.stringify(names)} lack colour or alpha`;
+          refuse(new Error(message));
+          throw new Error(message);
+        }
+        for (const n of names) if (!KNOWN.includes(n)) console.warn(`live method ${method}: unknown panel '${n}', ignored`);
+        kind = m.kind; fps = m.fps; opened = m.open_ms; screen.style.display = kind === 'frame' ? 'block' : 'none'; hello(m);
+      }
       if (m.type === 'pong') recent(rtts, performance.now() - m.t);
       return;
     }
@@ -116,16 +128,25 @@ void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 -
     gl.uniform1i(gl.getUniformLocation(prog, 'pic'), UNIT);
     gl.uniform1f(gl.getUniformLocation(prog, 'size'), size);
     gl.uniform1f(gl.getUniformLocation(prog, 'panels'), picture.width / picture.height);
+    for (const n of KNOWN) gl.uniform1f(gl.getUniformLocation(prog, `${n}Panel`), Math.max(0, names.indexOf(n)));
     gl.uniform1i(gl.getUniformLocation(prog, 'normals'), normals ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   const empty = () => { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); };
   return {
     frame(size) { if (kind !== 'object_layer' || !picture) empty(); else draw(size, false); },
-    // Into the normal tile (main.js binds it), when the hello said normals; a picture without them leaves it empty.
-    frameNormals(size) { if (kind !== 'object_layer' || picture?.width !== 3 * picture?.height) empty(); else draw(size, true); },
+    // Into the normal tile (main.js binds it), when the panels name normals; a picture without them leaves it empty.
+    frameNormals(size) {
+      if (kind !== 'object_layer' || !names.includes('normals') || picture?.width !== names.length * picture?.height) empty();
+      else draw(size, true);
+    },
     set() {},
-    ready,  // the GPU program's hello: {kind, fps, object_height?}; rejects with its error
+    // The page's state (main.js liveState), sent when it differs from the last one sent.
+    state(s) {
+      const text = JSON.stringify({ type: 'state', ...s });
+      if (ws.readyState === 1 && text !== lastState) ws.send(lastState = text);
+    },
+    ready,  // the GPU program's hello: {kind, fps, panels?, background, object_height?}; rejects with its error
     // Over the last 60 pictures: received per second, the GPU node's time per picture (making and encoding it, median), bytes per picture (median);
     // the delay from a key change to the first picture made after it (median of the last 20); the round trip of a ping;
     // the mean of each timing the GPU program sent (the method's own, such as model_ms, and step_ms, encode_ms);

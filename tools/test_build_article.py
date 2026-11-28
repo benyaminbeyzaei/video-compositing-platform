@@ -31,10 +31,14 @@ def test_the_drawn_numbers_are_the_measured_ones(tmp_path):
 
 
 def test_the_stream_labels_follow_the_page(tmp_path, monkeypatch):
-    assert ba.panel_order() == ['colour (premultiplied)', 'mask', 'surface directions']
+    hello = {'panels': ['colour', 'alpha', 'normals']}
+    assert ba.panel_order(hello) == ['colour (premultiplied)', 'mask', 'surface directions']
+    assert ba.panel_order({'panels': ['alpha', 'normals', 'colour']}) == ['mask', 'surface directions', 'colour (premultiplied)']
+    with pytest.raises(SystemExit):  # a method without normals
+        ba.panel_order({'panels': ['colour', 'alpha']})
     src = (ba.ROOT / 'web' / 'live' / 'remote.js').read_text()
     (tmp_path / 'web' / 'live').mkdir(parents=True)
-    (tmp_path / 'web' / 'live' / 'remote.js').write_text(src.replace('float a = panel(1.0, t).r;', 'float a = panel(2.0, t).r;'))
+    (tmp_path / 'web' / 'live' / 'remote.js').write_text(src.replace('names.indexOf(n)', '2'))
     monkeypatch.setattr(ba, 'ROOT', tmp_path)
-    with pytest.raises(SystemExit):  # the page reading the mask from another panel stops the script
-        ba.panel_order()
+    with pytest.raises(SystemExit):  # the page no longer binding the panels by name stops the script
+        ba.panel_order(hello)

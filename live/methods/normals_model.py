@@ -10,6 +10,7 @@ from normals_inflate import tilt
 VERSION = 2
 KIND = 'object_layer'
 FPS = 30
+OPTIONS = ('clip', 'window', 'half')
 WINDOW = 3   # frames in the running mean, as many as the prepared method's centred mean
 HALF = False  # half precision: no faster on an L40S at one picture per step, 0.46 deg off (live/README.md)
 theta, frames, gpu, half, history = 0.0, None, None, HALF, deque(maxlen=WINDOW)
@@ -30,7 +31,7 @@ def open(request):
     for _ in range(3):  # warm-up on a plain grey picture, so the first frame does not pay for it
         gpu.disparity(frames[0] * 0 + 128, half)
     history = deque(maxlen=int(request.get('window', WINDOW)))
-    return {**info, 'normals': True, 'half': half}
+    return {**info, 'panels': ['colour', 'alpha', 'normals'], 'half': half}
 
 
 def step(t, keys):

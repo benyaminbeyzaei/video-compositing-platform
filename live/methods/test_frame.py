@@ -4,6 +4,7 @@ from PIL import Image, ImageDraw, ImageFont
 VERSION = 1
 KIND = 'frame'
 FPS = 30
+OPTIONS = ()
 font = None
 
 

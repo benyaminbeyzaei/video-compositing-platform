@@ -15,4 +15,4 @@ export HF_HOME=~/.cache/huggingface TORCH_HOME=~/.cache/torch  # the model weigh
 echo "node $(hostname)"; nvidia-smi -L
 info=~/vc/live/$SLURM_JOB_ID
 trap 'rm -rf "$info"' EXIT
-python live/server.py --host 0.0.0.0 --info-dir "$info" --idle 600 --limit 7200  # the job's --time ends it first
+python live/server.py --host 0.0.0.0 --info-dir "$info" --idle 600 --limit 7200 --background data/live/background  # the job's --time ends it first
