@@ -1,6 +1,6 @@
 # video-compositing
 
-Interactive video compositing: an object walks on a background video, live in the browser, with its shadow, hidden behind things in the scene, and lit by the scene's light or by a light you turn with keys. Everything about a clip is prepared once offline from two plain videos and frozen; the browser composites each frame in one WebGL 2 shader. The object can also come picture by picture from a program on a GPU (below). A university project.
+Interactive video compositing: an object walks on a background video, live in the browser, with its shadow, hidden behind things in the scene, and lit by the scene's light or by a light you turn with keys, or a lamp you place. Everything about a clip is prepared once offline from two plain videos and frozen; the browser composites each frame in one WebGL 2 shader. The object can also come picture by picture from a program on a GPU (below). A university project.
 
 ## Start
 

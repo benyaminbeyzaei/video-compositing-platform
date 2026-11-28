@@ -68,6 +68,11 @@ function rayAt(u, v) {
 window.project = (X, Y, Z) => toScreen(X, Y, Z).slice(0, 2);  // tools/occlusion_pass.mjs, tools/capture users
 window.rayAt = rayAt;
 
+// The lamp's fall-off (web/README.md, The lamp): fall(d) = LAMP_D0² / max(d², LAMP_DMIN²), 1 at LAMP_D0, never above
+// (LAMP_D0 / LAMP_DMIN)²; the shader gets the same two numbers.
+const LAMP_D0 = 2.5, LAMP_DMIN = 1.0;  // metres
+const fall = d => LAMP_D0 ** 2 / Math.max(d * d, LAMP_DMIN ** 2);
+
 const FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D atlas, sheet, depth, normals;      // normals: the object's surface directions, a sheet laid out like sheet
@@ -96,7 +101,14 @@ uniform sampler2D gdepth, gnormal, litTex;
 uniform bool litPass, bgRelit;
 uniform float gInvZcMax;
 uniform vec3 bgSunDir, bgSky, bgSunK;                 // the clip's own sun at this frame; sky and sun parts, linear
+// The lamp (web/README.md, The lamp): in place of the sun as the direct light, at world point lamp (metres); bgLampK: its
+// part for the background, like bgSunK.
+uniform bool lampOn;
+uniform vec3 lamp, bgLampK;
 out vec4 outColor;
+
+const float LAMP_D0 = ${LAMP_D0.toFixed(3)}, LAMP_DMIN = ${LAMP_DMIN.toFixed(3)};
+float fall(float d) { return LAMP_D0 * LAMP_D0 / max(d * d, LAMP_DMIN * LAMP_DMIN); }
 
 // Bilinear lookup inside one atlas rectangle, clamped so the filter never reads across its border.
 vec4 atlasAt(vec4 rect, vec2 p) {
@@ -131,6 +143,13 @@ vec3 rayAt(vec2 px) {
   return vec3(p, q * cosT + sinT, cosT - q * sinT);
 }
 
+// The world point a background pixel px shows, from the G-buffer's depth.
+vec3 gPoint(vec2 px) {
+  float zc = gzc(ivec2(px));
+  vec3 r = rayAt(px);
+  return vec3(zc * r.x, h - zc * r.y, zc * r.z);
+}
+
 // The background (plate) pixel that screen pixel px shows: the same pixel while the camera is the filmed one.
 vec2 platePixel(vec2 px) { return px; }
 
@@ -140,15 +159,16 @@ vec4 litAt(vec2 s) { return texture(litTex, vec2(s.x, bgRect.w - s.y) / bgRect.z
 // How much of the sun reaches world point P (normal n) from direction L, 0 to 1: march towards the light across the
 // depth picture; a step that lands behind the pictured surface (nearer by more than a tolerance, but less than a
 // thickness, so things are not infinitely deep) is in shadow. Outside the picture nothing is known: lit.
+// reach: how far to march (MARCH for the sun); toLamp: a lamp may shine downwards, so no early exit for L.y <= 0.
 const int STEPS = 96;
 const float MARCH = 10.0, THICK = 0.3;  // metres; tuned on park-sunturn-v1 with exact depth
-float litFrom(vec3 P, vec3 n, vec3 L) {
-  if (L.y <= 0.0) return 0.0;
+float litFrom(vec3 P, vec3 n, vec3 L, float reach, bool toLamp) {
+  if (!toLamp && L.y <= 0.0) return 0.0;
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));  // breaks up banding
   float shade = 0.0;
   P += 0.05 * n;
   for (int i = 0; i < STEPS; i++) {
-    vec3 S = P + L * (MARCH * (float(i) + jitter + 0.5) / float(STEPS));
+    vec3 S = P + L * (reach * (float(i) + jitter + 0.5) / float(STEPS));
     vec3 s = toScreen(S);
     float zs = s.z;
     vec2 q = s.xy;
@@ -166,9 +186,15 @@ vec4 lightPass(vec2 px) {
   vec4 e = texelFetch(gnormal, ivec2(px), 0);
   if (e.a == 0.0) return vec4(0.0, 0.0, 1.0, 1.0);
   vec3 n = normalize(e.rgb * 2.0 - 1.0);
-  float zc = gzc(ivec2(px));
-  vec3 r = rayAt(px), P = vec3(zc * r.x, h - zc * r.y, zc * r.z);
-  float litNew = litFrom(P, n, sunDir), litOld = litFrom(P, n, bgSunDir);
+  vec3 P = gPoint(px);
+  if (lampOn) {  // from litFrom's biased origin; reach stops every sample short of the lamp (largest share < 97 / 96)
+    vec3 dv = lamp - (P + 0.05 * n);
+    float d = length(dv);
+    vec3 L = dv / max(d, 0.001);
+    float litLamp = litFrom(P, n, L, min(d, MARCH) * float(STEPS) / float(STEPS + 1), true), litOld = litFrom(P, n, bgSunDir, MARCH, false);
+    return vec4(max(0.0, dot(n, L)) * litLamp, max(0.0, dot(n, bgSunDir)) * litOld, litLamp, litOld);
+  }
+  float litNew = litFrom(P, n, sunDir, MARCH, false), litOld = litFrom(P, n, bgSunDir, MARCH, false);
   return vec4(max(0.0, dot(n, sunDir)) * litNew, max(0.0, dot(n, bgSunDir)) * litOld, litNew, litOld);
 }
 
@@ -197,7 +223,8 @@ void main() {
   vec4 lp = vec4(0.0, 0.0, 1.0, 1.0);  // this pixel's light pass
   if (bgRelit) {  // picture x shading(user's light) / shading(clip's light), in linear values; exactly 1 when they agree
     lp = litAt(src);
-    vec3 litOld, ratio = clamp((bgSky + bgSunK * lp.r) / (bgSky + bgSunK * oldSun(src, lp, litOld)), 0.4, 2.5);
+    // The lamp's fall-off is applied here, from this pixel's world point: litTex (8 bits) cannot hold values above 1.
+    vec3 litOld, ratio = clamp((bgSky + (lampOn ? bgLampK * fall(length(lamp - gPoint(src))) : bgSunK) * lp.r) / (bgSky + bgSunK * oldSun(src, lp, litOld)), 0.4, 2.5);
     bg = pow(pow(bg, vec3(2.2)) * ratio, vec3(1.0 / 2.2));
   }
   if (!showObject) { outColor = vec4(bg, 1.0); return; }
@@ -237,6 +264,13 @@ void main() {
   if (down > 0.0) {  // the pixel shows the ground at (gx, gz)
     float t = h / down;
     vec2 ay = inverse(sunCard) * (vec2(t * p, t * fwd) - pos);  // the shadow's card faces the sun
+    if (lampOn) {  // the card stands at the foot facing the lamp; ground point g is where the line from the lamp through card point (a, y) lands
+      // A lamp far along the sun, l = pos + R (dx, dz), lamp.y = R dy, R -> infinity, gives exactly inverse(sunCard) above.
+      vec2 l = lamp.xz, g = vec2(t * p, t * fwd), w = (l - pos) / length(l - pos), across = vec2(-w.y, w.x);
+      float Dh = length(l - pos), den = dot(l - g, w), tau = Dh / den;
+      // Lamp straight above the foot (no shadow of a flat card) or g on the lamp's side: no shadow (sheetAt is 0 for y < 0).
+      ay = Dh < 0.001 || den <= 0.0 ? vec2(0.0, -1e6) : vec2(tau * dot(g - l, across), lamp.y * (1.0 - tau));
+    }
     float a = ay.x, y = ay.y;
     float d = 2.0 / ppm + 0.01 * max(y, 0.0), s = 0.0;  // soft edge: 3 x 3 samples, spread grows with height (0.01 tuned)
     for (int i = -1; i <= 1; i++)
@@ -262,6 +296,11 @@ void main() {
     vec4 e = sheetAt(normals, ay);
     vec3 n = normalize(e.rgb / max(e.a, 1e-3) * 2.0 - 1.0);  // the sheet is premultiplied: undo it, then n * 0.5 + 0.5
     vec3 now = ambient + sun * max(0.0, dot(n, sunDir)), then = 1.0 + sun0 * max(0.0, dot(n, sunDir0));
+    if (lampOn) {  // the object as a flat card: its pixel's world point P, the direction and distance to the lamp from there
+      vec3 dv = lamp - vec3(pos.x + ay.x, ay.y, pos.y);
+      float d = length(dv);
+      now = ambient + sun * fall(d) * max(0.0, dot(n, dv / max(d, 0.001)));
+    }
     o.rgb = pow(pow(o.rgb / o.a, vec3(2.2)) * now / then, vec3(1.0 / 2.2)) * o.a;
   }
   // shortcut: blends sRGB values, not linear light; upgrade when edges or shadows look too dark.
@@ -547,11 +586,15 @@ function estimated() {
   // A prepared background's sun and darkness come from its own shadows (the shadow stage, in clip.json); a rendered clip's
   // darkness was measured (tools/shadow_ratio.py, web/clips/<bg>.json) and wins.
   return { theta_deg: bg.clip.camera.theta_deg, f: bg.clip.camera.f, sun: bg.clip.sun ?? DEFAULT_SUN,
-           shadow: bg.settings?.shadow ?? (bg.clip.shadow_source === 'estimated' ? bg.clip.shadow : DEFAULT_SHADOW), object_height: obj.clip.object_height };
+           shadow: bg.settings?.shadow ?? (bg.clip.shadow_source === 'estimated' ? bg.clip.shadow : DEFAULT_SHADOW), object_height: obj.clip.object_height,
+           light: 'sun', lamp: null };  // light: 'sun' or 'lamp'; lamp: [X, Z, height] in metres, see LAMP_KEYS
 }
+// ?lamp=X,Z,height (metres): start with the lamp there, over the saved values.
+const lampParam = params.has('lamp') ? params.get('lamp').split(',').map(Number) : null;
+if (lampParam && (lampParam.length !== 3 || !lampParam.every(Number.isFinite))) fail(`lamp=${params.get('lamp')}: use lamp=X,Z,height in metres`);
 function loadSetup(keepScene) {  // keepScene: an object-only switch keeps the unsaved background values
   const flat = saved => saved ? { ...saved.setup, ...saved.objects?.[obj.name] } : {};
-  const fresh = { ...estimated(), ...flat(bg.settings), ...flat(readStorage()) };
+  const fresh = { ...estimated(), ...flat(bg.settings), ...flat(readStorage()), ...(lampParam && { light: 'lamp', lamp: lampParam }) };
   setSetup(keepScene ? { ...setup, object_height: fresh.object_height } : fresh);
 }
 // Where the shadow's direction on screen comes from: 'estimated' (the shadow stage found it), 'not visible' (it looked and
@@ -567,6 +610,7 @@ function setSetup(values) {  // also used by scripts: window.setSetup({...window
   gl.uniform1f(u('sinT'), Math.sin(theta));
   setPpm();
   setShadow(setup.sun, setup.shadow);
+  sunIcon.hidden = setup.light === 'lamp';
 }
 window.setSetup = setSetup;
 // A taller object H at the same camera height h: fewer tile pixels per metre.
@@ -607,17 +651,26 @@ function setLightAt(i) {
   gl.uniform3fv(u('ambient'), sunPart.map((x, c) => (s[c] + k[c] * x * cos) / (1 + x * sun0[1])));
   // Without normals only that part stays: one gain per channel for the whole object.
   gl.uniform3fv(u('sun'), sunPart.map((x, c) => obj.normals ? x * k[c] : 0));
+  const lampOn = setup.light === 'lamp';
+  if (lampOn) {  // the lamp in place of the sun: the same parts with k = 1 (a lamp's strength is constant) and its "cos" at the foot
+    const [lx, lz, ly] = setup.lamp, dF = Math.hypot(lx - state.x, ly, lz - state.z), cosF = Math.max(0, ly / dF) * fall(dF);
+    setShadow(sunDir, sunPart.map((x, c) => srgb(s[c] / (s[c] + x * cosF))));  // its card goes unused: the shader's lamp branch
+    gl.uniform3fv(u('ambient'), sunPart.map((x, c) => (s[c] + x * cosF) / (1 + x * sun0[1])));
+    gl.uniform3fv(u('sun'), sunPart.map(x => obj.normals ? x : 0));
+    gl.uniform3f(u('lamp'), lx, ly, lz);
+    gl.uniform3fv(u('bgLampK'), sunPart);
+  }
   gl.uniform3fv(u('sun0'), sunPart.map(x => obj.normals ? x : 0));
   gl.uniform3fv(u('sunDir'), sunDir);
   gl.uniform3fv(u('sunDir0'), sun0);
   // The background: the same sky and sun parts, the clip's own sun of this frame against the user's.
-  const bgRelit = !!bg.gbuffer && (turn[0] || turn[1]);
+  const bgRelit = !!bg.gbuffer && (lampOn || turn[0] || turn[1]);
   gl.uniform1i(u('bgRelit'), bgRelit ? 1 : 0);
   if (!bgRelit) return;
   gl.uniform3fv(u('bgSky'), s);
   gl.uniform3fv(u('bgSunK'), sunPart.map((x, c) => x * k[c]));
-  const bgSun = L.sun ?? setup.sun, key = [...sunDir, ...bgSun, setup.f, setup.theta_deg].join();
-  if (key === litKey) return;  // the light pass depends only on the two suns and the camera: redo it when they change
+  const bgSun = L.sun ?? setup.sun, key = [...sunDir, ...bgSun, setup.f, setup.theta_deg, ...(lampOn ? ['lamp', ...setup.lamp] : [])].join();
+  if (key === litKey) return;  // the light pass depends only on the two lights and the camera: redo it when they change
   litKey = key;
   gl.uniform3fv(u('bgSunDir'), bgSun);
   gl.activeTexture(gl.TEXTURE6);
@@ -660,6 +713,19 @@ const LIGHT_KEYS = {
   Digit9: ['9', 'light lower, longer shadow', 2, [0, -1]],
   Digit0: ['0', 'light higher, shorter shadow', 2, [0, 1]],
 };
+// In Lamp mode (K) the light keys move the lamp: [character, what it does, step in metres, [X, Z, height] sign].
+const LAMP_KEYS = {
+  Semicolon: [';', 'lamp left', 0.25, [-1, 0, 0]],
+  Quote: ["'", 'lamp right', 0.25, [1, 0, 0]],
+  Digit5: ['5', 'lamp nearer', 0.25, [0, -1, 0]],
+  Digit6: ['6', 'lamp farther', 0.25, [0, 1, 0]],
+  Digit9: ['9', 'lamp lower', 0.1, [0, 0, -1]],
+  Digit0: ['0', 'lamp higher', 0.1, [0, 0, 1]],
+};
+const LAMP_LIMITS = [[-10, 10], [0.5, 40], [0.2, 10]];
+// Rounded to 1 mm so key presses there and back end where they started.
+const lampAt = v => v.map((x, i) => clamp(Math.round(x * 1000) / 1000, LAMP_LIMITS[i]));
+const lampStart = () => lampAt([state.x - 1.5, state.z - 1.0, 2.0]);  // 1.5 m left of the object, 1 m nearer, 2 m high
 const sunIcon = document.getElementById('sun');
 function setTurn(compassDeg, heightDeg) {  // also used by scripts: window.setTurn(90, 0)
   // Rounded to 0.1 deg so key presses there and back end at exactly 0; the height stops where the light stops (2 to 89).
@@ -675,11 +741,12 @@ function setTurn(compassDeg, heightDeg) {  // also used by scripts: window.setTu
 window.setTurn = setTurn;
 
 function saveText() {  // the form of web/clips/<bg>.json, for tools/save_setup.py
-  const { theta_deg, f, sun, shadow, object_height } = setup;
-  return { setup: { theta_deg, f, sun, shadow }, objects: { [obj.name]: { object_height } } };
+  const { theta_deg, f, sun, shadow, light, lamp, object_height } = setup;
+  return { setup: { theta_deg, f, sun, shadow, light, lamp }, objects: { [obj.name]: { object_height } } };
 }
 function save() {
-  if (!bg.light?.[0]?.sun && (turn[0] || turn[1])) { setSetup({ ...setup, sun: turned(setup.sun) }); setTurn(0, 0); }
+  // Only in Sun mode: a new sun height would change sunPart, the lamp's strength, so saving would change the Lamp picture.
+  if (setup.light !== 'lamp' && !bg.light?.[0]?.sun && (turn[0] || turn[1])) { setSetup({ ...setup, sun: turned(setup.sun) }); setTurn(0, 0); }
   const text = saveText();
   try {
     const old = readStorage();
@@ -697,7 +764,9 @@ document.querySelector('#save button').addEventListener('click', e => {
 document.getElementById('help').textContent = 'Set-up keys (Shift: ten times smaller steps): ' +
   Object.values(SETUP_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') +
   ' | P save | R back to the estimates | Light keys: ' +
-  Object.values(LIGHT_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') + ' | L back to the clip\'s light';
+  Object.values(LIGHT_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') + ' | L back to the clip\'s light' +
+  ' | K Sun or Lamp | Lamp keys (m): ' + Object.values(LAMP_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') +
+  ' | L lamp back beside the object';
 
 // Switches run one after another, so ten quick key presses cannot load two clips at once.
 // `wanted` is the last requested pair, so each press moves on from it, not from the pair still loading.
@@ -774,8 +843,9 @@ function draw(index) {
   gl.uniform2f(u('pos'), state.x, state.z);
   gl.uniform1f(u('horizonRow'), performance.now() < horizonUntil ? horizon() : -1e6);
   gl.uniform1i(u('showCode'), 0);
-  const relit = bg.light || turn[0] || turn[1];
+  const relit = bg.light || turn[0] || turn[1] || setup.light === 'lamp';
   gl.uniform1i(u('relit'), relit ? 1 : 0);
+  gl.uniform1i(u('lampOn'), setup.light === 'lamp' ? 1 : 0);
   if (relit) setLightAt(index);
   else {
     setShadow(setup.sun, setup.shadow);  // after L, back to exactly the uniforms the set-up gives
@@ -807,14 +877,27 @@ addEventListener('keydown', e => {  // e.code names the physical key, so any key
     overlay.hidden = false;
     showInfo();
   }
-  const lk = LIGHT_KEYS[e.code];
-  if (lk && setup) {
+  const lk = LIGHT_KEYS[e.code], lamp = setup?.light === 'lamp';
+  if (lk && setup && !lamp) {
     const d = e.shiftKey ? lk[2] / 10 : lk[2];
     setTurn(turn[0] + lk[3][0] * d, turn[1] + lk[3][1] * d);
     showInfo();
   }
+  const mk = LAMP_KEYS[e.code];
+  if (mk && setup && lamp) {  // acts on every repeat, like the light keys
+    const d = e.shiftKey ? mk[2] / 10 : mk[2];
+    setSetup({ ...setup, lamp: lampAt(setup.lamp.map((v, i) => v + mk[3][i] * d)) });
+    showInfo();
+    if (embed) report();  // the Stage must learn it even while a capture holds the page's own reports
+  }
   if (e.repeat) return keys.add(e.code);
-  if (e.code === 'KeyL' && setup) { setTurn(0, 0); showInfo(); }
+  if (e.code === 'KeyK' && setup) {
+    setSetup({ ...setup, light: lamp ? 'sun' : 'lamp', lamp: setup.lamp ?? lampStart() });
+    showInfo();
+    if (embed) report();
+  }
+  if (e.code === 'KeyL' && setup && lamp) { setSetup({ ...setup, lamp: lampStart() }); showInfo(); if (embed) report(); }
+  if (e.code === 'KeyL' && setup && !lamp) { setTurn(0, 0); showInfo(); }
   if (e.code === 'KeyP' && setup) save();
   if (e.code === 'KeyR' && setup) { setSetup(estimated()); setTurn(0, 0); showInfo(); }
   if (e.code === 'KeyH') { overlay.hidden = !overlay.hidden; showInfo(); }
@@ -858,7 +941,7 @@ function showInfo() {
 X ${state.x.toFixed(2)}  Z ${state.z.toFixed(2)}  ${(1000 / ms).toFixed(1)} fps
 foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
 ${angle}${prepared}${shadowLine}${lightLine}${bgLine}${obj.normalsNote ? '\nnote: ' + obj.normalsNote : ''}${obj.live ? `\nlive object: ${obj.live.source}, method ${obj.live.method}, ${obj.live.found ? `height ${(obj.clip.tile.px_per_m * obj.clip.object_height).toFixed(1)} tile px` : 'not found yet'}` : ''}
-horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
+${setup.light === 'lamp' ? `lamp X ${setup.lamp[0].toFixed(2)}  Z ${setup.lamp[1].toFixed(2)}  height ${setup.lamp[2].toFixed(2)} m (K: back to the sun, L: beside the object)\n` : ''}horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
 object height ${setup.object_height.toFixed(3)} m  (H / h ${(setup.object_height / bg.clip.camera.h).toFixed(4)})
 ${turn[0] || turn[1] ? `light turned ${turn[0].toFixed(1)} deg, height ${turn[1].toFixed(1)} deg (L resets)  ` : ''}${bg.light?.[0]?.sun ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
 }
@@ -972,7 +1055,7 @@ function report() {
     x: state.x, z: state.z, frame: index, fps: fpsWindow.length ? 1000 / ms : null, turn,
     setup: setup && { horizon_row: horizon(), f: setup.f, object_height: setup.object_height, shadow: setup.shadow,
                       sun_default: setup.sun === DEFAULT_SUN, shadow_default: setup.shadow === DEFAULT_SHADOW,
-                      sun_from: sunFrom(), sun_confidence: bg.clip.sun_confidence ?? null },
+                      sun_from: sunFrom(), sun_confidence: bg.clip.sun_confidence ?? null, light: setup.light, lamp: setup.lamp },
     switches: Object.fromEntries(['shadow', 'mask', 'occlusion', 'light', 'bgrelight'].map(k => [k, params.get(k)])),
     occlusion: !!depthTex, occlusion_test: bg?.occlusion ?? null, movers: bg?.movers ?? null, depth_available: !!bg?.settings?.depth || !!bg?.rowsAvailable, gbuffer: bg?.gbuffer ?? null,
     live: obj?.live ? { source: obj.live.source, method: obj.live.method, found: obj.live.found, stats: obj.live.keyer.stats?.() ?? null } : null,

@@ -11,7 +11,7 @@ let loadedKey = null, keepPlace = null;  // what the frame was loaded with; the 
 // A switch: `want` is the pair last sent to the frame, `onScreen` the pair it shows, `phase` 'loading', 'shown' or 'failed'.
 // While the frame reloads (awaitLoad), reports from the page being replaced are ignored until the new one has loaded.
 let want = null, onScreen = null, phase = null, switchNo = 0, awaitLoad = false, loaded = false;
-const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Semicolon', 'Quote', 'Digit9', 'Digit0', 'KeyL',
+const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Semicolon', 'Quote', 'Digit9', 'Digit0', 'KeyL', 'KeyK', 'Digit5', 'Digit6',
   'BracketLeft', 'BracketRight', 'Minus', 'Equal', 'Comma', 'Period', 'Digit7', 'Digit8', 'KeyP', 'KeyR']);
 
 function key(type, code, shiftKey = false) {
@@ -111,11 +111,25 @@ export function renderStage(main) {
     </div>
   </fieldset>
   <fieldset><legend>Light</legend>
-    <div class="light">
-      <button type="button" data-press="Semicolon">Turn left (;)</button><button type="button" data-press="Quote">Turn right (')</button>
-      <button type="button" data-press="Digit9">Lower (9)</button><button type="button" data-press="Digit0">Higher (0)</button>
+    <div class="versions segments" role="radiogroup" aria-label="Light source">
+      <label><input type="radio" name="light-source" value="sun" checked> Sun</label>
+      <label><input type="radio" name="light-source" value="lamp"> Lamp (K)</label>
     </div>
-    <p><span id="turn">The scene’s own light.</span> <button type="button" data-press="KeyL">Reset (L)</button></p>
+    <div id="sun-controls">
+      <div class="light">
+        <button type="button" data-press="Semicolon">Turn left (;)</button><button type="button" data-press="Quote">Turn right (')</button>
+        <button type="button" data-press="Digit9">Lower (9)</button><button type="button" data-press="Digit0">Higher (0)</button>
+      </div>
+      <p><span id="turn">The scene’s own light.</span> <button type="button" data-press="KeyL">Reset (L)</button></p>
+    </div>
+    <div id="lamp-controls" hidden>
+      <div class="light">
+        <button type="button" data-press="Semicolon">Left (;)</button><button type="button" data-press="Quote">Right (')</button>
+        <button type="button" data-press="Digit5">Nearer (5)</button><button type="button" data-press="Digit6">Farther (6)</button>
+        <button type="button" data-press="Digit9">Lower (9)</button><button type="button" data-press="Digit0">Higher (0)</button>
+      </div>
+      <p><span id="lamp-place"></span> <button type="button" data-press="KeyL">Back beside the object (L)</button></p>
+    </div>
     ${switches(SWITCHES.slice(0, 3))}
   </fieldset>
   <fieldset><legend>What is drawn</legend>
@@ -146,6 +160,8 @@ export function renderStage(main) {
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
     b.addEventListener('click', e => { if (e.detail === 0) { key('keydown', b.dataset.hold); held(b.dataset.hold, true); setTimeout(up, 250); } });
   });
+  // The page has one key for both ways (K); the radio shows what the page reports back.
+  main.querySelectorAll('[name="light-source"]').forEach(r => r.addEventListener('change', () => press('KeyK')));
   main.querySelector('.panel').addEventListener('change', e => {
     const id = e.target.dataset.switch, on = e.target.checked;
     if (!id) return;
@@ -302,12 +318,22 @@ function update(s) {
   const [compass, height] = state.turn ?? [0, 0];
   document.getElementById('turn').textContent = compass || height
     ? `Turned ${Math.abs(compass)}° ${compass < 0 ? 'left' : 'right'}, ${height >= 0 ? '+' : ''}${height}° in height.` : 'The scene’s own light.';
+  const lamp = state.setup?.light === 'lamp';
+  document.querySelector(`[name="light-source"][value="${lamp ? 'lamp' : 'sun'}"]`).checked = true;
+  document.getElementById('sun-controls').hidden = lamp;
+  document.getElementById('lamp-controls').hidden = !lamp;
+  if (lamp) {
+    const [x, z, height] = state.setup.lamp;
+    document.getElementById('lamp-place').textContent =
+      `Lamp ${Math.abs(x).toFixed(1)} m ${x < 0 ? 'left' : 'right'}, ${z.toFixed(1)} m away, ${height.toFixed(1)} m high.`;
+  }
   const sw = state.switches ?? {}, plain = Object.entries(PLAIN).every(([k, v]) => sw[k] === v);
   const set = (id, checked, disabled = false) => {
     const box = Object.assign(document.querySelector(`[data-switch="${id}"]`), { checked, disabled });
     const [, , hint, off] = SWITCHES.find(x => x[0] === id);
     box.parentElement.querySelector('span').textContent = disabled ? off
-      : id === 'occlusion' && state.occlusion_test === 'rows' ? 'From the estimated depth, compared by ground row.' : hint;
+      : id === 'occlusion' && state.occlusion_test === 'rows' ? 'From the estimated depth, compared by ground row.'
+      : id === 'bgrelight' && lamp ? 'Lit by the lamp where the background has surface data.' : hint;
   };
   set('shadow', sw.shadow !== '0');
   set('occlusion', state.occlusion, !state.depth_available);

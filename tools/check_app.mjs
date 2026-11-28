@@ -217,6 +217,78 @@ if (opt.shots) {
     await page.waitForTimeout(300);
     if (id === 'bgrelight') await page.click('[data-press="KeyL"]');
   }
+  // The lamp (plan 051). pixels() holds the page's clock, so its own reports stop: after each click wait for the Stage to
+  // show the mode the page reported (K and the lamp keys report at once) before using the lamp's buttons.
+  const lampShown = on => page.waitForFunction(on => document.querySelector('[name="light-source"][value="lamp"]').checked === on
+    && document.getElementById('lamp-controls').hidden === !on && document.getElementById('sun-controls').hidden === on, on, { timeout: 5000 });
+  const lampAt = x => f().waitForFunction(x => Math.abs(window.setup.lamp[0] - x) < 1e-6, x, { timeout: 5000 });
+  const press = async (code, n) => { for (let k = 0; k < n; k++) await f().evaluate(c => dispatchEvent(new KeyboardEvent('keydown', { code: c })), code); };
+  const toggle = async id => { await page.click(`[data-switch="${id}"]`); await page.waitForTimeout(300); };
+  // Frame 60 with the object at walk position 60: mean brightness of the strip over the object (columns fu -/+ 0.15 H, its
+  // left and right halves), and the mean column of the pixels darker by more than 4 levels than the picture before this one.
+  const view = () => f().evaluate(async () => {
+    await window.idle();
+    await window.renderFrame(60);
+    const v = document.getElementById('view'), c = new OffscreenCanvas(v.width, v.height), g = c.getContext('2d');
+    g.drawImage(v, 0, 0);
+    const d = g.getImageData(0, 0, v.width, v.height).data, W = v.width, prev = window.lastView;
+    window.lastView = d;
+    const [fu, fv] = window.project(state.x, 0, state.z), top = window.project(state.x, setup.object_height, state.z)[1], H = fv - top;
+    const mean = (x0, x1) => { let s = 0, n = 0;
+      for (let y = Math.round(top); y < Math.round(fv); y++) for (let x = Math.round(x0); x < Math.round(x1); x++) { const k = 4 * (y * W + x); s += d[k] + d[k + 1] + d[k + 2]; n++; }
+      return s / n / 3; };
+    let sx = 0, n = 0;
+    if (prev) for (let k = 0; k < d.length; k += 4) if (prev[k] + prev[k + 1] + prev[k + 2] - d[k] - d[k + 1] - d[k + 2] > 12) { sx += (k / 4) % W; n++; }
+    return { fu, x: state.x, strip: mean(fu - 0.15 * H, fu + 0.15 * H), side: mean(fu - 0.15 * H, fu) - mean(fu, fu + 0.15 * H), shadowColumn: n ? sx / n : null };
+  });
+  { const sun = await pixels(page);
+    await page.click('[name="light-source"][value="lamp"]');
+    await lampShown(true);
+    check(sun !== await pixels(page), `the Lamp segment switches to the lamp and changes the picture; the Stage says "${await page.textContent('#lamp-place')}"`);
+    await toggle('shadow'); await toggle('bgrelight');
+    const far = await view(), x0 = await f().evaluate(() => window.setup.lamp[0]);
+    for (let k = 0; k < 6; k++) await page.click('#lamp-controls [data-press="Quote"]');
+    await lampAt(x0 + 1.5);
+    const near = await view();
+    check(near.strip > far.strip, `the lamp moved from 1.5 m left of the object to in front of it brightens the object (strip ${far.strip.toFixed(1)} -> ${near.strip.toFixed(1)})`);
+    // Per pixel: an object with normals; the lamp 1.5 m left, then 1.5 m right (the same distance, so the same ambient part).
+    await f().evaluate(() => window.switchTo('lawn-sunmove-v1', 'park-v1'));
+    await view();
+    await press('KeyL', 1);
+    const xl = await f().evaluate(() => window.setup.lamp[0]), left = await view();
+    await press('Quote', 12);
+    await lampAt(xl + 3);
+    const right = await view();
+    check(left.side > right.side, `lit per pixel: the object's left half minus its right half is ${left.side.toFixed(1)} with the lamp left, ${right.side.toFixed(1)} with it right`);
+    await f().evaluate(() => window.switchTo('park-v1', 'park-v1'));
+    // The shadow turns away from the lamp: shadow on minus shadow off, the lamp at its start (left), then 1.5 m right.
+    await page.click('#lamp-controls [data-press="KeyL"]');
+    await view(); await toggle('shadow');
+    const sl = await view(), xs = await f().evaluate(() => window.setup.lamp[0]);
+    await toggle('shadow');
+    for (let k = 0; k < 12; k++) await page.click('#lamp-controls [data-press="Quote"]');
+    await lampAt(xs + 3);
+    await view(); await toggle('shadow');
+    const sr = await view();
+    check(sl.shadowColumn > sl.fu && sr.shadowColumn < sr.fu, `the object's shadow falls away from the lamp: mean column ${sl.shadowColumn?.toFixed(0)} with the lamp left, ${sr.shadowColumn?.toFixed(0)} with it right (foot ${sl.fu.toFixed(0)})`);
+    await toggle('bgrelight');
+    // Saving in Lamp mode keeps the sun: turn it in height, then Lamp, then Save; sun, turn and picture stay.
+    await page.click('[name="light-source"][value="sun"]');
+    await lampShown(false);
+    for (let k = 0; k < 3; k++) await page.click('#sun-controls [data-press="Digit0"]');
+    await page.click('[name="light-source"][value="lamp"]');
+    await lampShown(true);
+    const keep = () => f().evaluate(() => JSON.stringify(window.setup.sun)), turn0 = await page.textContent('#turn'), sun0 = await keep(), lamp0 = await pixels(page);
+    await page.$eval('#save', b => b.click());  // inside the closed Set-up section
+    await page.waitForTimeout(300);
+    check(await keep() === sun0 && await page.textContent('#turn') === turn0 && await pixels(page) === lamp0 && turn0.startsWith('Turned'),
+      `saving with the lamp leaves the sun, its turn ("${turn0}") and the picture as they were`);
+    await page.click('[name="light-source"][value="sun"]');
+    await lampShown(false);
+    await page.click('#sun-controls [data-press="KeyL"]');
+    await page.evaluate(() => { document.getElementById('saved').hidden = true; });
+    await f().evaluate(() => localStorage.clear());  // the lamp saved above must not reach the checks below
+  }
   // The light switch acts only where the light changes: the cloud clip.
   await page.selectOption('#pick-bg', 'lawn-cloud-v1');
   await landed(page);
