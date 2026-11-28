@@ -1,5 +1,6 @@
 // The live page: one WebGL 2 fragment shader draws the background from the background clip's atlas video
 // (the only clock) and the object and its shadow from the object clip's sheet of pictures.
+import * as vc from './camera.js';
 const params = new URLSearchParams(location.search);
 // ?embed=1: the page inside the studio client (app/): only the picture; the parent sends keys and reads `state` messages.
 const embed = params.get('embed') === '1';
@@ -48,6 +49,9 @@ const LIMITS = { x: [-6, 6], z: [4, 30] };
 
 const state = { x: 0, z: 8 };
 window.state = state;
+// The virtual camera (?camera=move, web/camera.js): offset x, z in metres, units fixed when it goes home (cameraHome).
+const view = { on: false, zoom: 1, x: 0, z: 0, units: null };
+window.camera = view;
 let bg = null, obj = null;  // the loaded background and object, see loadBackground and loadObject
 let setup = null;  // the values in use for this pair, see loadSetup
 
@@ -65,7 +69,8 @@ function rayAt(u, v) {
   const p = (u - cam.cx) / cam.f, q = (v - cam.cy) / cam.f;
   return [p, q * Math.cos(theta) + Math.sin(theta), Math.cos(theta) - q * Math.sin(theta)];
 }
-window.project = (X, Y, Z) => toScreen(X, Y, Z).slice(0, 2);  // tools/occlusion_pass.mjs, tools/capture users
+window.project = (X, Y, Z) => toScreen(X, Y, Z).slice(0, 2);
+const camNow = () => ({ ...camera(), W: bg.clip.width, H: bg.clip.height });  // for web/camera.js  // tools/occlusion_pass.mjs, tools/capture users
 window.rayAt = rayAt;
 
 const FRAG = `#version 300 es
@@ -96,6 +101,11 @@ uniform sampler2D gdepth, gnormal, litTex;
 uniform bool litPass, bgRelit;
 uniform float gInvZcMax;
 uniform vec3 bgSunDir, bgSky, bgSunK;                 // the clip's own sun at this frame; sky and sun parts, linear
+// The virtual camera (?camera=move, web/camera.js): the filmed one moved by camOff = (X, Z) metres and zoomed; the
+// background is the ground and an upright backdrop at Z = zWall. Off: zoom 1 and camOff (0, 0).
+uniform bool camOn;
+uniform float zoom, zWall;
+uniform vec2 camOff;
 out vec4 outColor;
 
 // Bilinear lookup inside one atlas rectangle, clamped so the filter never reads across its border.
@@ -126,13 +136,27 @@ vec3 toScreen(vec3 P) {
   float yc = (h - P.y) * cosT - P.z * sinT, zc = (h - P.y) * sinT + P.z * cosT;
   return vec3(c + f * vec2(P.x, yc) / zc, zc);
 }
-vec3 rayAt(vec2 px) {
+vec3 rayAt(vec2 px, float f) {  // f: the virtual camera's zoom * f for its own pixels
   float p = (px.x - c.x) / f, q = (px.y - c.y) / f;
   return vec3(p, q * cosT + sinT, cosT - q * sinT);
 }
 
-// The background (plate) pixel that screen pixel px shows: the same pixel while the camera is the filmed one.
-vec2 platePixel(vec2 px) { return px; }
+// The background (plate) pixel that screen pixel px shows: the same pixel while the camera is the filmed one. Moved:
+// the view's ray meets the nearer of the ground and the backdrop (inverse distances w), projected into the filmed camera.
+// valid: that spot was filmed (in front of the filmed camera and inside its picture).
+vec2 platePixel(vec2 px, out bool valid) {
+  valid = true;
+  if (!camOn) return px;
+  float fv = zoom * f, p = (px.x - c.x) / fv, q = (px.y - c.y) / fv;
+  float down = q * cosT + sinT, fwd = cosT - q * sinT;
+  float w = max(max(down / h, fwd / (zWall - camOff.y)), 0.0);
+  float qz = 1.0 + w * camOff.y * cosT;
+  valid = qz > 1e-6;
+  if (!valid) return px;
+  vec2 s = c + f * vec2(p + w * camOff.x, q - w * camOff.y * sinT) / qz;
+  valid = all(greaterThanEqual(s, vec2(0.0))) && all(lessThanEqual(s, bgRect.zw));
+  return s;
+}
 
 // The light pass's result at plate pixel s (v down; the texture is y up, one texel per 2 x 2 pixels).
 vec4 litAt(vec2 s) { return texture(litTex, vec2(s.x, bgRect.w - s.y) / bgRect.zw); }
@@ -167,7 +191,7 @@ vec4 lightPass(vec2 px) {
   if (e.a == 0.0) return vec4(0.0, 0.0, 1.0, 1.0);
   vec3 n = normalize(e.rgb * 2.0 - 1.0);
   float zc = gzc(ivec2(px));
-  vec3 r = rayAt(px), P = vec3(zc * r.x, h - zc * r.y, zc * r.z);
+  vec3 r = rayAt(px, f), P = vec3(zc * r.x, h - zc * r.y, zc * r.z);
   float litNew = litFrom(P, n, sunDir), litOld = litFrom(P, n, bgSunDir);
   return vec4(max(0.0, dot(n, sunDir)) * litNew, max(0.0, dot(n, bgSunDir)) * litOld, litNew, litOld);
 }
@@ -176,7 +200,7 @@ vec4 lightPass(vec2 px) {
 // on the ground a shadow the march finds counts only where the picture really is dark (gnormal's alpha: brightness over
 // the lit ground's, the gbuffer stage). Monocular depth finds shadows that are not there; those would be brightened.
 vec3 oldSun(vec2 px, vec4 lp, out vec3 lit) {
-  vec4 e = texelFetch(gnormal, ivec2(px), 0);
+  vec4 e = texelFetch(gnormal, clamp(ivec2(px), ivec2(0), textureSize(gnormal, 0) - 1), 0);  // px may be exactly W or H
   lit = vec3(lp.a);
   if (e.g < 0.999 || abs(e.r - 128.0 / 255.0) > 0.002) return vec3(lp.g);  // not ground
   float cosOld = max(bgSunDir.y, 0.0);
@@ -192,18 +216,21 @@ void main() {
   if (litPass) { outColor = lightPass(vec2(gl_FragCoord.x * 2.0, bgRect.w - gl_FragCoord.y * 2.0)); return; }  // half size
   if (showCode) { outColor = atlasAt(codeRect, px); return; }
   if (floor(px.y) == floor(horizonRow)) { outColor = vec4(1.0, 0.2, 0.2, 1.0); return; }
-  vec2 src = platePixel(px);  // the background pixel this pixel shows
-  vec3 bg = atlasAt(bgRect, src).rgb;
+  bool valid;
+  vec2 src = platePixel(px, valid);  // the background pixel this pixel shows
+  ivec2 si = clamp(ivec2(src), ivec2(0), textureSize(depth, 0) - 1);  // a valid src may be exactly W or H
+  vec3 bg = valid ? atlasAt(bgRect, src).rgb : vec3(0.0);  // never filmed: black
   vec4 lp = vec4(0.0, 0.0, 1.0, 1.0);  // this pixel's light pass
-  if (bgRelit) {  // picture x shading(user's light) / shading(clip's light), in linear values; exactly 1 when they agree
+  if (bgRelit && valid) {  // picture x shading(user's light) / shading(clip's light), in linear values; exactly 1 when they agree
     lp = litAt(src);
     vec3 litOld, ratio = clamp((bgSky + bgSunK * lp.r) / (bgSky + bgSunK * oldSun(src, lp, litOld)), 0.4, 2.5);
     bg = pow(pow(bg, vec3(2.2)) * ratio, vec3(1.0 / 2.2));
   }
   if (!showObject) { outColor = vec4(bg, 1.0); return; }
 
-  vec3 r = rayAt(px);
+  vec3 r = rayAt(px, zoom * f);  // the view's ray
   float p = r.x, down = r.y, fwd = r.z;
+  vec3 rs = rayAt(src, f);  // the filmed camera's ray through the background pixel: its ground point, for shadow and hiding
 
   // Occlusion (web/README.md): the background's zc against the object's one zc, softened over a band proportional to depth.
   // ground: 1 where the background is the ground itself, which never hides the object and does take its shadow.
@@ -213,20 +240,21 @@ void main() {
   float vo = foot3.y;  // the object's foot row on screen
   // band: 3 rows, or 1 % of the distance to the horizon where one row is many metres (prep/README.md, Ground rows for occlusion)
   float bo = max(3.0, 0.01 * (vo - horizon));
-  if (useRows) {  // the ground-row test: rows against rows, no camera needed (0: beyond the ground, never hides)
-    vec4 d = texelFetch(depth, ivec2(src), 0);
+  if (!valid) ground = 0.0;  // nothing there hides the object
+  else if (useRows) {  // the ground-row test: rows against rows, no camera needed (0: beyond the ground, never hides)
+    vec4 d = texelFetch(depth, si, 0);
     float v = d.r * 65280.0 + d.g * 255.0, rg = v == 0.0 ? -1e6 : (v - 1.0) / rowsScale;
     float bp = max(3.0, 0.01 * (src.y - horizon));
     ground = 1.0 - smoothstep(bp, 2.0 * bp, abs(rg - src.y));
     inFront = smoothstep(-bo, bo, vo - rg);
   } else if (useDepth) {
-    vec4 d = texelFetch(depth, ivec2(src), 0);
+    vec4 d = texelFetch(depth, si, 0);
     float zb = 1.0 / max((d.r * 65280.0 + d.g * 255.0) / 65535.0 * invZcMax, 1e-10);
-    float zg = down > 0.0 ? h / down : 1e10;
+    float zg = rs.y > 0.0 ? h / rs.y : 1e10;
     ground = 1.0 - smoothstep(band, 2.0 * band, abs(zb - zg) / zg);
     inFront = smoothstep(-band * zo, band * zo, zb - zo);
   }
-  if (useMovers) {  // a moving thing shows here: the same row test with its ground row; it is not ground (no shadow on it)
+  if (useMovers && valid) {  // a moving thing shows here: the same row test with its ground row; it is not ground (no shadow on it)
     float g = texelFetch(atlas, ivec2(moversRect.xy + min(floor(src / moversScale), moversRect.zw - 1.0)), 0).g * 255.0;
     if (g >= 0.5 * moversCode.x) {
       ground = 0.0;
@@ -234,9 +262,9 @@ void main() {
     }
   }
 
-  if (down > 0.0) {  // the pixel shows the ground at (gx, gz)
-    float t = h / down;
-    vec2 ay = inverse(sunCard) * (vec2(t * p, t * fwd) - pos);  // the shadow's card faces the sun
+  if (valid && rs.y > 0.0) {  // the background pixel shows the ground at (gx, gz)
+    float t = h / rs.y;
+    vec2 ay = inverse(sunCard) * (vec2(t * rs.x, t * rs.z) - pos);  // the shadow's card faces the sun
     float a = ay.x, y = ay.y;
     float d = 2.0 / ppm + 0.01 * max(y, 0.0), s = 0.0;  // soft edge: 3 x 3 samples, spread grows with height (0.01 tuned)
     for (int i = -1; i <= 1; i++)
@@ -244,12 +272,13 @@ void main() {
     bg *= mix(vec3(1.0), shadowRatio, ground * s / 9.0 * lp.b);  // no second shadow inside the background's own
   }
 
-  float t = pos.y / fwd;  // hit the card plane Z = pos.y
-  vec2 ay = vec2(t * p - pos.x, h - t * down);
+  vec2 rel = pos - camOff;  // the object seen from the view's camera
+  float t = rel.y / fwd;  // hit the card plane Z = pos.y
+  vec2 ay = vec2(t * p - rel.x, h - t * down);
   vec4 o = objectAt(ay);
   if (hardMask) o = o.a >= 0.5 ? vec4(o.rgb / o.a, 1.0) : vec4(0.0);  // colour is premultiplied: undo it
   o *= max(inFront, ground);
-  vec2 fp = clamp(platePixel(foot3.xy), vec2(0.5), bgRect.zw - 0.5);
+  vec2 fp = clamp(foot3.xy, vec2(0.5), bgRect.zw - 0.5);  // already a background pixel: the filmed camera's foot
   // The object dims where the user's light puts its foot into a shadow of the background (never brightens); not when the
   // foot is hidden behind something, whose light is not the ground's.
   if (bgRelit && texelFetch(gnormal, ivec2(fp), 0).g > 0.999) {
@@ -510,6 +539,8 @@ async function loadBackground(name) {
     gl.uniform3f(u('moversCode'), movers.row_code.offset, movers.row_code.span, movers.row_code.rows);
   }
   bg.rowsAvailable = rows?.rows_ok === true;
+  view.on = params.get('camera') === 'move';  // home and units come later, in switchTo (cameraHome)
+  view.zoom = view.on ? 1.2 : 1;
   for (const t of gbTex) gl.deleteTexture(t);
   gbTex = gbBitmaps ? gbBitmaps.map((bitmap, k) => textureFrom(bitmap, 4 + k)) : [];
   if (gb) gl.uniform1f(u('gInvZcMax'), gb.inv_zc_max);
@@ -578,7 +609,7 @@ function setShadow([dx, dy, dz], shadow) {
   gl.uniform3fv(u('shadowRatio'), params.get('shadow') === '0' ? [1, 1, 1] : shadow);  // ?shadow=0: no cast shadow
 }
 
-// The user's light turn (keys ; ' 9 0, L resets): compass and height change in degrees, on top of the clip's light.
+// The user's light turn (keys ; ' 9 0, U resets): compass and height change in degrees, on top of the clip's light.
 const [turnCompass = 0, turnHeight = 0] = (params.get('turn') ?? '').split(',').map(v => +v || 0);  // ?turn=90,0
 let turn = [turnCompass, turnHeight];
 const turned = sun => {
@@ -633,6 +664,11 @@ function setLightAt(i) {
 }
 gl.uniform1f(u('horizonRow'), -1e6);
 
+// The virtual camera goes home; its units of a move come from this set-up and the object's place.
+function cameraHome() {
+  view.x = view.z = 0;
+  view.units = view.on ? vc.units(camNow(), view.zoom, state.z) : null;
+}
 const horizon = () => bg.clip.camera.cy - setup.f * Math.tan(setup.theta_deg * Math.PI / 180);
 const thetaFor = (row, f) => Math.atan((bg.clip.camera.cy - row) / f) * 180 / Math.PI;
 const toSun = (az, el) => [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
@@ -697,7 +733,8 @@ document.querySelector('#save button').addEventListener('click', e => {
 document.getElementById('help').textContent = 'Set-up keys (Shift: ten times smaller steps): ' +
   Object.values(SETUP_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') +
   ' | P save | R back to the estimates | Light keys: ' +
-  Object.values(LIGHT_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') + ' | L back to the clip\'s light';
+  Object.values(LIGHT_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') + ' | U back to the clip\'s light' +
+  ' | Camera (?camera=move): I forward | K back | J left | L right | C home';
 
 // Switches run one after another, so ten quick key presses cannot load two clips at once.
 // `wanted` is the last requested pair, so each press moves on from it, not from the pair still loading.
@@ -722,6 +759,7 @@ function switchTo(objName, bgName, reload = false) {  // reload: the same backgr
       const [fu, fv] = project(state.x, 0, state.z);
       if (!(fu >= 0 && fu < bg.clip.width && fv >= 0 && fv < bg.clip.height))
         Object.assign(state, bg.track ? { x: bg.track[0].x, z: bg.track[0].z } : { x: 0, z: 8 });
+      cameraHome();
       if (!capturing) {
         frameHandle = video.requestVideoFrameCallback(onVideoFrame);
         await video.play();
@@ -772,13 +810,18 @@ function draw(index) {
   const s = obj.sheet, k = index % s.frames;
   gl.uniform4f(u('objRect'), (k % s.columns) * s.tile, Math.floor(k / s.columns) * s.tile, s.tile, s.tile);
   gl.uniform2f(u('pos'), state.x, state.z);
-  gl.uniform1f(u('horizonRow'), performance.now() < horizonUntil ? horizon() : -1e6);
+  const cy = bg.clip.camera.cy;
+  gl.uniform1f(u('horizonRow'), performance.now() >= horizonUntil ? -1e6 : view.on ? cy + view.zoom * (horizon() - cy) : horizon());
+  gl.uniform1i(u('camOn'), view.on ? 1 : 0);
+  gl.uniform1f(u('zoom'), view.zoom);
+  gl.uniform2f(u('camOff'), view.x, view.z);
+  gl.uniform1f(u('zWall'), view.on ? vc.wall(view.units, state.z) : 1);
   gl.uniform1i(u('showCode'), 0);
   const relit = bg.light || turn[0] || turn[1];
   gl.uniform1i(u('relit'), relit ? 1 : 0);
   if (relit) setLightAt(index);
   else {
-    setShadow(setup.sun, setup.shadow);  // after L, back to exactly the uniforms the set-up gives
+    setShadow(setup.sun, setup.shadow);  // after U, back to exactly the uniforms the set-up gives
     gl.uniform1i(u('bgRelit'), 0);
   }
   gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -814,7 +857,8 @@ addEventListener('keydown', e => {  // e.code names the physical key, so any key
     showInfo();
   }
   if (e.repeat) return keys.add(e.code);
-  if (e.code === 'KeyL' && setup) { setTurn(0, 0); showInfo(); }
+  if (e.code === 'KeyU' && setup) { setTurn(0, 0); showInfo(); }
+  if (e.code === 'KeyC' && view.on) { view.x = view.z = 0; showInfo(); }
   if (e.code === 'KeyP' && setup) save();
   if (e.code === 'KeyR' && setup) { setSetup(estimated()); setTurn(0, 0); showInfo(); }
   if (e.code === 'KeyH') { overlay.hidden = !overlay.hidden; showInfo(); }
@@ -832,13 +876,17 @@ function move(dt) {
   const len = Math.hypot(mx, mz) || 1;  // two keys held: same speed as one
   state.x = clamp(state.x + mx / len * SPEED * dt, LIMITS.x);
   state.z = clamp(state.z + mz / len * SPEED * dt, LIMITS.z);
+  if (!view.on) return;  // the object walks first, then the camera (I K J L) moves within limits that follow it
+  const cam = camNow();
+  state.z = clamp(state.z, vc.objectZ(cam, view.units, view.z, LIMITS.z));
+  [view.x, view.z] = vc.step(cam, view.units, [view.x, view.z], k('KeyL') - k('KeyJ'), k('KeyI') - k('KeyK'), dt, state.z);
 }
 
 const fpsWindow = [];
 function showInfo() {
   if (overlay.hidden || !bg || !obj) return;
   const ms = fpsWindow.reduce((a, b) => a + b, 0) / fpsWindow.length;
-  const [fu, fv] = project(state.x, 0, state.z);
+  const foot = vc.footPixel(camNow(), view.zoom, [state.x, state.z], [view.x, view.z]), [fu, fv] = [foot.u, foot.v];
   const s1 = obj.clip.sun, s2 = bg.clip.sun;
   const angle = s1 && s2 ? `sun angle object to background ${(Math.acos(Math.min(1, (s1[0] * s2[0] + s1[1] * s2[1] + s1[2] * s2[2]) /
                            (Math.hypot(...s1) * Math.hypot(...s2)))) * 180 / Math.PI).toFixed(1)} deg` : 'sun angle unknown';
@@ -860,7 +908,8 @@ foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
 ${angle}${prepared}${shadowLine}${lightLine}${bgLine}${obj.normalsNote ? '\nnote: ' + obj.normalsNote : ''}${obj.live ? `\nlive object: ${obj.live.source}, method ${obj.live.method}, ${obj.live.found ? `height ${(obj.clip.tile.px_per_m * obj.clip.object_height).toFixed(1)} tile px` : 'not found yet'}` : ''}
 horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
 object height ${setup.object_height.toFixed(3)} m  (H / h ${(setup.object_height / bg.clip.camera.h).toFixed(4)})
-${turn[0] || turn[1] ? `light turned ${turn[0].toFixed(1)} deg, height ${turn[1].toFixed(1)} deg (L resets)  ` : ''}${bg.light?.[0]?.sun ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
+${turn[0] || turn[1] ? `light turned ${turn[0].toFixed(1)} deg, height ${turn[1].toFixed(1)} deg (U resets)  ` : ''}${bg.light?.[0]?.sun ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}${view.on ?
+  `\ncamera moved right ${(view.x / view.units.side).toFixed(3)}, forward ${(view.z / view.units.D0).toFixed(3)} (fractions of the starting view; C home)` : ''}`;
 }
 
 // Benchmark: replay track.json for 600 presented video frames and time them, and the screen refreshes drawn meanwhile.
@@ -944,7 +993,7 @@ function onRefresh(now) {
   if (index === null) return;  // no frame of this background uploaded yet
   // Draw only when the picture would change: the canvas keeps the last one (preserveDrawingBuffer). Drawing on every
   // refresh with nothing new made video frames arrive late in headless runs (plan 016: 95th percentile 50 ms, not 33.4).
-  const drawn = [index, state.x, state.z, turn[0], turn[1], setup, obj, performance.now() < horizonUntil, liveFrame];
+  const drawn = [index, state.x, state.z, turn[0], turn[1], setup, obj, performance.now() < horizonUntil, liveFrame, view.on, view.x, view.z];
   if (lastDrawn && drawn.every((v, k) => v === lastDrawn[k])) return;
   lastDrawn = drawn;
 
@@ -973,7 +1022,8 @@ function report() {
     setup: setup && { horizon_row: horizon(), f: setup.f, object_height: setup.object_height, shadow: setup.shadow,
                       sun_default: setup.sun === DEFAULT_SUN, shadow_default: setup.shadow === DEFAULT_SHADOW,
                       sun_from: sunFrom(), sun_confidence: bg.clip.sun_confidence ?? null },
-    switches: Object.fromEntries(['shadow', 'mask', 'occlusion', 'light', 'bgrelight'].map(k => [k, params.get(k)])),
+    switches: Object.fromEntries(['shadow', 'mask', 'occlusion', 'light', 'bgrelight', 'camera'].map(k => [k, params.get(k)])),
+    camera: view.on ? { right: view.x / view.units.side, forward: view.z / view.units.D0, side: view.units.side, D0: view.units.D0 } : null,
     occlusion: !!depthTex, occlusion_test: bg?.occlusion ?? null, movers: bg?.movers ?? null, depth_available: !!bg?.settings?.depth || !!bg?.rowsAvailable, gbuffer: bg?.gbuffer ?? null,
     live: obj?.live ? { source: obj.live.source, method: obj.live.method, found: obj.live.found, stats: obj.live.keyer.stats?.() ?? null } : null,
     light: bg?.lightFile?.source === 'estimated' ? (bg.light ? 'estimated' : 'steady') : bg?.light ? 'render' : 'steady',

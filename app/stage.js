@@ -11,8 +11,8 @@ let loadedKey = null, keepPlace = null;  // what the frame was loaded with; the 
 // A switch: `want` is the pair last sent to the frame, `onScreen` the pair it shows, `phase` 'loading', 'shown' or 'failed'.
 // While the frame reloads (awaitLoad), reports from the page being replaced are ignored until the new one has loaded.
 let want = null, onScreen = null, phase = null, switchNo = 0, awaitLoad = false, loaded = false;
-const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Semicolon', 'Quote', 'Digit9', 'Digit0', 'KeyL',
-  'BracketLeft', 'BracketRight', 'Minus', 'Equal', 'Comma', 'Period', 'Digit7', 'Digit8', 'KeyP', 'KeyR']);
+const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Semicolon', 'Quote', 'Digit9', 'Digit0', 'KeyU',
+  'KeyI', 'KeyK', 'KeyJ', 'KeyL', 'KeyC', 'BracketLeft', 'BracketRight', 'Minus', 'Equal', 'Comma', 'Period', 'Digit7', 'Digit8', 'KeyP', 'KeyR']);
 
 function key(type, code, shiftKey = false) {
   const w = frame?.contentWindow;
@@ -60,6 +60,7 @@ const SWITCHES = [  // [id, label, hint, hint when the switch cannot act on this
   ['bgrelight', 'Background follows your light', 'Seen once you turn the light.', ''],
   ['occlusion', 'Hide behind things', 'From the depth picture.', 'This background has no depth for hiding.'],
   ['plain', 'Plain composite', 'The baseline: a hard-edged cut-out, nothing else.', ''],
+  ['camera', 'Move the camera (experiment)', 'I, K forward and back · J, L sideways · C home', ''],
 ];
 const switches = list => list.map(([id, label, hint]) => `<label class="switch"><input type="checkbox" data-switch="${id}"> ${label}<span>${hint}</span></label>`).join('');
 const PLAIN = { shadow: '0', mask: 'hard', occlusion: '0', light: 'off' };
@@ -115,11 +116,12 @@ export function renderStage(main) {
       <button type="button" data-press="Semicolon">Turn left (;)</button><button type="button" data-press="Quote">Turn right (')</button>
       <button type="button" data-press="Digit9">Lower (9)</button><button type="button" data-press="Digit0">Higher (0)</button>
     </div>
-    <p><span id="turn">The scene’s own light.</span> <button type="button" data-press="KeyL">Reset (L)</button></p>
+    <p><span id="turn">The scene’s own light.</span> <button type="button" data-press="KeyU">Reset (U)</button></p>
     ${switches(SWITCHES.slice(0, 3))}
   </fieldset>
   <fieldset><legend>What is drawn</legend>
     ${switches(SWITCHES.slice(3))}
+    <p class="small muted">Near upright things bend, and hiding is less reliable after a move.</p>
     <label class="switch"><input type="checkbox" id="reference"> Reference beside it<span id="ref-hint"></span></label>
   </fieldset>
   <details><summary>Set-up</summary>
@@ -152,7 +154,7 @@ export function renderStage(main) {
     if (id === 'plain' && on) beforePlain = Object.fromEntries(Object.keys(PLAIN).map(k => [k, state.switches?.[k] ?? null]));
     const values = id === 'plain' ? (on ? PLAIN : beforePlain)
       : { shadow: { shadow: on ? null : '0' }, occlusion: { occlusion: on ? '1' : '0' }, light: { light: on ? null : 'off' },
-          bgrelight: { bgrelight: on ? null : '0' } }[id];
+          bgrelight: { bgrelight: on ? null : '0' }, camera: { camera: on ? 'move' : null } }[id];
     frame.contentWindow.setSwitch?.(values);
   });
   main.querySelector('#reference').addEventListener('change', showReference);
@@ -314,6 +316,7 @@ function update(s) {
   set('light', sw.light !== 'off', state.light === 'steady' && sw.light !== 'off');
   set('bgrelight', sw.bgrelight !== '0');
   set('plain', plain);
+  set('camera', sw.camera === 'move');
   const su = state.setup, width = find('bg', state.bg)?.v.width;
   if (su) {
     document.getElementById('v-BracketLeft').textContent = `row ${Math.round(su.horizon_row)}`;
