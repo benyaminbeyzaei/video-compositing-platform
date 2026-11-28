@@ -36,4 +36,10 @@ done
 mkdir -p "$TORCH_HOME/hub/geocalib"
 [ -e "$TORCH_HOME/hub/geocalib/pinhole.tar" ] || curl -fL -o "$TORCH_HOME/hub/geocalib/pinhole.tar" \
     https://github.com/cvg/GeoCalib/releases/download/v1.0/geocalib-pinhole.tar
+# The V-JEPA camera head (prep/camera/vjepa_head.py): the official code at a pinned commit and the ViT-B checkpoint (1.66 GB)
+V="$TORCH_HOME/vjepa2" CK="$TORCH_HOME/hub/checkpoints/vjepa2_1_vitb_dist_vitG_384.pt"
+[ -d "$V" ] || git clone https://github.com/facebookresearch/vjepa2 "$V"
+git -C "$V" checkout -q 204698b45b3712590f06245fbfba32d3be539812
+[ -e "$CK" ] || curl -fL -o "$CK" https://dl.fbaipublicfiles.com/vjepa2/vjepa2_1_vitb_dist_vitG_384.pt
+echo "848a77c33cc9e6649ed2119c9bea1e2c569bcdab9539ff3e7c02ccc2959ddf4d  $CK" | sha256sum -c -
 echo "environment $ENV ready; weights in $HF_HOME and $TORCH_HOME"
