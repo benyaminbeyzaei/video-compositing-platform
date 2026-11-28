@@ -65,7 +65,7 @@ def test_methods_on_two_frames():
     for name, parts in [("normals_inflate", {"normals_ms", "pack_ms"}), ("normals_model", {"model_ms", "normals_ms", "pack_ms"})]:
         m = load_method(name)
         info = m.open({"half": False})  # half precision is for the GPU
-        assert info["normals"] is True and info["object_height"] > 0, info
+        assert info["panels"] == ["colour", "alpha", "normals"] and info["object_height"] > 0, info
         for t in (0, 1 / 30):
             picture, timings = m.step(t, [])
             assert picture.shape == (512, 1536, 3) and picture.dtype == np.uint8 and set(timings) == parts, (picture.shape, timings)

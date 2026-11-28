@@ -8,6 +8,7 @@ from PIL import Image
 VERSION = 1
 KIND = 'object_layer'
 FPS = 30
+OPTIONS = ('clip',)
 frames = []
 
 
@@ -19,7 +20,7 @@ def open(request):
     if not paths:
         raise FileNotFoundError(f'{folder}: no object frames')
     frames[:] = [Image.open(p).convert('RGBA') for p in paths]
-    return {'object_height': json.loads((clip / 'clip.json').read_text())['object_height']}
+    return {'object_height': json.loads((clip / 'clip.json').read_text())['object_height'], 'panels': ['colour', 'alpha']}
 
 
 def step(t, keys):

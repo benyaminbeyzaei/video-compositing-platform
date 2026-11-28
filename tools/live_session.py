@@ -1,12 +1,13 @@
 """A live GPU session (live/README.md): one batch job runs live/server.py on a cluster GPU, reached through an SSH port forward.
 
-    .venv/bin/python tools/live_session.py start [--minutes 30] [--local]
+    .venv/bin/python tools/live_session.py start [--minutes 30] [--local] [--bg <name>]
     .venv/bin/python tools/live_session.py status
     .venv/bin/python tools/live_session.py stop
 
 start submits the job (live/session.sbatch) with the helper and ssh host from runtimes.local.json ("cluster": {"helper",
 "ssh_host", "live_tier"}: "paid", the default, or "free"), waits until it runs and connects; --local runs live/server.py on this machine's CPU instead, the same in every
-other way. The session's facts go to data/live/session.json, its token to data/live/token (readable only by you).
+other way. --bg <name> (a background as in the page's bg= address) copies its files for the methods (copy_background).
+The session's facts go to data/live/session.json, its token to data/live/token (readable only by you).
 """
 import argparse, json, os, shutil, signal, socket, subprocess, sys, time, urllib.request
 from pathlib import Path
@@ -152,7 +153,34 @@ def wait_for(check, seconds, what):
     raise RuntimeError(f'{what} did not come within {seconds} s')
 
 
-def start(minutes, local):
+BG_FILES = ('clip.json', 'camera.json', 'plate.png', 'atlas.mp4', 'movers/atlas.mp4')  # what the page reads, if present
+
+
+def background_folder(name):
+    """The folder of a background named as in the page's address: web/clips.json, then web/clips.local.json (the same name
+    wins later), as web/main.js reads them. A name alone means data/clips/<name>/."""
+    entries = {}
+    for f in (ROOT / 'web' / 'clips.json', ROOT / 'web' / 'clips.local.json'):
+        for e in json.loads(f.read_text()) if f.exists() else []:
+            e = {'name': e} if isinstance(e, str) else e
+            entries[e['name']] = e.get('path', f"data/clips/{e['name']}")
+    if name not in entries:
+        sys.exit(f'{name} is not in web/clips.json or web/clips.local.json')
+    return entries[name]
+
+
+def copy_background(name, dest):
+    """The background's BG_FILES that exist (symlinks followed) and background.json {"name", "source"} into dest."""
+    source = background_folder(name)
+    dest.mkdir(parents=True)
+    for f in BG_FILES:
+        if (ROOT / source / f).exists():
+            (dest / f).parent.mkdir(exist_ok=True)
+            shutil.copy(ROOT / source / f, dest / f)
+    (dest / 'background.json').write_text(json.dumps({'name': name, 'source': source}))
+
+
+def start(minutes, local, bg=None):
     st = status()
     if st['state'] not in ('none', 'ended'):
         sys.exit(f"a session is already {st['state']} ({st.get('job') or 'local'}): stop it first with tools/live_session.py stop")
@@ -163,17 +191,19 @@ def start(minutes, local):
         info_dir = LIVE / 'local'
         shutil.rmtree(info_dir, ignore_errors=True)
         info_dir.mkdir(parents=True)
+        if bg:
+            copy_background(bg, info_dir / 'background')
         log = (info_dir / 'server.log').open('w')
         p = subprocess.Popen([sys.executable, 'live/server.py', '--info-dir', str(info_dir), '--idle', str(IDLE_S),
-                              '--limit', str(minutes * 60)], cwd=ROOT, stdout=log, stderr=log, start_new_session=True)
+                              '--limit', str(minutes * 60), '--background', str(info_dir / 'background')], cwd=ROOT, stdout=log, stderr=log, start_new_session=True)
         s = {'mode': 'local', 'pid': p.pid, 'minutes': minutes, 'submitted': time.time()}
         write(s)
         info = json.loads(wait_for(lambda: (info_dir / 'info.json').exists() and (info_dir / 'info.json').read_text(), 30, 'the program'))
         write_token((info_dir / 'token').read_text())
         s.update(node=info['host'], port=info['port'], local_port=info['port'])
     else:
-        s = start_cluster(minutes)
-    s['started'] = time.time()
+        s = start_cluster(minutes, bg)
+    s.update(started=time.time(), bg=bg)
     write(s)  # status and the website work out the time left from it, even if no answer comes below
     h = wait_for(lambda: health(s), 30, 'an answer through the forward')
     s.update(gpu=h['gpu'], state='connected')
@@ -181,7 +211,7 @@ def start(minutes, local):
     print(f"connected: {h['gpu']} on {s['node']}, {minutes} min (ends after {IDLE_S // 60} min without a browser)")
 
 
-def start_cluster(minutes):
+def start_cluster(minutes, bg=None):
     _, ssh_host, tier = runtime()
     copy = LIVE / 'run'  # the job's copy: the program, the normals stage's code and the clips' object frames
     shutil.rmtree(copy, ignore_errors=True)
@@ -193,6 +223,8 @@ def start_cluster(minutes):
     for folder in (ROOT / 'data' / 'clips').glob('*/object'):
         shutil.copytree(folder, copy / folder.relative_to(ROOT))
         shutil.copy(folder.parent / 'clip.json', copy / folder.parent.relative_to(ROOT))
+    if bg:  # live/session.sbatch passes data/live/background, from the copy's root
+        copy_background(bg, copy / 'data' / 'live' / 'background')
     helper('sync', RUN, str(copy))
     job = helper('submit', RUN, 'live/session.sbatch', f'--time={minutes}', *TIERS[tier]).splitlines()[-1]
     s = {'mode': 'cluster', 'tier': tier, 'job': job, 'minutes': minutes, 'submitted': time.time(), 'state': 'queued'}
@@ -239,11 +271,12 @@ def main():
     a = sub.add_parser('start')
     a.add_argument('--minutes', type=int, default=30, help='time limit, 1 to 120 (default 30)')
     a.add_argument('--local', action='store_true', help="run the program on this machine's CPU")
+    a.add_argument('--bg', help="copy this background's files for the methods (a name as in the page's bg= address)")
     sub.add_parser('status')
     sub.add_parser('stop')
     args = p.parse_args()
     if args.cmd == 'start':
-        start(args.minutes, args.local)
+        start(args.minutes, args.local, args.bg)
     elif args.cmd == 'stop':
         stop()
     else:

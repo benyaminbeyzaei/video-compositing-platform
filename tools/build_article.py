@@ -385,19 +385,18 @@ def record_stream(folder, method=LIVE_METHOD, nth=4):
     (folder / 'picture.bin').write_bytes(data)
 
 
-def panel_order():
-    """Which panel the page reads as what: the panel(k, t) calls in web/live/remote.js's shader. Stops when they are not
-    there as expected, so the labels below can never disagree with the page."""
+LABELS = {'colour': 'colour (premultiplied)', 'alpha': 'mask', 'normals': 'surface directions'}
+
+
+def panel_order(hello):
+    """Which panel is what: the names in the method's hello, which web/live/remote.js binds by name. Stops when the page
+    does not bind these names, so the labels below can never disagree with the page."""
     src = (ROOT / 'web' / 'live' / 'remote.js').read_text()
-    found = {name: re.search(pattern, src) for name, pattern in (
-        ('colour (premultiplied)', r': panel\((\d)\.0, t\)\.rgb\)'), ('mask', r'float a = panel\((\d)\.0, t\)\.r;'),
-        ('surface directions', r'normals \? panel\((\d)\.0, t\)\.rgb \* a'))}
-    if not all(found.values()) or 'picture?.width !== 3 * picture?.height' not in src:
-        sys.exit('error: web/live/remote.js no longer reads three side-by-side panels as this script expects')
-    order = {int(m[1]): name for name, m in found.items()}
-    if sorted(order) != [0, 1, 2]:
-        sys.exit(f'error: web/live/remote.js reads panels {sorted(order)}, not 0, 1, 2')
-    return [order[k] for k in range(3)]
+    if "const KNOWN = ['colour', 'alpha', 'normals'];" not in src or 'names.indexOf(n)' not in src:
+        sys.exit('error: web/live/remote.js no longer binds the panels colour, alpha and normals by name as this script expects')
+    if sorted(hello.get('panels', [])) != sorted(LABELS):
+        sys.exit(f"error: the hello names the panels {hello.get('panels')}, not colour, alpha and normals")
+    return [LABELS[n] for n in hello['panels']]
 
 
 def stream_figures():
@@ -417,11 +416,12 @@ def stream_figures():
         finally:
             files.terminate()
         data = (folder / 'picture.bin').read_bytes()
+        hello = json.loads((folder / 'hello.json').read_text())
         composite = Image.open(folder / 'composite.png').convert('RGB')
     head, _, jpg = data.partition(b'\n')  # as web/live/remote.js cuts it: the first newline
     header = json.loads(head)
     picture = Image.open(io.BytesIO(jpg)).convert('RGB')
-    names = panel_order()
+    names = panel_order(hello)
     if picture.size != (len(names) * TILE, TILE):
         sys.exit(f'error: the stream picture is {picture.size[0]} x {picture.size[1]} px, not {len(names)} panels of {TILE} px')
     panels = [picture.crop((k * TILE, 0, (k + 1) * TILE, TILE)) for k in range(len(names))]
