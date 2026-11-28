@@ -653,7 +653,7 @@ function setLightAt(i) {
   gl.uniform3fv(u('sun'), sunPart.map((x, c) => obj.normals ? x * k[c] : 0));
   const lampOn = setup.light === 'lamp';
   if (lampOn) {  // the lamp in place of the sun: the same parts with k = 1 (a lamp's strength is constant) and its "cos" at the foot
-    const [lx, lz, ly] = setup.lamp, dF = Math.hypot(lx - state.x, ly, lz - state.z), cosF = Math.max(0, ly / dF) * fall(dF);
+    const [lx, lz, ly] = setup.lamp, dF = Math.hypot(lx - state.x, ly, lz - state.z), cosF = Math.max(0, ly / Math.max(dF, 0.001)) * fall(dF);  // a lamp at the foot: no NaN
     setShadow(sunDir, sunPart.map((x, c) => srgb(s[c] / (s[c] + x * cosF))));  // its card goes unused: the shader's lamp branch
     gl.uniform3fv(u('ambient'), sunPart.map((x, c) => (s[c] + x * cosF) / (1 + x * sun0[1])));
     gl.uniform3fv(u('sun'), sunPart.map(x => obj.normals ? x : 0));

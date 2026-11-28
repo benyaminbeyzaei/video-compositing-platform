@@ -17,6 +17,8 @@ def test_merge_rejects_other_text():
         merge({}, {"shadow": [1, 1, 1]})
 
 
-def test_merge_rejects_the_old_four_keys():
-    with pytest.raises(ValueError):
-        merge({}, {"setup": {k: SETUP[k] for k in ("theta_deg", "f", "sun", "shadow")}, "objects": {}})
+def test_merge_imports_an_old_four_key_export():
+    four = {k: SETUP[k] for k in ("theta_deg", "f", "sun", "shadow")}
+    old = {"shadow": [0.616, 0.667, 0.784], "objects": {"a": {"object_height": 1.0}}}
+    assert merge(old, {"setup": four, "objects": {"a": {"object_height": 1.5}}}) == {
+        "shadow": [0.616, 0.667, 0.784], "setup": {**four, "light": "sun", "lamp": None}, "objects": {"a": {"object_height": 1.5}}}

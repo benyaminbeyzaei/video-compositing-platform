@@ -261,6 +261,28 @@ if (opt.shots) {
     const right = await view();
     check(left.side > right.side, `lit per pixel: the object's left half minus its right half is ${left.side.toFixed(1)} with the lamp left, ${right.side.toFixed(1)} with it right`);
     await f().evaluate(() => window.switchTo('park-v1', 'park-v1'));
+    // A lamp exactly at the object's foot (zero height, zero distance): the light uniforms stay finite, the object is drawn.
+    const atFoot = await f().evaluate(async () => {
+      await window.idle();
+      await window.renderFrame(60);  // the object at walk position 60
+      window.setSetup({ ...window.setup, lamp: [state.x, state.z, 0] });
+      await window.renderFrame(60);
+      const v = document.getElementById('view'), gl = v.getContext('webgl2'), prog = gl.getParameter(gl.CURRENT_PROGRAM);
+      const values = ['ambient', 'sun', 'shadowRatio', 'lamp'].flatMap(n => [...gl.getUniform(prog, gl.getUniformLocation(prog, n))]);
+      const c = new OffscreenCanvas(v.width, v.height), g = c.getContext('2d');
+      g.drawImage(v, 0, 0);
+      const d = g.getImageData(0, 0, v.width, v.height).data;
+      const [fu, fv] = window.project(state.x, 0, state.z), top = window.project(state.x, setup.object_height, state.z)[1];
+      let black = 0, sum = 0;
+      for (let y = Math.round(top); y < Math.round(fv); y++) for (let x = Math.round(fu - 0.3 * (fv - top)); x < fu + 0.3 * (fv - top); x++) {
+        const k = 4 * (y * v.width + x), s = d[k] + d[k + 1] + d[k + 2];
+        if (s === 0) black++;
+        sum += s;
+      }
+      return { finite: values.every(Number.isFinite), black, sum };
+    });
+    check(atFoot.finite && atFoot.black === 0 && atFoot.sum > 0,
+      `a lamp at the object's foot: light uniforms finite (${atFoot.finite}), ${atFoot.black} black pixels over the object`);
     // The shadow turns away from the lamp: shadow on minus shadow off, the lamp at its start (left), then 1.5 m right.
     await page.click('#lamp-controls [data-press="KeyL"]');
     await view(); await toggle('shadow');
