@@ -1,7 +1,9 @@
 // Checks the studio client (app/) in Chrome. The server must already run (web/README.md), the catalogue be built.
 // Usage: node tools/check_app.mjs [--port 8000] [--shots data/out/app-shots]
 // Without --shots: the header (no selection text, no copy button, no Compare), keyboard use of the Library, the Configs view
-// (only camera and hiding scores), the Stage's controls, its W A S D keys and switches, switching configs on the Stage, and no
+// (only camera and hiding scores), the Stage's controls, its W A S D keys and switches, the virtual camera (I K J L C: report,
+// limits, the foot on the same ground after a move, home and off give back the same pictures, home after a background
+// switch, the frame rate with it off and on), switching configs on the Stage, and no
 // console errors or failed requests on any view; the header's GPU status on every view agrees with /api/live/status (served by tools/serve.py; a plain
 // file server has no such address and the header must say the back end is not running); with a connected GPU session
 // (tools/live_session.py start, --local will do), the Stage's Online (GPU) sources: an object streamed into the park, the two
@@ -64,6 +66,121 @@ const pixels = page => page.frames()[1].evaluate(async () => {
   g.drawImage(v, 0, 0);
   return g.getImageData(0, 0, v.width, v.height).data.reduce((a, b) => a + b, 0);
 });
+
+// The virtual camera on the Stage (web/README.md, Moving the camera). Fresh pages: window.renderFrame stops the page's
+// refresh loop (no movement, no fps) for the rest of that frame's life, so the held-key checks come before any picture.
+async function cameraChecks() {
+  const STAGE = '#stage/park-v1/park-v1/depthpro-dav2';
+  const page = await open(STAGE);
+  await stageReady(page);
+  await landed(page);
+  const f = () => page.frames()[1];
+  await page.evaluate(() => addEventListener('message', e => { if (e.data?.type === 'state') window.lastReport = e.data; }));
+  const report = () => page.evaluate(() => window.lastReport?.camera);
+  const focus = () => page.locator('body').click({ position: { x: 5, y: 300 } });
+  const fps = async () => {  // hold W for 3 s and read the frame rate the Stage shows
+    await focus();
+    await page.keyboard.down('KeyW'); await page.waitForTimeout(3000);
+    const text = await page.textContent('#pos');
+    await page.keyboard.up('KeyW');
+    return text.match(/(\d+) fps/)?.[1] ?? '–';
+  };
+  const fpsOff = await fps();
+  await page.click('[data-switch="camera"]');
+  await page.waitForFunction(() => window.lastReport?.camera, null, { timeout: 30000 });
+  const c0 = await report();
+  check(c0.right === 0 && c0.forward === 0 && Number.isFinite(c0.side) && c0.side > 0 && Number.isFinite(c0.D0) && c0.D0 > 0,
+    `the camera switch on: the camera at home, units side ${c0.side.toFixed(2)} m, forward ${c0.D0.toFixed(2)} m`);
+  for (const [key, part, [lo, hi]] of [['KeyL', 'right', [-0.3, 0.3]], ['KeyI', 'forward', [-0.5, 0.6]]]) {
+    await focus();
+    await page.keyboard.down(key);
+    await page.waitForFunction(p => window.lastReport?.camera?.[p] !== 0, part, { timeout: 5000 }).catch(() => {});
+    await page.keyboard.up(key);
+    const c = await report();
+    check(c[part] !== 0 && c[part] >= lo && c[part] <= hi, `${key} moves the camera ${part} ${c[part].toFixed(3)} of the starting view, inside ${lo} to ${hi}`);
+  }
+  const fpsOn = await fps();
+  console.log(`note Stage frame rate holding W: camera off ${fpsOff} fps, on ${fpsOn} fps`);
+  // Moved foot: the same ground stays under it. Picture B moved, picture A at home after C; shadow off, frame 60.
+  await page.click('[data-switch="shadow"]');
+  await page.waitForTimeout(300);
+  const grabSrc = `const v = document.getElementById('view'), c = new OffscreenCanvas(v.width, v.height), g = c.getContext('2d');
+    g.drawImage(v, 0, 0); return g.getImageData(0, 0, v.width, v.height).data;`;
+  await f().evaluate(async src => {
+    await window.idle();
+    const V = window.camera;
+    [V.x, V.z] = [0.15 * V.units.side, 0.2 * V.units.D0];
+    await window.renderFrame(60);
+    window.pictureB = { data: new Function(src)(), o: [V.x, V.z] };
+  }, grabSrc);
+  await focus();
+  await page.keyboard.press('KeyC');
+  const foot = await f().evaluate(async src => {
+    const vc = await import('/web/camera.js'), V = window.camera;
+    await window.renderFrame(60);
+    const A = new Function(src)(), B = window.pictureB.data, oB = window.pictureB.o;
+    const W = window.bg.clip.width, cam = { ...window.bg.clip.camera, theta_deg: window.setup.theta_deg, f: window.setup.f, W, H: window.bg.clip.height };
+    const pos = [window.state.x, window.state.z], at = (img, ft) => { const k = 4 * (Math.round(ft.v) * W + Math.round(ft.u)); return [0, 1, 2].map(i => img[k + i]); };
+    const diff = (a, b) => a.reduce((s, x, i) => s + Math.abs(x - b[i]), 0) / 3;
+    let same = 0, shifted = 0, n = 0;
+    for (const dz of [0.1, 0.2, 0.3]) for (const dx of [-0.2, 0, 0.2]) {
+      const g = [pos[0] + dx, pos[1] - dz], a = vc.footPixel(cam, V.zoom, g), b = vc.footPixel(cam, V.zoom, g, oB);
+      same += diff(at(A, a), at(B, b)); shifted += diff(at(A, a), at(B, a)); n++;
+    }
+    const fa = vc.footPixel(cam, V.zoom, pos), fb = vc.footPixel(cam, V.zoom, pos, oB);
+    return { home: [V.x, V.z], moved: Math.hypot(fa.u - fb.u, fa.v - fb.v), same: same / n, shifted: shifted / n };
+  }, grabSrc);
+  check(foot.home[0] === 0 && foot.home[1] === 0, 'C brings the camera home');
+  check(foot.moved >= 20 && foot.same <= 6 && foot.shifted >= 2 * foot.same,
+    `after a move the foot stands on the same ground: the foot moved ${foot.moved.toFixed(0)} px on screen, the ground around it differs by ${foot.same.toFixed(2)} at the same spots and ${foot.shifted.toFixed(2)} at the old screen places`);
+  await page.close();
+
+  // Restored pictures: C gives the at-home picture back, and the switch off the picture from before it was on.
+  const page2 = await open(STAGE);
+  await stageReady(page2);
+  await landed(page2);
+  const f2 = () => page2.frames()[1];
+  const store = name => f2().evaluate(async ([src, name]) => { await window.idle(); await window.renderFrame(60); window[name] = new Function(src)(); }, [grabSrc, name]);
+  const largest = (a, b) => f2().evaluate(([a, b]) => window[a].reduce((m, x, i) => Math.max(m, Math.abs(x - window[b][i])), 0), [a, b]);
+  await store('off0');
+  await page2.click('[data-switch="camera"]');
+  await f2().waitForFunction(() => window.camera.on, null, { timeout: 30000 });
+  await store('home0');
+  await f2().evaluate(() => { const V = window.camera; [V.x, V.z] = [-0.2 * V.units.side, 0.3 * V.units.D0]; });
+  await store('moved');
+  await page2.locator('body').click({ position: { x: 5, y: 300 } });
+  await page2.keyboard.press('KeyC');
+  await store('home1');
+  check(await largest('home0', 'home1') === 0 && await largest('home0', 'moved') > 0, 'C after a move gives the at-home picture back exactly');
+  await page2.click('[data-switch="camera"]');
+  await f2().waitForFunction(() => !window.camera.on, null, { timeout: 30000 });
+  await store('off1');
+  check(await largest('off0', 'off1') === 0, 'the camera switch off gives the picture from before it was on exactly');
+  // A background switch sends the camera home, with units from the new set-up; a place off the new picture takes the fallback.
+  await page2.click('[data-switch="camera"]');
+  await f2().waitForFunction(() => window.camera.on, null, { timeout: 30000 });
+  for (const [bgName, place] of [['depthpro-dav2.park-v1', null], ['park-v1', { x: 6, z: 4 }]]) {
+    const before = await f2().evaluate(p => { const V = window.camera; [V.x, V.z] = [0.1 * V.units.side, 0.1 * V.units.D0];
+      if (p) Object.assign(window.state, p); return { ...V.units, f: window.setup.f }; }, place);
+    const offPicture = place && await f2().evaluate(() => { const [u, v] = window.project(window.state.x, 0, window.state.z);
+      return !(u >= 0 && u < window.bg.clip.width && v >= 0 && v < window.bg.clip.height); });
+    await page2.selectOption('#pick-bg', bgName);
+    await landed(page2);
+    const after = await f2().evaluate(() => ({ x: window.camera.x, z: window.camera.z, ...window.camera.units, f: window.setup.f, state: { ...window.state } }));
+    check(after.x === 0 && after.z === 0 && Number.isFinite(after.side) && Number.isFinite(after.D0) && after.zStart === after.state.z
+      && (place ? offPicture && (after.state.x !== place.x || after.state.z !== place.z) : after.f !== before.f && after.side !== before.side),
+      `switching the background to ${bgName}${place ? ` with the object off its picture (fallback place X ${after.state.x.toFixed(2)}, Z ${after.state.z.toFixed(2)})` : ''} sends the camera home, units side ${after.side.toFixed(2)} m, forward ${after.D0.toFixed(2)} m from the new set-up (f ${after.f.toFixed(1)})`);
+  }
+  await page2.close();
+  // Opened directly with ?camera=move: home, with units.
+  const direct = await browser.newPage();
+  await direct.goto(`http://127.0.0.1:${opt.port}/web/?obj=park-v1&bg=park-v1&camera=move`);
+  await direct.waitForFunction(() => window.ready, null, { timeout: 30000 });
+  const d = await direct.evaluate(() => window.camera);
+  check(d.on && d.zoom === 1.2 && d.x === 0 && d.z === 0 && Number.isFinite(d.units.side) && Number.isFinite(d.units.D0),
+    `a page opened with ?camera=move starts at home, zoom 1.2, units side ${d.units.side.toFixed(2)} m, forward ${d.units.D0.toFixed(2)} m`);
+  await direct.close();
+}
 
 const VIEWS = ['library', 'process/bg/depthpro-dav2.park-v1', 'process/obj/plain-obj', 'process/bg/park-v1', 'process/obj/park-v1',
                'process/obj/depthpro-dav2.park-v1-obj', 'process/bg/p017-garden', 'configs', 'stage/park-v1/park-v1/depthpro-dav2'];
@@ -202,9 +319,9 @@ if (opt.shots) {
   // The page reports at most five times a second: wait for the report after the sixth press.
   await page.waitForFunction(() => document.getElementById('turn').textContent.startsWith('Turned 30° left'), null, { timeout: 5000 }).catch(() => {});
   const turned = await page.$eval('#turn', e => e.textContent), lit = await pixels(page);
-  await page.click('[data-press="KeyL"]');
+  await page.click('[data-press="KeyU"]');
   check(turned.startsWith('Turned 30° left') && lit !== await pixels(page), `the light buttons turn the light and its shadow: "${turned}"`);
-  for (const id of ['shadow', 'occlusion', 'light', 'bgrelight', 'plain']) {
+  for (const id of ['shadow', 'occlusion', 'light', 'bgrelight', 'plain', 'camera']) {
     const el = await page.$(`[data-switch="${id}"]`);
     if (await el.isDisabled()) { check(true, `switch ${id}: disabled for this pair (${await page.$eval(`[data-switch="${id}"] + *`, e => e?.textContent ?? '')})`); continue; }
     if (id === 'bgrelight') await page.click('[data-press="Quote"]');  // the background follows only a turned light
@@ -215,7 +332,7 @@ if (opt.shots) {
     check(before === again && before !== after, `switch ${id} changes the picture (pixel sum ${before} -> ${after})`);
     await el.click();
     await page.waitForTimeout(300);
-    if (id === 'bgrelight') await page.click('[data-press="KeyL"]');
+    if (id === 'bgrelight') await page.click('[data-press="KeyU"]');
   }
   // The light switch acts only where the light changes: the cloud clip.
   await page.selectOption('#pick-bg', 'lawn-cloud-v1');
@@ -238,7 +355,7 @@ if (opt.shots) {
   await landed(page);
   check(true, `switching the object on the stage: "${await page.textContent('#onscreen')}"`);
   // Two prepared configs on the same spot: the object keeps its place.
-  await page.click('[data-press="KeyL"]');
+  await page.click('[data-press="KeyU"]');
   await page.locator('body').click({ position: { x: 5, y: 300 } });
   await page.keyboard.down('KeyA'); await page.waitForTimeout(400); await page.keyboard.up('KeyA');
   await page.waitForTimeout(300);
@@ -267,6 +384,7 @@ if (opt.shots) {
   await page.waitForFunction(() => { const v = document.querySelector('#ref video'); return !document.getElementById('ref').hidden && v.readyState >= 2 && v.src.endsWith('data/clips/park-v1/reference.mp4'); }, null, { timeout: 15000 });
   check(true, 'the Reference toggle shows data/clips/park-v1/reference.mp4 beside the stage');
   await page.close();
+  await cameraChecks();
   // A switch that cannot load says so and names what stays on screen (the clip's video is hidden from this page only).
   const broken = await open('#stage/park-v1/park-v1/depthpro-dav2');
   await broken.route('**/data/clips/lawn-v1/atlas.mp4', r => r.fulfill({ status: 404, body: 'not found' }));

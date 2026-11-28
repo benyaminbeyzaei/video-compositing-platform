@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": ".venv/bin/python -m pytest tools -q && for t in prep/test_*.py; do [ $t = prep/test_cluster.py ] || prep/.venv/bin/python $t || exit 1; done"
+    "check": "node --test web/test_camera.mjs && .venv/bin/python -m pytest tools -q && for t in prep/test_*.py; do [ $t = prep/test_cluster.py ] || prep/.venv/bin/python $t || exit 1; done"
   },
   "dependencies": {
     "playwright-core": "^1.50.0"
