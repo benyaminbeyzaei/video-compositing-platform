@@ -1,17 +1,21 @@
-"""Tests of the live path that need no cluster (live/README.md): the GPU program with both test methods, the session
-command in local mode and its file, the status states with a made-up cluster session, and the back end's files and API."""
-import asyncio, io, json, os, subprocess, sys, time
+"""Tests of the live path that need no cluster (live/README.md): the GPU program with both test methods, its options, panels,
+state and background, the session command in local mode and its file, the status states with a made-up cluster session,
+and the back end's files and API."""
+import asyncio, io, json, os, subprocess, sys, time, types
 from pathlib import Path
 
 import aiohttp
+import numpy as np
 import pytest
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / 'tools'))
+sys.path[:0] = [str(ROOT / 'tools'), str(ROOT / 'live')]
 import live_session  # noqa: E402
 import serve  # noqa: E402
+import server  # noqa: E402
 
 
 @pytest.fixture
@@ -83,10 +87,94 @@ def test_server_streams_both_methods_and_exits_when_idle(tmp_path):
         p.kill()
 
 
+def live_client(background=None):
+    """A TestClient on Live's /stream in this process, with the preload already done."""
+    live = server.Live('token', 60, 60, background)
+    live.preloaded = asyncio.get_running_loop().create_future()
+    live.preloaded.set_result(None)
+    app = web.Application()
+    app.router.add_get('/stream', live.stream)
+    return TestClient(TestServer(app))
+
+
+async def open_method(ws, method, request):
+    """The hello (or error) after an open, and the first picture."""
+    await ws.send_json({'type': 'open', 'method': method, 'request': request})
+    got, texts = await receive(ws, 1)
+    return next(t for t in texts if t['type'] in ('hello', 'error'))
+
+
+def test_options_are_checked_and_the_hello_names_the_panels(monkeypatch):
+    if not (ROOT / 'data/clips/meadow-v1/clip.json').exists():
+        pytest.skip('no data/')
+    monkeypatch.chdir(ROOT)
+
+    async def run():
+        async with live_client() as client:
+            async with client.ws_connect('/stream', headers={'Authorization': 'Bearer token'}) as ws:
+                bad = await open_method(ws, 'given_mask', {'nope': 1})
+                assert bad['type'] == 'error' and "live method given_mask: unknown option 'nope' (known: clip)" in bad['message']
+                bad = await open_method(ws, 'test_frame', {'clip': 'park-v1'})
+                assert "unknown option 'clip' (known: none)" in bad['message']
+                bad = await open_method(ws, 'given_mask', {'clip': 'nowhere'})  # the option reaches open
+                assert 'data/clips/nowhere/object: no object frames' in bad['message']
+                hello = await open_method(ws, 'given_mask', {'clip': 'meadow-v1'})
+                assert hello['object_height'] == json.loads((ROOT / 'data/clips/meadow-v1/clip.json').read_text())['object_height']
+                assert hello['panels'] == ['colour', 'alpha'] and hello['background'] is None
+                hello = await open_method(ws, 'test_frame', {})
+                assert hello['kind'] == 'frame' and 'panels' not in hello
+    asyncio.run(run())
+
+
+def test_state_and_background_reach_a_method_that_asks_for_them(tmp_path, monkeypatch):
+    (tmp_path / 'background.json').write_text('{"name": "park-v1", "source": "data/clips/park-v1"}')
+    opened, states = [], []
+
+    def open_(request, background):
+        opened.append((request, background))
+        return {'panels': ['colour', 'alpha', 'extra']}
+
+    def step(t, keys, state):
+        states.append(state)
+        return np.zeros((8, 24, 3), np.uint8), {}
+    fake = types.SimpleNamespace(KIND='object_layer', VERSION=1, FPS=30, OPTIONS=('a',), open=open_, step=step)
+    monkeypatch.setattr(server, 'load_method', lambda name: fake)
+    sent = {'bg': 'park-v1', 'frame': 42, 'x': 0.0, 'z': 8.0, 'foot_px': [640.0, 512.3], 'px_per_m': 150.2,
+            'object_height': 1.7, 'camera': {'f': 2174.0, 'theta_deg': 5.37, 'h': 1.65, 'cx': 640.0, 'cy': 360.0}}
+
+    async def run():
+        async with live_client(tmp_path) as client:
+            async with client.ws_connect('/stream', headers={'Authorization': 'Bearer token'}) as ws:
+                hello = await open_method(ws, 'fake', {'a': 1})
+                assert hello['panels'] == ['colour', 'alpha', 'extra'] and hello['background'] == 'park-v1'
+                await ws.send_json({'type': 'state', **sent})
+                for _ in range(30):
+                    await receive(ws, 1)
+                    if states[-1] is not None:
+                        break
+    asyncio.run(run())
+    assert opened == [({'a': 1}, tmp_path)]
+    assert states[0] is None and states[-1] == sent
+
+
+def test_a_picture_must_match_its_panels():
+    assert server.encode(np.zeros((4, 12, 3), np.uint8), 'object_layer', ['colour', 'alpha', 'normals'])
+    with pytest.raises(ValueError, match='not 2 square panels'):
+        server.encode(np.zeros((4, 12, 3), np.uint8), 'object_layer', ['colour', 'alpha'])
+
+
+def test_copy_background(tmp_path):
+    if not (ROOT / 'data/clips/park-v1/atlas.mp4').exists():
+        pytest.skip('no data/')
+    live_session.copy_background('park-v1', tmp_path / 'bg')
+    assert {'clip.json', 'atlas.mp4', 'background.json'} <= {p.name for p in (tmp_path / 'bg').iterdir()}
+    assert json.loads((tmp_path / 'bg' / 'background.json').read_text()) == {'name': 'park-v1', 'source': 'data/clips/park-v1'}
+    with pytest.raises(SystemExit, match='nowhere is not in web/clips.json or web/clips.local.json'):
+        live_session.copy_background('nowhere', tmp_path / 'other')
+
+
 def test_given_mask_reports_the_object_height():
-    sys.path.insert(0, str(ROOT / 'live'))
-    from server import load_method
-    m = load_method('given_mask')
+    m = server.load_method('given_mask')
     if not (ROOT / 'data/clips/park-v1/clip.json').exists():
         pytest.skip('no data/')
     cwd = os.getcwd()

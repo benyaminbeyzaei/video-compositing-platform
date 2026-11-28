@@ -1,17 +1,21 @@
 """The live GPU program (live/README.md): runs one live method and streams its pictures over a WebSocket.
 
-    python live/server.py --info-dir DIR [--host 0.0.0.0] [--port 0] [--idle 600] [--limit 1800]
+    python live/server.py --info-dir DIR [--host 0.0.0.0] [--port 0] [--idle 600] [--limit 1800] [--background DIR]
 
 It makes a random token, writes it to DIR/token (readable only by the user) and its address to DIR/info.json, then
 serves, with the token as "Authorization: Bearer <token>":
   GET /health   {"gpu", "idle_s", "left_s", "client"}
-  GET /stream   WebSocket. Up: JSON text {"type": "open", "method": <name>, "request": {...}}, {"type": "keys",
-                "keys": [codes], "t": <client ms>}, {"type": "ping", "t": ...}. Down: {"type": "hello", "kind", "version",
-                "fps", "open_ms", and what the method's open returned, such as "object_height"} or {"type": "error", "message"}, {"type": "loading", "message"} (an open waits for the models' preload) and {"type": "pong", "t"} as text, and one binary message per picture: a JSON header line
+  GET /stream   WebSocket. Up: JSON text {"type": "open", "method": <name>, "request": {options, only keys in the
+                method's OPTIONS}}, {"type": "keys", "keys": [codes], "t": <client ms>}, {"type": "state", "bg", "frame",
+                "x", "z", "foot_px", "px_per_m", "object_height", "camera"} (the page's latest, live/README.md),
+                {"type": "ping", "t": ...}. Down: {"type": "hello", "kind", "version", "fps", "open_ms", "background"
+                (its name or null), "panels" (object_layer), and what the method's open returned, such as
+                "object_height"} or {"type": "error", "message"}, {"type": "loading", "message"} (an open waits for the
+                models' preload) and {"type": "pong", "t"} as text, and one binary message per picture: a JSON header line
                 {"frame", "sent", "key_t", "timings"}, a newline, then a JPEG (encode()).
 It exits after --idle seconds without a client and after --limit seconds in all.
 """
-import argparse, asyncio, hmac, importlib.util, io, json, os, re, secrets, socket, subprocess, sys, time
+import argparse, asyncio, hmac, importlib.util, inspect, io, json, os, re, secrets, socket, subprocess, sys, time
 from pathlib import Path
 
 import numpy as np
@@ -41,9 +45,9 @@ def load_method(name):
     return module
 
 
-def encode(picture, kind, quality=85):
+def encode(picture, kind, panels=None, quality=85):
     """One JPEG. object_layer: the RGBA tile as premultiplied colour on the left and alpha as grey on the right; or a
-    method's own array, already packed (live/README.md: colour | alpha | normals), sent as it is."""
+    method's own array, already packed (live/README.md: one square panel per name in panels), sent as it is."""
     if isinstance(picture, np.ndarray):
         picture = Image.fromarray(picture)
     elif kind == 'object_layer':
@@ -51,6 +55,8 @@ def encode(picture, kind, quality=85):
         alpha = a[..., 3:]
         colour = (a[..., :3] * alpha // 255).astype(np.uint8)
         picture = Image.fromarray(np.concatenate([colour, np.repeat(alpha, 3, axis=2).astype(np.uint8)], axis=1))
+    if panels and picture.width != len(panels) * picture.height:
+        raise ValueError(f'the picture is {picture.width} x {picture.height}, not {len(panels)} square panels {panels}')
     out = io.BytesIO()
     picture.convert('RGB').save(out, 'JPEG', quality=quality)
     return out.getvalue()
@@ -67,8 +73,10 @@ def gpu_name():
 
 
 class Live:
-    def __init__(self, token, idle, limit):
+    def __init__(self, token, idle, limit, background=None):
         self.token, self.idle, self.limit = token, idle, limit
+        self.background = background  # the page's background copied for the methods (a folder), or None
+        self.background_name = json.loads((background / 'background.json').read_text())['name'] if background else None
         self.started = self.last_seen = time.monotonic()
         self.client = None  # the one connected WebSocket; a new one replaces it
         self.gpu = gpu_name()
@@ -115,7 +123,7 @@ class Live:
         if self.client is not None:
             await self.client.close(message=b'replaced by a new client')
         self.client = ws
-        held = {'keys': [], 'key_t': None}
+        held = {'keys': [], 'key_t': None, 'state': None}
         sender = None
         try:
             async for msg in ws:
@@ -131,16 +139,25 @@ class Live:
                             await ws.send_json({'type': 'loading', 'message': 'loading the model on the GPU'})
                             await self.preloaded
                         method = load_method(m['method'])
-                        info = await asyncio.to_thread(method.open, m.get('request', {})) or {}
+                        request, known = m.get('request', {}), getattr(method, 'OPTIONS', ())
+                        if unknown := [k for k in request if k not in known]:
+                            raise ValueError(f"live method {m['method']}: unknown option '{unknown[0]}' (known: {', '.join(known) or 'none'})")
+                        args = (request, self.background) if len(inspect.signature(method.open).parameters) >= 2 else (request,)
+                        info = await asyncio.to_thread(method.open, *args) or {}
+                        if method.KIND == 'object_layer':
+                            info.setdefault('panels', ['colour', 'alpha'])
                         info['open_ms'] = round((time.perf_counter() - opened) * 1000)
                     except Exception as e:  # the browser shows the reason
                         await ws.send_json({'type': 'error', 'message': f'{type(e).__name__}: {e}'})
                         continue
                     fps = getattr(method, 'FPS', 30)
-                    await ws.send_json({**info, 'type': 'hello', 'method': m['method'], 'kind': method.KIND, 'version': method.VERSION, 'fps': fps})
-                    sender = asyncio.create_task(self.send(ws, method, fps, held))
+                    await ws.send_json({**info, 'type': 'hello', 'method': m['method'], 'kind': method.KIND, 'version': method.VERSION,
+                                        'fps': fps, 'background': self.background_name})
+                    sender = asyncio.create_task(self.send(ws, method, fps, held, info.get('panels')))
                 elif m['type'] == 'keys':
                     held.update(keys=list(m['keys']), key_t=m.get('t'))
+                elif m['type'] == 'state':
+                    held['state'] = {k: v for k, v in m.items() if k != 'type'}
                 elif m['type'] == 'ping':
                     await ws.send_json({'type': 'pong', 't': m.get('t')})
         finally:
@@ -151,9 +168,10 @@ class Live:
                 self.last_seen = time.monotonic()
         return ws
 
-    async def send(self, ws, method, fps, held):
+    async def send(self, ws, method, fps, held, panels):
         """Always the newest frame: the frame number follows the clock, so a slow send skips frames, never queues them."""
         t0, last = time.monotonic(), -1
+        wants_state = len(inspect.signature(method.step).parameters) >= 3  # step(t, keys, state)
         while not ws.closed:
             n = int((time.monotonic() - t0) * fps)
             if n == last:
@@ -161,11 +179,12 @@ class Live:
                 continue
             last = n
             keys, key_t = list(held['keys']), held['key_t']
+            args = (n / fps, keys, held['state']) if wants_state else (n / fps, keys)
             a = time.perf_counter()
             try:
-                picture, timings = await asyncio.to_thread(method.step, n / fps, keys)
+                picture, timings = await asyncio.to_thread(method.step, *args)
                 b = time.perf_counter()
-                data = await asyncio.to_thread(encode, picture, method.KIND)
+                data = await asyncio.to_thread(encode, picture, method.KIND, panels)
             except Exception as e:  # the browser shows the reason; the stream stops
                 await ws.send_json({'type': 'error', 'message': f'{type(e).__name__}: {e}'})
                 return
@@ -194,7 +213,8 @@ async def main(args):
     info_dir = Path(args.info_dir).expanduser()
     info_dir.mkdir(parents=True, exist_ok=True)
     token = secrets.token_urlsafe(32)
-    live = Live(token, args.idle, args.limit)
+    background = Path(args.background) if args.background and Path(args.background).is_dir() else None
+    live = Live(token, args.idle, args.limit, background)
     app = web.Application()
     app.router.add_get('/health', live.health)
     app.router.add_get('/stream', live.stream)
@@ -228,4 +248,5 @@ if __name__ == '__main__':
     p.add_argument('--port', type=int, default=0, help='0: any free port')
     p.add_argument('--idle', type=float, default=600, help='seconds without a client before it exits')
     p.add_argument('--limit', type=float, default=1800, help='seconds before it exits in any case')
+    p.add_argument('--background', help="the page's background for the methods (tools/live_session.py start --bg); a missing folder means none")
     asyncio.run(main(p.parse_args()))
