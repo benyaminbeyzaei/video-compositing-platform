@@ -1,0 +1,2084 @@
+{
+ "config": "camera-vjepa",
+ "resolved": {
+  "title": "Camera from V-JEPA",
+  "description": "Depth Pro + Depth Anything V2, but the camera's tilt, focal length and height come from a small head on a frozen V-JEPA 2.1 video model that reads the background video itself; the head was trained on rendered street scenes only. Roll is estimated but not used. Runs on the cluster only.",
+  "kind": "prepared",
+  "stages": {
+   "plate": {
+    "method": "median",
+    "params": {},
+    "runtime": "local"
+   },
+   "camera": {
+    "method": "vjepa_head",
+    "params": {},
+    "runtime": "cluster"
+   },
+   "light": {
+    "method": "ground_ratio",
+    "params": {},
+    "runtime": "local"
+   },
+   "movers": {
+    "method": "auto",
+    "params": {},
+    "runtime": "local"
+   },
+   "rows": {
+    "method": "depth_models",
+    "params": {},
+    "runtime": "cluster"
+   },
+   "shadow": {
+    "method": "scene",
+    "params": {},
+    "runtime": "cluster"
+   },
+   "gbuffer": {
+    "method": "from_depth",
+    "params": {
+     "depth_method": "agree",
+     "exact": false
+    },
+    "runtime": "cluster"
+   },
+   "depth": {
+    "method": "agree",
+    "params": {},
+    "runtime": "cluster"
+   },
+   "matte": {
+    "method": "birefnet",
+    "params": {},
+    "runtime": "cluster"
+   },
+   "normals": {
+    "method": "model",
+    "params": {
+     "smooth": true
+    },
+    "runtime": "cluster"
+   }
+  },
+  "untested": false
+ },
+ "bench": "v3",
+ "versions": {
+  "plate": 1,
+  "camera": 1,
+  "light": 1,
+  "movers": 1,
+  "rows": 1,
+  "shadow": 1,
+  "gbuffer": 1,
+  "depth": 1,
+  "matte": 1,
+  "normals": 1
+ },
+ "date": "2026-11-28 22:13",
+ "machine": {
+  "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+  "cores": 14,
+  "memory_mb": 31520,
+  "gpu": null
+ },
+ "cases": {
+  "lawn-v1": {
+   "stages": {},
+   "end_to_end": {
+    "bare": {
+     "box": 7.615357084526483,
+     "box_max": 8.51256190646249,
+     "query": "obj=lawn-v1&bg=lawn-v1&noobject=1"
+    },
+    "plain": {
+     "box": 3.7352026154193254,
+     "box_max": 4.527666666666667,
+     "query": "obj=lawn-v1&bg=lawn-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "no-shadow": {
+     "box": 3.6427985734400106,
+     "box_max": 4.464162384853956,
+     "query": "obj=lawn-v1&bg=lawn-v1&shadow=0"
+    },
+    "hard-mask": {
+     "box": 3.5121801363180567,
+     "box_max": 4.278146572104019,
+     "query": "obj=lawn-v1&bg=lawn-v1&mask=hard"
+    },
+    "no-occlusion": {
+     "box": 3.4191807824479543,
+     "box_max": 4.215358977919734,
+     "query": "obj=lawn-v1&bg=lawn-v1&occlusion=0"
+    },
+    "no-relight": {
+     "box": 3.4191807824479543,
+     "box_max": 4.215358977919734,
+     "query": "obj=lawn-v1&bg=lawn-v1&light=off"
+    },
+    "ours": {
+     "box": 3.4191807824479543,
+     "box_max": 4.215358977919734,
+     "query": "obj=lawn-v1&bg=lawn-v1"
+    }
+   },
+   "cost": {}
+  },
+  "meadow-v1": {
+   "stages": {},
+   "end_to_end": {
+    "bare": {
+     "box": 8.571868630885877,
+     "box_max": 13.458053440812062,
+     "query": "obj=meadow-v1&bg=meadow-v1&noobject=1"
+    },
+    "plain": {
+     "box": 7.856773214752696,
+     "box_max": 12.13309255201147,
+     "query": "obj=meadow-v1&bg=meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "no-shadow": {
+     "box": 7.750670178860519,
+     "box_max": 12.041771501230961,
+     "query": "obj=meadow-v1&bg=meadow-v1&shadow=0"
+    },
+    "hard-mask": {
+     "box": 7.7451335784622275,
+     "box_max": 12.043261531069827,
+     "query": "obj=meadow-v1&bg=meadow-v1&mask=hard"
+    },
+    "no-occlusion": {
+     "box": 7.6475172280250145,
+     "box_max": 11.955130258381379,
+     "query": "obj=meadow-v1&bg=meadow-v1&occlusion=0"
+    },
+    "no-relight": {
+     "box": 7.6475172280250145,
+     "box_max": 11.955130258381379,
+     "query": "obj=meadow-v1&bg=meadow-v1&light=off"
+    },
+    "ours": {
+     "box": 7.6475172280250145,
+     "box_max": 11.955130258381379,
+     "query": "obj=meadow-v1&bg=meadow-v1"
+    }
+   },
+   "cost": {}
+  },
+  "park-v1": {
+   "stages": {},
+   "end_to_end": {
+    "bare": {
+     "box": 5.256147508125322,
+     "box_max": 6.993549783549784,
+     "query": "obj=park-v1&bg=park-v1&noobject=1"
+    },
+    "plain": {
+     "box": 4.862038542269138,
+     "box_max": 6.618679653679654,
+     "query": "obj=park-v1&bg=park-v1&shadow=0&mask=hard&occlusion=0&light=off",
+     "occlusion": {
+      "passes": [
+       {
+        "flips": 0,
+        "truth_flips": 2,
+        "share_error": 0.082
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       },
+       {
+        "flips": 0,
+        "truth_flips": 4,
+        "share_error": 0.205
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       }
+      ],
+      "share_error": 0.07175,
+      "flips_off": 6
+     }
+    },
+    "no-shadow": {
+     "box": 4.59578427302056,
+     "box_max": 6.540183982683983,
+     "query": "obj=park-v1&bg=park-v1&shadow=0"
+    },
+    "hard-mask": {
+     "box": 4.479138527705773,
+     "box_max": 6.382813852813853,
+     "query": "obj=park-v1&bg=park-v1&mask=hard"
+    },
+    "no-occlusion": {
+     "box": 4.667780770289285,
+     "box_max": 6.30827922077922,
+     "query": "obj=park-v1&bg=park-v1&occlusion=0"
+    },
+    "no-relight": {
+     "box": 4.415774019005016,
+     "box_max": 6.30827922077922,
+     "query": "obj=park-v1&bg=park-v1&light=off"
+    },
+    "ours": {
+     "box": 4.415774019005016,
+     "box_max": 6.30827922077922,
+     "query": "obj=park-v1&bg=park-v1",
+     "occlusion": {
+      "passes": [
+       {
+        "flips": 2,
+        "truth_flips": 2,
+        "share_error": 0.0
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       },
+       {
+        "flips": 4,
+        "truth_flips": 4,
+        "share_error": 0.0
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       }
+      ],
+      "share_error": 0.0,
+      "flips_off": 0
+     }
+    }
+   },
+   "cost": {}
+  },
+  "lawn-cloud-v1": {
+   "stages": {},
+   "end_to_end": {
+    "bare": {
+     "box": 6.825262665404288,
+     "box_max": 8.165212519010646,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&noobject=1"
+    },
+    "plain": {
+     "box": 4.143128458999067,
+     "box_max": 4.988840976633063,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "no-shadow": {
+     "box": 3.2779000161739607,
+     "box_max": 4.257446734273757,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&shadow=0"
+    },
+    "hard-mask": {
+     "box": 3.1974706678367353,
+     "box_max": 4.011230904691242,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&mask=hard"
+    },
+    "no-occlusion": {
+     "box": 3.1149152911342335,
+     "box_max": 3.9427330587180105,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&occlusion=0"
+    },
+    "no-relight": {
+     "box": 3.9352784625536,
+     "box_max": 4.901768544956588,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1&light=off"
+    },
+    "ours": {
+     "box": 3.1149152911342335,
+     "box_max": 3.9427330587180105,
+     "query": "obj=lawn-cloud-v1&bg=lawn-cloud-v1"
+    }
+   },
+   "cost": {}
+  },
+  "lawn-sunmove-v1": {
+   "stages": {},
+   "end_to_end": {
+    "bare": {
+     "box": 7.109914790013533,
+     "box_max": 7.504750352505095,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&noobject=1"
+    },
+    "plain": {
+     "box": 4.503142550078951,
+     "box_max": 5.920455968162684,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "no-shadow": {
+     "box": 3.8616555707875047,
+     "box_max": 4.774844169144978,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&shadow=0"
+    },
+    "hard-mask": {
+     "box": 3.8128662912913085,
+     "box_max": 4.6384316471349365,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&mask=hard"
+    },
+    "no-occlusion": {
+     "box": 3.7154017235493955,
+     "box_max": 4.553157424923634,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&occlusion=0"
+    },
+    "no-relight": {
+     "box": 4.670369701283281,
+     "box_max": 6.381836392482354,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1&light=off"
+    },
+    "ours": {
+     "box": 3.7154017235493955,
+     "box_max": 4.553157424923634,
+     "query": "obj=lawn-sunmove-v1&bg=lawn-sunmove-v1"
+    }
+   },
+   "cost": {}
+  },
+  "park-v1 from videos": {
+   "stages": {
+    "camera": {
+     "horizon_px": -43.71574914257508,
+     "f_pct": -3.4279242675797184,
+     "theta_deg": 2.3506538205375715,
+     "h_ratio": 1.6878767334946625,
+     "foot_mean_px": 50.98138235637964,
+     "foot_max_px": 55.727208509288964,
+     "height_mean_pct": 3.2112117528371575,
+     "height_max_pct": 3.864426293675405,
+     "confidence": "high"
+    }
+   },
+   "end_to_end": {
+    "plain": {
+     "box": 5.847071726554412,
+     "box_max": 7.392337662337662,
+     "query": "obj=camera-vjepa.park-v1-obj&bg=camera-vjepa.park-v1&shadow=0&mask=hard&occlusion=0&light=off",
+     "occlusion": {
+      "passes": [
+       {
+        "flips": 0,
+        "truth_flips": 4,
+        "share_error": 0.089
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       },
+       {
+        "flips": 0,
+        "truth_flips": 4,
+        "share_error": 0.175
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       }
+      ],
+      "share_error": 0.066
+     }
+    },
+    "ours": {
+     "box": 5.844028936892289,
+     "box_max": 7.306417748917749,
+     "query": "obj=camera-vjepa.park-v1-obj&bg=camera-vjepa.park-v1",
+     "occlusion": {
+      "passes": [
+       {
+        "flips": 4,
+        "truth_flips": 4,
+        "share_error": 0.004
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       },
+       {
+        "flips": 4,
+        "truth_flips": 4,
+        "share_error": 0.003
+       },
+       {
+        "flips": 0,
+        "truth_flips": 0,
+        "share_error": 0.0
+       }
+      ],
+      "share_error": 0.00175
+     }
+    },
+    "walk_scale": 1.6878767334946625
+   },
+   "cost": {
+    "stages": [
+     {
+      "video": "park-v1",
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 7.49,
+      "peak_mb": 672,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-v1",
+      "stage": "camera",
+      "method": "vjepa_head",
+      "runtime": "cluster",
+      "seconds": 389.02,
+      "peak_mb": 2375,
+      "gpu_peak_mb": 549,
+      "gpu_process_mb": 1260,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-v1",
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 10.2,
+      "seconds_per_frame": 0.068,
+      "frames": 150,
+      "peak_mb": 280,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 12.18,
+      "seconds_per_frame": 0.081,
+      "frames": 150,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-v1",
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "cluster",
+      "seconds": 1.66,
+      "peak_mb": 458,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-v1",
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "cluster",
+      "seconds": 340.27,
+      "peak_mb": 2554,
+      "gpu_peak_mb": 3776,
+      "gpu_process_mb": 6294,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-v1",
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "cluster",
+      "seconds": 8.78,
+      "peak_mb": 456,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-v1",
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "cluster",
+      "seconds": 5.73,
+      "peak_mb": 456,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-v1-obj",
+      "stage": "matte",
+      "method": "birefnet",
+      "runtime": "cluster",
+      "seconds": 61.33,
+      "seconds_per_frame": 2.044,
+      "frames": 30,
+      "peak_mb": 1909,
+      "gpu_process_mb": 15812,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-v1-obj",
+      "stage": "normals",
+      "method": "model",
+      "runtime": "cluster",
+      "seconds": 22.35,
+      "seconds_per_frame": 0.745,
+      "frames": 30,
+      "peak_mb": 1588,
+      "gpu_peak_mb": 209,
+      "gpu_process_mb": 798,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     }
+    ],
+    "page": {
+     "query": "obj=camera-vjepa.park-v1-obj&bg=camera-vjepa.park-v1",
+     "frame_ms_median": 33.3,
+     "frame_ms_p95": 33.4,
+     "skipped": 0,
+     "display_ms_median": 16.7,
+     "display_ms_p95": 16.8,
+     "load": 4.22,
+     "renderer": "ANGLE (Intel, Vulkan 1.4.318 (Intel(R) Graphics (ARL) (0x00007D41)), Intel open-source Mesa driver)"
+    }
+   },
+   "runs": [
+    "data/runs/camera-vjepa/park-v1",
+    "data/runs/camera-vjepa/park-v1-obj"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "0% of frames have moving things, 0.00% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.0,
+     "pixel_share": 0.0
+    }
+   }
+  },
+  "meadow-v1 from videos": {
+   "stages": {
+    "camera": {
+     "horizon_px": -67.06802025856959,
+     "f_pct": 1.3017199748087238,
+     "theta_deg": 3.6622680100378684,
+     "h_ratio": 1.593492872760702,
+     "foot_mean_px": 63.81353808845898,
+     "foot_max_px": 64.347147608968,
+     "height_mean_pct": 1.2517357566139984,
+     "height_max_pct": 1.596587747831979,
+     "confidence": "high"
+    }
+   },
+   "end_to_end": {
+    "plain": {
+     "box": 9.964801216665867,
+     "box_max": 14.018429367567299,
+     "query": "obj=camera-vjepa.meadow-v1-obj&bg=camera-vjepa.meadow-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "ours": {
+     "box": 10.034915928164626,
+     "box_max": 13.671729611384784,
+     "query": "obj=camera-vjepa.meadow-v1-obj&bg=camera-vjepa.meadow-v1"
+    },
+    "walk_scale": 1.593492872760702
+   },
+   "cost": {
+    "stages": [
+     {
+      "video": "meadow-v1",
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 7.14,
+      "peak_mb": 672,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "meadow-v1",
+      "stage": "camera",
+      "method": "vjepa_head",
+      "runtime": "cluster",
+      "seconds": 361.08,
+      "peak_mb": 2377,
+      "gpu_peak_mb": 549,
+      "gpu_process_mb": 1260,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "meadow-v1",
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 10.0,
+      "seconds_per_frame": 0.067,
+      "frames": 150,
+      "peak_mb": 275,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "meadow-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 12.35,
+      "seconds_per_frame": 0.082,
+      "frames": 150,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "meadow-v1",
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "cluster",
+      "seconds": 2.88,
+      "peak_mb": 457,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "meadow-v1",
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "cluster",
+      "seconds": 448.14,
+      "peak_mb": 2529,
+      "gpu_peak_mb": 3776,
+      "gpu_process_mb": 6294,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "meadow-v1",
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "cluster",
+      "seconds": 12.18,
+      "peak_mb": 457,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "meadow-v1",
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "cluster",
+      "seconds": 4.81,
+      "peak_mb": 457,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "meadow-v1-obj",
+      "stage": "matte",
+      "method": "birefnet",
+      "runtime": "cluster",
+      "seconds": 16.52,
+      "seconds_per_frame": 0.551,
+      "frames": 30,
+      "peak_mb": 1885,
+      "gpu_process_mb": 15814,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "meadow-v1-obj",
+      "stage": "normals",
+      "method": "model",
+      "runtime": "cluster",
+      "seconds": 23.23,
+      "seconds_per_frame": 0.774,
+      "frames": 30,
+      "peak_mb": 1591,
+      "gpu_peak_mb": 209,
+      "gpu_process_mb": 798,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     }
+    ]
+   },
+   "runs": [
+    "data/runs/camera-vjepa/meadow-v1",
+    "data/runs/camera-vjepa/meadow-v1-obj"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "0% of frames have moving things, 0.00% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.0,
+     "pixel_share": 0.0
+    }
+   }
+  },
+  "lawn-v1 from video": {
+   "stages": {
+    "camera": {
+     "horizon_px": -40.38298435983404,
+     "f_pct": 12.349326777354385,
+     "theta_deg": 0.7534520473349549,
+     "h_ratio": 0.3639998212113896,
+     "foot_mean_px": 27.878880233637126,
+     "foot_max_px": 49.17661813323316,
+     "height_mean_pct": 12.374595649483512,
+     "height_max_pct": 12.458745398036907,
+     "confidence": "high"
+    }
+   },
+   "end_to_end": {},
+   "cost": {
+    "stages": [
+     {
+      "video": "lawn-v1",
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 7.39,
+      "peak_mb": 672,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-v1",
+      "stage": "camera",
+      "method": "vjepa_head",
+      "runtime": "cluster",
+      "seconds": 444.86,
+      "peak_mb": 2377,
+      "gpu_peak_mb": 549,
+      "gpu_process_mb": 1260,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "lawn-v1",
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 10.16,
+      "seconds_per_frame": 0.068,
+      "frames": 150,
+      "peak_mb": 280,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 12.17,
+      "seconds_per_frame": 0.081,
+      "frames": 150,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-v1",
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "cluster",
+      "seconds": 1.46,
+      "peak_mb": 458,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "lawn-v1",
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "cluster",
+      "seconds": 517.43,
+      "peak_mb": 2554,
+      "gpu_peak_mb": 3776,
+      "gpu_process_mb": 6294,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "lawn-v1",
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "cluster",
+      "seconds": 7.54,
+      "peak_mb": 457,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "lawn-v1",
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "cluster",
+      "seconds": 3.78,
+      "peak_mb": 457,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     }
+    ]
+   },
+   "runs": [
+    "data/runs/camera-vjepa/lawn-v1"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "0% of frames have moving things, 0.00% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.0,
+     "pixel_share": 0.0
+    }
+   }
+  },
+  "lawn-cloud-v1 from video": {
+   "stages": {
+    "camera": {
+     "horizon_px": -26.350403918206098,
+     "f_pct": 5.368470277568127,
+     "theta_deg": 0.7254407239444998,
+     "h_ratio": 0.2836356617826459,
+     "foot_mean_px": 17.47593046838813,
+     "foot_max_px": 22.78266785386168,
+     "height_mean_pct": 5.390631511802117,
+     "height_max_pct": 5.466617270091345,
+     "confidence": "high"
+    }
+   },
+   "end_to_end": {},
+   "cost": {
+    "stages": [
+     {
+      "video": "lawn-cloud-v1",
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 7.82,
+      "peak_mb": 675,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-cloud-v1",
+      "stage": "camera",
+      "method": "vjepa_head",
+      "runtime": "cluster",
+      "seconds": 137.94,
+      "peak_mb": 2268,
+      "gpu_peak_mb": 549,
+      "gpu_process_mb": 1260,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "lawn-cloud-v1",
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 9.79,
+      "seconds_per_frame": 0.065,
+      "frames": 150,
+      "peak_mb": 275,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-cloud-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 11.96,
+      "seconds_per_frame": 0.08,
+      "frames": 150,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-cloud-v1",
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "cluster",
+      "seconds": 1.56,
+      "peak_mb": 458,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "lawn-cloud-v1",
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "cluster",
+      "seconds": 429.2,
+      "peak_mb": 2287,
+      "gpu_peak_mb": 3776,
+      "gpu_process_mb": 6294,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "lawn-cloud-v1",
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "cluster",
+      "seconds": 42.76,
+      "peak_mb": 407,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "lawn-cloud-v1",
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "cluster",
+      "seconds": 23.49,
+      "peak_mb": 407,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     }
+    ]
+   },
+   "runs": [
+    "data/runs/camera-vjepa/lawn-cloud-v1"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "12% of frames have moving things, 2.64% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.12,
+     "pixel_share": 0.026371
+    }
+   }
+  },
+  "lawn-sunmove-v1 from video": {
+   "stages": {
+    "camera": {
+     "horizon_px": -5.207171673906828,
+     "f_pct": 10.563188040174731,
+     "theta_deg": -0.5424886450357684,
+     "h_ratio": 0.25087555017422397,
+     "foot_mean_px": 31.089178139649892,
+     "foot_max_px": 52.13892255447193,
+     "height_mean_pct": 10.569117635759724,
+     "height_max_pct": 10.658657375778269,
+     "confidence": "high"
+    }
+   },
+   "end_to_end": {},
+   "cost": {
+    "stages": [
+     {
+      "video": "lawn-sunmove-v1",
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 7.89,
+      "peak_mb": 672,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-sunmove-v1",
+      "stage": "camera",
+      "method": "vjepa_head",
+      "runtime": "cluster",
+      "seconds": 124.74,
+      "peak_mb": 2377,
+      "gpu_peak_mb": 549,
+      "gpu_process_mb": 1260,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "lawn-sunmove-v1",
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 9.76,
+      "seconds_per_frame": 0.065,
+      "frames": 150,
+      "peak_mb": 284,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-sunmove-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 11.94,
+      "seconds_per_frame": 0.08,
+      "frames": 150,
+      "peak_mb": 239,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "lawn-sunmove-v1",
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "cluster",
+      "seconds": 1.34,
+      "peak_mb": 458,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "lawn-sunmove-v1",
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "cluster",
+      "seconds": 306.24,
+      "peak_mb": 2556,
+      "gpu_peak_mb": 3776,
+      "gpu_process_mb": 6294,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "lawn-sunmove-v1",
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "cluster",
+      "seconds": 5.99,
+      "peak_mb": 458,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "lawn-sunmove-v1",
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "cluster",
+      "seconds": 3.09,
+      "peak_mb": 458,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     }
+    ]
+   },
+   "runs": [
+    "data/runs/camera-vjepa/lawn-sunmove-v1"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "0% of frames have moving things, 0.00% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 0.0,
+     "pixel_share": 0.0
+    }
+   }
+  },
+  "park-movers-v1 from videos": {
+   "stages": {
+    "camera": {
+     "horizon_px": -51.23429603058008,
+     "f_pct": -1.108156712401276,
+     "theta_deg": 2.403845273711905,
+     "h_ratio": 1.644367728644948,
+     "foot_mean_px": 52.147371669246226,
+     "foot_max_px": 54.052475880325986,
+     "height_mean_pct": 0.8773291215286672,
+     "height_max_pct": 1.5613806490108684,
+     "confidence": "high"
+    }
+   },
+   "end_to_end": {
+    "plain": {
+     "box": 6.0850915449446,
+     "box_max": 8.006029684601113,
+     "query": "obj=camera-vjepa.park-v1-obj&bg=camera-vjepa.park-movers-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "ours": {
+     "box": 6.050178910669034,
+     "box_max": 7.960575139146568,
+     "query": "obj=camera-vjepa.park-v1-obj&bg=camera-vjepa.park-movers-v1",
+     "movers": {
+      "right_pct": 98.79,
+      "pixels": 29511,
+      "frames": [
+       39,
+       40,
+       41,
+       42,
+       43,
+       44,
+       45,
+       50,
+       51,
+       52,
+       53,
+       54,
+       55,
+       56,
+       58,
+       59,
+       60,
+       61,
+       87,
+       88,
+       89,
+       90,
+       91,
+       92,
+       93,
+       94,
+       95,
+       96,
+       97,
+       98,
+       99,
+       100,
+       101,
+       102,
+       103,
+       104,
+       105,
+       106,
+       107,
+       108,
+       109,
+       110,
+       111,
+       112,
+       113,
+       114,
+       115,
+       116,
+       117,
+       118,
+       119,
+       120,
+       121,
+       122,
+       123,
+       124,
+       125,
+       126,
+       127
+      ],
+      "object_in_front_right_pct": 99.15,
+      "object_in_front_pixels": 1059,
+      "object_behind_right_pct": 98.78,
+      "object_behind_pixels": 28452
+     }
+    },
+    "walk_scale": 1.644367728644948
+   },
+   "cost": {
+    "stages": [
+     {
+      "video": "park-movers-v1",
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 7.74,
+      "peak_mb": 673,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-movers-v1",
+      "stage": "camera",
+      "method": "vjepa_head",
+      "runtime": "cluster",
+      "seconds": 254.36,
+      "peak_mb": 2377,
+      "gpu_peak_mb": 549,
+      "gpu_process_mb": 1260,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-movers-v1",
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 10.42,
+      "seconds_per_frame": 0.069,
+      "frames": 150,
+      "peak_mb": 289,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-movers-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 28.4,
+      "seconds_per_frame": 0.189,
+      "frames": 150,
+      "peak_mb": 577,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-movers-v1",
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "cluster",
+      "seconds": 1.9,
+      "peak_mb": 458,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-movers-v1",
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "cluster",
+      "seconds": 585.43,
+      "peak_mb": 2554,
+      "gpu_peak_mb": 3776,
+      "gpu_process_mb": 6294,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-movers-v1",
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "cluster",
+      "seconds": 12.83,
+      "peak_mb": 457,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-movers-v1",
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "cluster",
+      "seconds": 6.07,
+      "peak_mb": 457,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-v1-obj",
+      "stage": "matte",
+      "method": "birefnet",
+      "runtime": "cluster",
+      "seconds": 61.33,
+      "seconds_per_frame": 2.044,
+      "frames": 30,
+      "peak_mb": 1909,
+      "gpu_process_mb": 15812,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-v1-obj",
+      "stage": "normals",
+      "method": "model",
+      "runtime": "cluster",
+      "seconds": 22.35,
+      "seconds_per_frame": 0.745,
+      "frames": 30,
+      "peak_mb": 1588,
+      "gpu_peak_mb": 209,
+      "gpu_process_mb": 798,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     }
+    ]
+   },
+   "runs": [
+    "data/runs/camera-vjepa/park-movers-v1",
+    "data/runs/camera-vjepa/park-v1-obj"
+   ],
+   "movers": {
+    "path": "frame_diff",
+    "method": "auto",
+    "reason": "100% of frames have moving things, 0.95% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 1.0,
+     "pixel_share": 0.009519
+    },
+    "atlas": {
+     "width": 1280,
+     "height": 1232
+    },
+    "layer": [
+     0,
+     720,
+     640,
+     360
+    ],
+    "scale": 2,
+    "row_code": {
+     "offset": 64,
+     "span": 191,
+     "rows": 719
+    }
+   }
+  },
+  "park-dolly-v1 from videos": {
+   "stages": {
+    "camera": {
+     "horizon_px": -13.849625467333908,
+     "f_pct": -13.144251984783562,
+     "theta_deg": 2.1790357718822726,
+     "h_ratio": 1.5179489075265185,
+     "foot_mean_px": 105.48507106940357,
+     "foot_max_px": 287.2438950002245,
+     "height_mean_pct": 26.459893256077972,
+     "height_max_pct": 47.97720918436041,
+     "confidence": "high"
+    }
+   },
+   "end_to_end": {
+    "plain": {
+     "box": 6.324439773644856,
+     "box_max": 8.093928711320016,
+     "query": "obj=camera-vjepa.park-v1-obj&bg=camera-vjepa.park-dolly-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "ours": {
+     "box": 6.360613731052557,
+     "box_max": 8.134772816294555,
+     "query": "obj=camera-vjepa.park-v1-obj&bg=camera-vjepa.park-dolly-v1"
+    },
+    "walk_scale": 1.5179489075265185
+   },
+   "cost": {
+    "stages": [
+     {
+      "video": "park-dolly-v1",
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 8.03,
+      "peak_mb": 676,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-dolly-v1",
+      "stage": "camera",
+      "method": "vjepa_head",
+      "runtime": "cluster",
+      "seconds": 94.26,
+      "peak_mb": 2377,
+      "gpu_peak_mb": 549,
+      "gpu_process_mb": 1260,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-dolly-v1",
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 9.79,
+      "seconds_per_frame": 0.065,
+      "frames": 150,
+      "peak_mb": 281,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-dolly-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 12.29,
+      "seconds_per_frame": 0.082,
+      "frames": 150,
+      "peak_mb": 239,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-dolly-v1",
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "cluster",
+      "seconds": 1.38,
+      "peak_mb": 458,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-dolly-v1",
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "cluster",
+      "seconds": 214.97,
+      "peak_mb": 2554,
+      "gpu_peak_mb": 3776,
+      "gpu_process_mb": 6294,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-dolly-v1",
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "cluster",
+      "seconds": 5.67,
+      "peak_mb": 457,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-dolly-v1",
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "cluster",
+      "seconds": 2.64,
+      "peak_mb": 457,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-v1-obj",
+      "stage": "matte",
+      "method": "birefnet",
+      "runtime": "cluster",
+      "seconds": 61.33,
+      "seconds_per_frame": 2.044,
+      "frames": 30,
+      "peak_mb": 1909,
+      "gpu_process_mb": 15812,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-v1-obj",
+      "stage": "normals",
+      "method": "model",
+      "runtime": "cluster",
+      "seconds": 22.35,
+      "seconds_per_frame": 0.745,
+      "frames": 30,
+      "peak_mb": 1588,
+      "gpu_peak_mb": 209,
+      "gpu_process_mb": 798,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     }
+    ]
+   },
+   "runs": [
+    "data/runs/camera-vjepa/park-dolly-v1",
+    "data/runs/camera-vjepa/park-v1-obj"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "100% of frames have moving things, 4.57% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 1.0,
+     "pixel_share": 0.04572
+    }
+   }
+  },
+  "park-pullback-v1 from videos": {
+   "stages": {
+    "camera": {
+     "horizon_px": -31.53002427530572,
+     "f_pct": -14.661879341438699,
+     "theta_deg": 3.2957293566745154,
+     "h_ratio": 1.9155717497416438,
+     "foot_mean_px": 92.21009299252454,
+     "foot_max_px": 159.8482151263405,
+     "height_mean_pct": 8.128402708953848,
+     "height_max_pct": 20.37034113520455,
+     "confidence": "high"
+    }
+   },
+   "end_to_end": {
+    "plain": {
+     "box": 5.093973480859415,
+     "box_max": 7.377926861352276,
+     "query": "obj=camera-vjepa.park-v1-obj&bg=camera-vjepa.park-pullback-v1&shadow=0&mask=hard&occlusion=0&light=off"
+    },
+    "ours": {
+     "box": 5.247901727964821,
+     "box_max": 7.377926861352276,
+     "query": "obj=camera-vjepa.park-v1-obj&bg=camera-vjepa.park-pullback-v1"
+    },
+    "walk_scale": 1.9155717497416438
+   },
+   "cost": {
+    "stages": [
+     {
+      "video": "park-pullback-v1",
+      "stage": "plate",
+      "method": "median",
+      "runtime": "local",
+      "seconds": 8.03,
+      "peak_mb": 676,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-pullback-v1",
+      "stage": "camera",
+      "method": "vjepa_head",
+      "runtime": "cluster",
+      "seconds": 84.26,
+      "peak_mb": 2377,
+      "gpu_peak_mb": 549,
+      "gpu_process_mb": 1260,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-pullback-v1",
+      "stage": "light",
+      "method": "ground_ratio",
+      "runtime": "local",
+      "seconds": 9.99,
+      "seconds_per_frame": 0.067,
+      "frames": 150,
+      "peak_mb": 276,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-pullback-v1",
+      "stage": "movers",
+      "method": "auto",
+      "runtime": "local",
+      "seconds": 12.36,
+      "seconds_per_frame": 0.082,
+      "frames": 150,
+      "peak_mb": 238,
+      "device": "cpu",
+      "machine": {
+       "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+       "cores": 14,
+       "memory_mb": 31520,
+       "gpu": null
+      }
+     },
+     {
+      "video": "park-pullback-v1",
+      "stage": "rows",
+      "method": "depth_models",
+      "runtime": "cluster",
+      "seconds": 1.55,
+      "peak_mb": 457,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-pullback-v1",
+      "stage": "shadow",
+      "method": "scene",
+      "runtime": "cluster",
+      "seconds": 187.92,
+      "peak_mb": 2555,
+      "gpu_peak_mb": 3776,
+      "gpu_process_mb": 6294,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-pullback-v1",
+      "stage": "gbuffer",
+      "method": "from_depth",
+      "runtime": "cluster",
+      "seconds": 4.59,
+      "peak_mb": 458,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-pullback-v1",
+      "stage": "depth",
+      "method": "agree",
+      "runtime": "cluster",
+      "seconds": 2.75,
+      "peak_mb": 458,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-v1-obj",
+      "stage": "matte",
+      "method": "birefnet",
+      "runtime": "cluster",
+      "seconds": 61.33,
+      "seconds_per_frame": 2.044,
+      "frames": 30,
+      "peak_mb": 1909,
+      "gpu_process_mb": 15812,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     },
+     {
+      "video": "park-v1-obj",
+      "stage": "normals",
+      "method": "model",
+      "runtime": "cluster",
+      "seconds": 22.35,
+      "seconds_per_frame": 0.745,
+      "frames": 30,
+      "peak_mb": 1588,
+      "gpu_peak_mb": 209,
+      "gpu_process_mb": 798,
+      "device": "cuda",
+      "machine": {
+       "cpu": "INTEL(R) XEON(R) SILVER 4510",
+       "cores": 48,
+       "memory_mb": 515483,
+       "gpu": "NVIDIA L40S"
+      }
+     }
+    ]
+   },
+   "runs": [
+    "data/runs/camera-vjepa/park-pullback-v1",
+    "data/runs/camera-vjepa/park-v1-obj"
+   ],
+   "movers": {
+    "path": "none",
+    "method": "auto",
+    "reason": "100% of frames have moving things, 3.83% of pixels on average; frame by frame from 25% of frames up to 3% of pixels (more: the whole picture changes, as with a moving camera)",
+    "measured": {
+     "frames_share": 1.0,
+     "pixel_share": 0.038274
+    }
+   }
+  },
+  "depth stills": {
+   "stages": {
+    "rows": {
+     "bench-box": {
+      "order": 0.9909807602680828
+     },
+     "low-wide": {
+      "order": 0.9454799355729818
+     },
+     "park-v1": {
+      "order": 0.9594109301474602
+     },
+     "pole-bush": {
+      "order": 0.9399761425241726
+     },
+     "two-trunks": {
+      "order": 0.8850729756223501
+     }
+    }
+   },
+   "end_to_end": {},
+   "cost": {}
+  }
+ },
+ "summary": {
+  "camera.horizon_px": 34.91728439078892,
+  "camera.tilt_deg": 1.9891142061449194,
+  "camera.f_pct": 7.740614672013652,
+  "camera.walk_px": 55.135180627211014,
+  "rows.order_pct": 94.41841488270096,
+  "end_to_end.box": 6.707527846948665,
+  "end_to_end.occlusion_share_error": 0.00175,
+  "end_to_end.movers_right_pct": 98.79,
+  "cost.object_seconds_per_frame": 2.789,
+  "cost.page_frame_ms_p95": 33.4
+ },
+ "real_time": {
+  "real_time": "no (prepared ahead)",
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 5 235U",
+   "cores": 14,
+   "memory_mb": 31520,
+   "gpu": null
+  },
+  "budget_ms": 33.33,
+  "object_stages": {
+   "matte": {
+    "seconds_per_frame": 2.044,
+    "fps": 0.489,
+    "fast_enough": false,
+    "times_over_budget": 61.32
+   },
+   "normals": {
+    "seconds_per_frame": 0.745,
+    "fps": 1.342,
+    "fast_enough": false,
+    "times_over_budget": 22.35
+   }
+  },
+  "page": {
+   "frame_ms_p95": 33.4,
+   "fast_enough": true
+  },
+  "background": "background stages are prepared once per video and do not count against real time"
+ }
+}
