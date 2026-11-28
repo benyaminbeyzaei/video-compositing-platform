@@ -8,9 +8,14 @@ from pathlib import Path
 
 
 def merge(old, new):
-    """`old` with the "setup" of `new` and its "objects" entries, keeping everything else."""
-    if set(new.get("setup", {})) != {"theta_deg", "f", "sun", "shadow"}:
-        raise ValueError('expected {"setup": {"theta_deg", "f", "sun", "shadow"}, "objects": {...}}')
+    """`old` with the "setup" of `new` and its "objects" entries, keeping everything else. The page writes six set-up
+    keys: light is "sun" or "lamp", lamp is [X, Z, height] in metres or null. Exports from before plan 051 have only the
+    first four and get the sun and no lamp."""
+    keys = set(new.get("setup", {}))
+    if keys == {"theta_deg", "f", "sun", "shadow"}:
+        new = {**new, "setup": {**new["setup"], "light": "sun", "lamp": None}}
+    elif keys != {"theta_deg", "f", "sun", "shadow", "light", "lamp"}:
+        raise ValueError('expected {"setup": {"theta_deg", "f", "sun", "shadow"[, "light", "lamp"]}, "objects": {...}}')
     objects = {**old.get("objects", {})}
     for name, values in new.get("objects", {}).items():
         objects[name] = {**objects.get(name, {}), **values}

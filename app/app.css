@@ -262,6 +262,13 @@ fieldset p { font-size: var(--size-small); color: var(--muted); }
 .pad .down { grid-column: 2; grid-row: 2; }
 .pad .right { grid-column: 3; grid-row: 2; }
 .light { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); max-width: 17rem; }
+/* Sun | Lamp: two native radios as one segmented choice; the chosen one has the soft accent and its dot */
+.segments { margin-bottom: var(--space-3); width: max-content; }
+.segments label { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--size-small); padding: var(--space-1) var(--space-3); cursor: pointer; }
+.segments label:has(:checked) { background: var(--accent-soft); }
+.segments label:has(:focus-visible) { outline: var(--ring) solid var(--accent); outline-offset: calc(-1 * var(--ring)); }
+.segments input { margin: 0; accent-color: var(--accent); }
+.segments input:focus-visible { outline: none; }
 .switch { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--space-3); align-items: start; font-size: var(--size-small); }
 .switch input { margin: var(--space-1) 0 0; }
 .switch span { grid-column: 2; color: var(--muted); }
