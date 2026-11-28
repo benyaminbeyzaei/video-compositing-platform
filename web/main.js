@@ -51,13 +51,22 @@ window.state = state;
 let bg = null, obj = null;  // the loaded background and object, see loadBackground and loadObject
 let setup = null;  // the values in use for this pair, see loadSetup
 
-// Projection of a world point to a pixel (u right, v down) with the background's camera, the same formula the shader inverts.
-window.project = (X, Y, Z) => {
-  const cam = { ...bg.clip.camera, theta_deg: setup.theta_deg, f: setup.f }, theta = cam.theta_deg * Math.PI / 180;
+// The filmed camera with the set-up's tilt and f, the shader's toScreen and rayAt: world point to pixel (u right, v down)
+// and depth zc; the ray through a pixel as [p, down, fwd], its point at depth t being (t p, h - t down, t fwd).
+const camera = () => ({ ...bg.clip.camera, theta_deg: setup.theta_deg, f: setup.f });
+function toScreen(X, Y, Z) {
+  const cam = camera(), theta = cam.theta_deg * Math.PI / 180;
   const yc = (cam.h - Y) * Math.cos(theta) - Z * Math.sin(theta);
   const zc = (cam.h - Y) * Math.sin(theta) + Z * Math.cos(theta);
-  return [cam.cx + cam.f * X / zc, cam.cy + cam.f * yc / zc];
-};
+  return [cam.cx + cam.f * X / zc, cam.cy + cam.f * yc / zc, zc];
+}
+function rayAt(u, v) {
+  const cam = camera(), theta = cam.theta_deg * Math.PI / 180;
+  const p = (u - cam.cx) / cam.f, q = (v - cam.cy) / cam.f;
+  return [p, q * Math.cos(theta) + Math.sin(theta), Math.cos(theta) - q * Math.sin(theta)];
+}
+window.project = (X, Y, Z) => toScreen(X, Y, Z).slice(0, 2);  // tools/occlusion_pass.mjs, tools/capture users
+window.rayAt = rayAt;
 
 const FRAG = `#version 300 es
 precision highp float;
@@ -110,6 +119,24 @@ float gzc(ivec2 px) {  // the G-buffer's zc at a pixel (v down)
   return 1.0 / max((d.r * 65280.0 + d.g * 255.0) / 65535.0 * gInvZcMax, 1e-10);
 }
 
+// The filmed camera: at (0, h, 0), tilted down by theta (cosT, sinT), no roll; pixels v down, world X right, Y up, Z forward.
+// toScreen: world point P to its pixel (x, y) and its depth zc (z). rayAt: the ray through pixel px as (p, down, fwd); its
+// point at depth t is (t * p, h - t * down, t * fwd), so the ground (Y = 0) is at t = h / down when down > 0.
+vec3 toScreen(vec3 P) {
+  float yc = (h - P.y) * cosT - P.z * sinT, zc = (h - P.y) * sinT + P.z * cosT;
+  return vec3(c + f * vec2(P.x, yc) / zc, zc);
+}
+vec3 rayAt(vec2 px) {
+  float p = (px.x - c.x) / f, q = (px.y - c.y) / f;
+  return vec3(p, q * cosT + sinT, cosT - q * sinT);
+}
+
+// The background (plate) pixel that screen pixel px shows: the same pixel while the camera is the filmed one.
+vec2 platePixel(vec2 px) { return px; }
+
+// The light pass's result at plate pixel s (v down; the texture is y up, one texel per 2 x 2 pixels).
+vec4 litAt(vec2 s) { return texture(litTex, vec2(s.x, bgRect.w - s.y) / bgRect.zw); }
+
 // How much of the sun reaches world point P (normal n) from direction L, 0 to 1: march towards the light across the
 // depth picture; a step that lands behind the pictured surface (nearer by more than a tolerance, but less than a
 // thickness, so things are not infinitely deep) is in shadow. Outside the picture nothing is known: lit.
@@ -122,8 +149,9 @@ float litFrom(vec3 P, vec3 n, vec3 L) {
   P += 0.05 * n;
   for (int i = 0; i < STEPS; i++) {
     vec3 S = P + L * (MARCH * (float(i) + jitter + 0.5) / float(STEPS));
-    float yc = (h - S.y) * cosT - S.z * sinT, zs = (h - S.y) * sinT + S.z * cosT;
-    vec2 q = c + f * vec2(S.x, yc) / zs;
+    vec3 s = toScreen(S);
+    float zs = s.z;
+    vec2 q = s.xy;
     if (zs <= 0.0 || any(lessThan(q, vec2(0.0))) || any(greaterThanEqual(q, bgRect.zw))) break;
     float dz = zs - gzc(ivec2(q));
     shade = max(shade, smoothstep(0.02, 0.04, dz / zs) * (1.0 - smoothstep(THICK, 2.0 * THICK, dz)));
@@ -138,8 +166,8 @@ vec4 lightPass(vec2 px) {
   vec4 e = texelFetch(gnormal, ivec2(px), 0);
   if (e.a == 0.0) return vec4(0.0, 0.0, 1.0, 1.0);
   vec3 n = normalize(e.rgb * 2.0 - 1.0);
-  float zc = gzc(ivec2(px)), x = (px.x - c.x) * zc / f, y = (c.y - px.y) * zc / f;
-  vec3 P = vec3(x, h + y * cosT - zc * sinT, y * sinT + zc * cosT);
+  float zc = gzc(ivec2(px));
+  vec3 r = rayAt(px), P = vec3(zc * r.x, h - zc * r.y, zc * r.z);
   float litNew = litFrom(P, n, sunDir), litOld = litFrom(P, n, bgSunDir);
   return vec4(max(0.0, dot(n, sunDir)) * litNew, max(0.0, dot(n, bgSunDir)) * litOld, litNew, litOld);
 }
@@ -164,41 +192,42 @@ void main() {
   if (litPass) { outColor = lightPass(vec2(gl_FragCoord.x * 2.0, bgRect.w - gl_FragCoord.y * 2.0)); return; }  // half size
   if (showCode) { outColor = atlasAt(codeRect, px); return; }
   if (floor(px.y) == floor(horizonRow)) { outColor = vec4(1.0, 0.2, 0.2, 1.0); return; }
-  vec3 bg = atlasAt(bgRect, px).rgb;
+  vec2 src = platePixel(px);  // the background pixel this pixel shows
+  vec3 bg = atlasAt(bgRect, src).rgb;
   vec4 lp = vec4(0.0, 0.0, 1.0, 1.0);  // this pixel's light pass
   if (bgRelit) {  // picture x shading(user's light) / shading(clip's light), in linear values; exactly 1 when they agree
-    lp = texture(litTex, gl_FragCoord.xy / bgRect.zw);
-    vec3 litOld, ratio = clamp((bgSky + bgSunK * lp.r) / (bgSky + bgSunK * oldSun(px, lp, litOld)), 0.4, 2.5);
+    lp = litAt(src);
+    vec3 litOld, ratio = clamp((bgSky + bgSunK * lp.r) / (bgSky + bgSunK * oldSun(src, lp, litOld)), 0.4, 2.5);
     bg = pow(pow(bg, vec3(2.2)) * ratio, vec3(1.0 / 2.2));
   }
   if (!showObject) { outColor = vec4(bg, 1.0); return; }
 
-  // Ray through the pixel: X = t*p, h - Y = t*down, Z = t*fwd.
-  float p = (px.x - c.x) / f, q = (px.y - c.y) / f;
-  float down = q * cosT + sinT, fwd = cosT - q * sinT;  // also the ray point with zc = 1, so the ground's zc is h / down
+  vec3 r = rayAt(px);
+  float p = r.x, down = r.y, fwd = r.z;
 
   // Occlusion (web/README.md): the background's zc against the object's one zc, softened over a band proportional to depth.
   // ground: 1 where the background is the ground itself, which never hides the object and does take its shadow.
   float ground = 1.0, inFront = 1.0;
-  float horizon = c.y - f * sinT / cosT, zo = h * sinT + pos.y * cosT;
-  float vo = c.y + f * (h * cosT - pos.y * sinT) / zo;  // the object's foot row on screen
+  vec3 foot3 = toScreen(vec3(pos.x, 0.0, pos.y));  // the object's foot: pixel and zc
+  float horizon = c.y - f * sinT / cosT, zo = foot3.z;
+  float vo = foot3.y;  // the object's foot row on screen
   // band: 3 rows, or 1 % of the distance to the horizon where one row is many metres (prep/README.md, Ground rows for occlusion)
   float bo = max(3.0, 0.01 * (vo - horizon));
   if (useRows) {  // the ground-row test: rows against rows, no camera needed (0: beyond the ground, never hides)
-    vec4 d = texelFetch(depth, ivec2(px), 0);
+    vec4 d = texelFetch(depth, ivec2(src), 0);
     float v = d.r * 65280.0 + d.g * 255.0, rg = v == 0.0 ? -1e6 : (v - 1.0) / rowsScale;
-    float bp = max(3.0, 0.01 * (px.y - horizon));
-    ground = 1.0 - smoothstep(bp, 2.0 * bp, abs(rg - px.y));
+    float bp = max(3.0, 0.01 * (src.y - horizon));
+    ground = 1.0 - smoothstep(bp, 2.0 * bp, abs(rg - src.y));
     inFront = smoothstep(-bo, bo, vo - rg);
   } else if (useDepth) {
-    vec4 d = texelFetch(depth, ivec2(px), 0);
+    vec4 d = texelFetch(depth, ivec2(src), 0);
     float zb = 1.0 / max((d.r * 65280.0 + d.g * 255.0) / 65535.0 * invZcMax, 1e-10);
-    float zg = down > 0.0 ? h / down : 1e10, zo = h * sinT + pos.y * cosT;
+    float zg = down > 0.0 ? h / down : 1e10;
     ground = 1.0 - smoothstep(band, 2.0 * band, abs(zb - zg) / zg);
     inFront = smoothstep(-band * zo, band * zo, zb - zo);
   }
   if (useMovers) {  // a moving thing shows here: the same row test with its ground row; it is not ground (no shadow on it)
-    float g = texelFetch(atlas, ivec2(moversRect.xy + min(floor(px / moversScale), moversRect.zw - 1.0)), 0).g * 255.0;
+    float g = texelFetch(atlas, ivec2(moversRect.xy + min(floor(src / moversScale), moversRect.zw - 1.0)), 0).g * 255.0;
     if (g >= 0.5 * moversCode.x) {
       ground = 0.0;
       inFront = smoothstep(-bo, bo, vo - (g - moversCode.x) / moversCode.y * moversCode.z);
@@ -220,12 +249,11 @@ void main() {
   vec4 o = objectAt(ay);
   if (hardMask) o = o.a >= 0.5 ? vec4(o.rgb / o.a, 1.0) : vec4(0.0);  // colour is premultiplied: undo it
   o *= max(inFront, ground);
-  float zf = h * sinT + pos.y * cosT;
-  vec2 fp = clamp(c + f * vec2(pos.x, h * cosT - pos.y * sinT) / zf, vec2(0.5), bgRect.zw - 0.5);
+  vec2 fp = clamp(platePixel(foot3.xy), vec2(0.5), bgRect.zw - 0.5);
   // The object dims where the user's light puts its foot into a shadow of the background (never brightens); not when the
   // foot is hidden behind something, whose light is not the ground's.
   if (bgRelit && texelFetch(gnormal, ivec2(fp), 0).g > 0.999) {
-    vec4 l = texture(litTex, vec2(fp.x, bgRect.w - fp.y) / bgRect.zw);
+    vec4 l = litAt(fp);
     vec3 litOld;
     oldSun(fp, l, litOld);
     o.rgb *= min(vec3(1.0), mix(shadowRatio, vec3(1.0), l.b) / mix(shadowRatio, vec3(1.0), litOld));
