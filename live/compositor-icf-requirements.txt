@@ -1,0 +1,3 @@
+# Add to the ICF PyTorch 2.10 image in a private, versioned directory.
+aiohttp==3.11.10
+opencv-python-headless==4.11.0.86

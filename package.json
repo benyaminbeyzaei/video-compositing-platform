@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": ".venv/bin/python -m pytest tools -q && for t in prep/test_*.py; do [ $t = prep/test_cluster.py ] || prep/.venv/bin/python $t || exit 1; done"
+    "check": ".venv/bin/python -m pytest tools live/test_compositor_worker.py -q && node --test web/compositor/protocol.test.mjs && for t in prep/test_*.py; do [ $t = prep/test_cluster.py ] || prep/.venv/bin/python $t || exit 1; done",
+    "check:compositor": ".venv/bin/python -m pytest tools/test_compositor_relay.py tools/test_icf_compositor.py live/test_compositor_worker.py -q && node --test web/compositor/protocol.test.mjs"
   },
   "dependencies": {
     "playwright-core": "^1.50.0"

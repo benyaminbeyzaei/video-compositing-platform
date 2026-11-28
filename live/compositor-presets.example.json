@@ -1,0 +1,30 @@
+{
+  "default_preset": "fixed",
+  "presets": [
+    {
+      "id": "fixed",
+      "label": "Fixed camera · learned placement and occlusion",
+      "background": "media/bg_unseen_town02.mp4",
+      "object": "media/fg_walker.mp4",
+      "alpha": "media/fg_walker_mask.mkv",
+      "heads": ["camera", "occlusion"]
+    },
+    {
+      "id": "tracked",
+      "label": "Recorded moving camera · world placement",
+      "background": "media/moving-background.mp4",
+      "camera_track": "media/camera_track.json",
+      "object": "media/fg_walker.mp4",
+      "alpha": "media/fg_walker_mask.mkv",
+      "heads": ["camera", "occlusion"]
+    },
+    {
+      "id": "camera",
+      "label": "Presenter camera",
+      "background": "presenter-camera",
+      "object": "media/fg_walker.mp4",
+      "alpha": "media/fg_walker_mask.mkv",
+      "heads": ["camera", "occlusion"]
+    }
+  ]
+}

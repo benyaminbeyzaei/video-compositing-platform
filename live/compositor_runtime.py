@@ -1,0 +1,258 @@
+"""Headless adapter for a trusted, independently deployed compositor checkout."""
+
+import io
+import inspect
+import json
+import os
+import struct
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+WIDTH, HEIGHT = 1280, 720
+KEY_TIMEOUT = 1.5
+KEYS = {
+    'KeyW': 'w', 'ArrowUp': 'w', 'KeyA': 'a', 'ArrowLeft': 'a',
+    'KeyS': 's', 'ArrowDown': 's', 'KeyD': 'd', 'ArrowRight': 'd',
+}
+
+
+def write_packet(stream, header, body=b''):
+    packet = json.dumps(header, separators=(',', ':')).encode() + b'\n' + body
+    stream.write(struct.pack('!I', len(packet)))
+    stream.write(packet)
+    stream.flush()
+
+
+class Controls:
+    """The browser sends a complete held-key snapshot and its last displayed frame."""
+
+    name = 'browser'
+
+    def __init__(self, seq):
+        self.lock = threading.Lock()
+        self.quit = threading.Event()
+        self.held = set()
+        self.requested = set()
+        self.keys_at = 0.0
+        self.click = None
+        self.seq = seq
+        self.loop = None
+
+    def read_input(self, stream):
+        try:
+            for line in stream:
+                message = json.loads(line)
+                with self.lock:
+                    if message['type'] == 'keys':
+                        self.requested = {KEYS[key] for key in message['keys']}
+                        self.keys_at = time.perf_counter()
+                    else:
+                        self.click = message
+                    self.seq = message['seq']
+        finally:
+            self.quit.set()
+
+    def snapshot(self):
+        with self.lock:
+            now = time.perf_counter()
+            active = self.requested if not self.quit.is_set() and now - self.keys_at < KEY_TIMEOUT else set()
+            click, self.click = self.click, None
+            return now, active.copy(), click
+
+    def acknowledged(self):
+        with self.lock:
+            return self.seq
+
+    def poll(self):
+        now, active, click = self.snapshot()
+        events = [('up', key, now) for key in self.held - active]
+        events.extend(('down', key, now) for key in active - self.held)
+        self.held = active
+        if self.quit.is_set():
+            events.append(('quit',))
+        elif click is not None:
+            loop = self.loop
+            command = ('place', min(WIDTH - 0.5, click['x'] * WIDTH), min(HEIGHT - 0.5, click['y'] * HEIGHT))
+            if loop.camera_track is not None:
+                command += (click['source_frame'] % len(loop.camera_track),)
+            # The source window normally uses its own most recently shown frame.
+            # Preserve the browser's displayed frame when queuing its click.
+            with loop.lock:
+                loop.commands[:] = [item for item in loop.commands if item[0] != 'place']
+                loop.commands.append(command)
+        return events
+
+    def close(self):
+        pass
+
+    def show(self, frame):
+        pass  # on_output provides the RGB frame and its source index together.
+
+    def set_title(self, title):
+        pass
+
+
+class Output:
+    """Encode the newest frame off the compositor's display loop."""
+
+    def __init__(self, stream, controls):
+        self.stream, self.controls = stream, controls
+        self.clock_offset = time.time() - time.perf_counter()
+        self.condition = threading.Condition()
+        self.latest = None
+        self.closed = False
+        self.thread = threading.Thread(target=self.send, daemon=True)
+        self.thread.start()
+
+    def publish(self, item):
+        rendered = time.time_ns() // 1_000_000
+        captured = int((item['t_input'] + self.clock_offset) * 1000) if 't_input' in item else rendered
+        with self.condition:
+            metadata = {'source_frame': item['n_bg'], 'input_seq': self.controls.acknowledged(),
+                        'captured': captured, 'rendered': rendered, 'placed': bool(item.get('placed', True))}
+            self.latest = (item['frame'], metadata)
+            self.condition.notify()
+
+    def send(self):
+        try:
+            while True:
+                with self.condition:
+                    self.condition.wait_for(lambda: self.latest is not None or self.closed)
+                    if self.latest is None:
+                        return
+                    payload, self.latest = self.latest, None
+                frame, metadata = payload
+                picture = frame if isinstance(frame, Image.Image) else Image.fromarray(frame, mode='RGB')
+                if picture.size != (WIDTH, HEIGHT):
+                    raise ValueError('The compositor must output 1280×720 RGB')
+                with io.BytesIO() as jpeg:
+                    picture.save(jpeg, 'JPEG', quality=85)
+                    write_packet(self.stream, metadata, jpeg.getvalue())
+        except BrokenPipeError:
+            self.controls.quit.set()
+        except Exception:
+            traceback.print_exc()
+            self.controls.quit.set()
+
+    def close(self):
+        with self.condition:
+            self.closed = True
+            self.condition.notify()
+        self.thread.join()
+
+
+def source_api(source_root):
+    source_root = Path(source_root).resolve()
+    sys.path.insert(0, str(source_root))
+    from compositor import shared_heads, stream
+
+    if not all(Path(module.__file__).resolve().is_relative_to(source_root) for module in (stream, shared_heads)):
+        raise RuntimeError('The renderer was not imported from the configured source checkout')
+    required = {'camera_track', 'pipeline', 'on_output', 'relight', 'cast_shadow', 'shadow_mode'}
+    if not required <= inspect.signature(stream.Loop).parameters.keys():
+        raise RuntimeError('The source checkout lacks the required camera-track and shared-head stream interface')
+    return stream, shared_heads
+
+
+def camera_listener(source):
+    command = source.command
+
+    def listen(paced=True):
+        args = command(paced=paced)
+        index = args.index(source.url)
+        if args[index - 1] != '-i':
+            raise RuntimeError('The source decoder command changed its input interface')
+        args[index - 1:index - 1] = ['-listen', '1']
+        return args
+
+    source.command = listen
+
+
+def compositor(source_root, preset, device, controls, output, camera_socket=None):
+    """Run the source loop with its own weights, geometry, and input sources."""
+    stream, shared_heads = source_api(source_root)
+    if controls.quit.is_set():
+        return
+    background = f'unix://{camera_socket}' if camera_socket else preset['background']
+    bg, obj, clean = stream.open_sources(background, preset['object'], preset.get('alpha'), preset.get('object_key'),
+                                         background_size=(WIDTH, HEIGHT))
+    if camera_socket:
+        camera_listener(bg)
+    factors = obj.own_size_factors()[0] if preset['rescale'] else None
+    track = None
+    if 'camera_track' in preset:
+        if bg.live:
+            raise ValueError('A frame-indexed camera track requires a prerecorded background')
+        track = stream.G.CameraTrack.load(preset['camera_track'])
+        source = stream.probe(bg.url, 'width,height,nb_frames')
+        if (track.width, track.height) != (source['width'], source['height']):
+            raise ValueError('Camera track calibration raster does not match the background')
+        frames = source.get('nb_frames', '')
+        if str(frames).isdigit() and len(track) != int(frames):
+            raise ValueError('The camera track must cover every background frame')
+        crop = stream.fitted(track.width, track.height, bg.crop) if bg.crop else None
+        track = track.resized(WIDTH, HEIGHT, crop)
+    if controls.quit.is_set():
+        return
+    pipeline = shared_heads.Pipeline(stream.HEAD_ROOT, device=device, enabled=preset['heads'])
+    loop = stream.Loop(bg, obj, controls, device=device, clean=clean, camera_track=track, pipeline=pipeline,
+                       start=preset.get('start'), size=preset.get('size'), speed=preset['speed'], fov=preset.get('fov'),
+                       factors=factors, relight=preset['relight'], cast_shadow=preset['cast_shadow'],
+                       shadow_mode=preset['shadow_mode'], on_output=output.publish)
+    controls.loop = loop
+    if not controls.quit.is_set():
+        loop.run()
+
+
+def fake(preset, controls, output):
+    """A deterministic synthetic source for testing the full transport without weights."""
+    x, y = WIDTH // 2, HEIGHT // 2
+    birth = time.monotonic()
+    source_frame = 0
+    moving = preset['id'] == 'test-moving'
+    while not controls.quit.is_set():
+        _, keys, click = controls.snapshot()
+        shift = source_frame % 256 if moving else 0
+        if click is not None:
+            clicked_shift = click['source_frame'] % 256 if moving else 0
+            x, y = int(click['x'] * WIDTH) + clicked_shift, int(click['y'] * HEIGHT)
+        x = max(0, min(WIDTH + shift, x + (('d' in keys) - ('a' in keys)) * 12))
+        y = max(0, min(HEIGHT, y + (('s' in keys) - ('w' in keys)) * 12))
+        image = Image.new('RGB', (WIDTH, HEIGHT), '#192f3e')
+        draw = ImageDraw.Draw(image)
+        for start in range(-shift, WIDTH, 128):
+            draw.line([(start, 0), (start, HEIGHT)], fill='#335160', width=2)
+        for height in range(0, HEIGHT, 90):
+            draw.line([(0, height), (WIDTH, height)], fill='#335160', width=2)
+        projected_x = x - shift
+        draw.ellipse((projected_x - 17, y - 17, projected_x + 17, y + 17), fill='#fcba65')
+        draw.text((32, 32), f'{preset["label"]} | {source_frame}', fill='#e0eef6')
+        output.publish({'frame': image, 'n_bg': source_frame})
+        source_frame += 1
+        controls.quit.wait(max(0, birth + source_frame / 20 - time.monotonic()))
+
+
+def main(fd):
+    os.umask(0o077)
+    config = json.loads(sys.stdin.readline())
+    controls = Controls(config['seq'])
+    threading.Thread(target=controls.read_input, args=(sys.stdin,), daemon=True).start()
+    with os.fdopen(fd, 'wb') as channel:
+        output = Output(channel, controls)
+        try:
+            if config['fake']:
+                fake(config['preset'], controls, output)
+            else:
+                compositor(config['source_root'], config['preset'], config['device'], controls, output,
+                           config['camera_socket'])
+        finally:
+            output.close()
+
+
+if __name__ == '__main__':
+    main(int(sys.argv[1]))

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Remote compositor</title>
+<link rel="stylesheet" href="../../app/app.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="../../app/">Compositing studio</a>
+  <nav aria-label="Views">
+    <a href="../../app/#stage">Stage</a>
+    <a href="./" aria-current="page">Remote compositor</a>
+  </nav>
+</header>
+<main class="compositor-player">
+  <div class="player-head">
+    <h1>Remote compositor</h1>
+    <button class="primary" id="connect" type="button">Connect</button>
+  </div>
+  <div class="player-stage">
+    <div>
+      <div class="screen player-screen">
+        <canvas id="frame" width="1280" height="720" tabindex="0" aria-label="Composite video" aria-describedby="controls-help"></canvas>
+        <p class="player-preview-note" id="preview-note">Connect to view the composite.</p>
+      </div>
+      <div class="player-status">
+        <p id="connection" role="status">Disconnected</p>
+        <p id="frame-rate" hidden></p>
+      </div>
+      <p id="notice" class="alert small" role="status" hidden></p>
+    </div>
+    <aside class="player-controls" aria-label="Compositor controls">
+      <label class="field" for="preset">Scene
+        <select id="preset" disabled><option>Waiting for connection</option></select>
+      </label>
+      <fieldset id="controls" disabled>
+        <legend>Move the object</legend>
+        <div class="pad">
+          <button class="up" type="button" data-key="KeyW" aria-label="Forward" aria-keyshortcuts="W ArrowUp">W</button>
+          <button class="left" type="button" data-key="KeyA" aria-label="Left" aria-keyshortcuts="A ArrowLeft">A</button>
+          <button type="button" data-key="KeyS" aria-label="Backward" aria-keyshortcuts="S ArrowDown">S</button>
+          <button type="button" data-key="KeyD" aria-label="Right" aria-keyshortcuts="D ArrowRight">D</button>
+        </div>
+        <p id="controls-help">Hold WASD to move. Click the video to place.</p>
+      </fieldset>
+    </aside>
+  </div>
+</main>
+<script type="module" src="player.js"></script>
+</body>
+</html>

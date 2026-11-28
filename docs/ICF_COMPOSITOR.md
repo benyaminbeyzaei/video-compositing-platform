@@ -1,0 +1,108 @@
+# Remote compositor on ICF
+
+The player at `/web/compositor/` sends controls and receives complete RGB frames. A separate worker runs the source compositor inside a single-node Slurm job. It owns the foreground, background, camera calibration, model checkpoints, and rendering. Prepare a new source release when a head changes. The player can use the same protocol across releases.
+
+```text
+Chrome <-> platform on laptop loopback <-> existing SSH master to ICF
+                                              |
+                              CPU step in the compositor's Slurm job
+                                              |
+                              compositor worker on compute-node loopback
+```
+
+The platform attaches to a job you submitted. Each upstream connection launches a small `srun --overlap` CPU step inside that allocation. The step dials the worker on loopback and forwards bytes over SSH. Base64 lines keep Slurm's standard I/O from holding a partial WebSocket packet until the step exits. The operator opens the SSH master on the login host. The relay accepts the local platform origin, and the worker token stays in private files on ICF and on the laptop. The player sends only preset IDs, held keys, and image-relative placement clicks tied to a displayed frame. The worker uses that frame's recorded pose when a track is present.
+
+## Local check
+
+Use the platform tools environment from the root README. Run the focused tests with `npm run check:compositor`. You can also exercise the real player and transports without a model or a Slurm job.
+
+```bash
+worker_info=$(mktemp -d)
+printf 'Worker info directory: %s\n' "$worker_info"
+.venv/bin/python live/compositor_worker.py --fake --info-dir "$worker_info"
+```
+
+In a second terminal, set `worker_info` to the directory printed above. Read the port from its `info.json` and give the attach command the token file.
+
+```bash
+.venv/bin/python tools/compositor_session.py attach --port PORT --token-file "$worker_info/token"
+.venv/bin/python tools/serve.py --port 8000
+```
+
+Open `http://127.0.0.1:8000/web/compositor/`, connect, hold WASD, click the image, and switch to the synthetic moving preset. Use `tools/compositor_session.py detach` and stop the fake worker when finished.
+
+With Chrome and `npm ci`, run `node tools/check_compositor.mjs --presets test,test-moving` against that attached worker to automate the browser checks. For the ICF example configuration use `--presets fixed,tracked`.
+
+## Prepare a private ICF release
+
+The first source runtime was snapshotted on branch `compositor-icf-demo-source` at `fa60523f0b0b2158a4e768a8fc2543c766f22206`. Archive `compositor/`, `collect/`, and `diffuse/` from that commit into a fresh `source/` directory on ICF. Archive the platform commit's `live/` and `tools/stage_icf_compositor.sh` into `platform/`. Keep the release directory under a private directory in your ICF home. Both commits live in the shared local Git repository.
+
+The staging script verifies the team's existing camera, expanded occlusion and V-JEPA assets by SHA-256. It adds source-compatible asset paths and stages host FFmpeg and FFprobe for use inside the PyTorch container. Run it once against the fresh source release on the ICF login host.
+
+```bash
+RELEASE="$HOME/vc/launch/compositor-demo"
+"$RELEASE/platform/tools/stage_icf_compositor.sh" "$RELEASE/source"
+```
+
+The team image at `~/vc/assets/joint_lora/pytorch-2.10.0-cu128.sif` provides Python 3.12, PyTorch, NumPy and Pillow. Build the additional Linux x86_64 wheel directory on a machine with package access, then copy it to `$RELEASE/wheels` on ICF.
+
+```bash
+python3 -m pip download --only-binary=:all: --platform manylinux2014_x86_64 \
+  --python-version 3.12 --dest wheels aiohttp==3.11.10
+python3 -m pip download --no-deps --only-binary=:all: --platform manylinux2014_x86_64 \
+  --python-version 3.12 --dest wheels opencv-python-headless==4.11.0.86
+```
+
+Install the copied wheels into the release on ICF. `--no-deps` keeps NumPy from the container and installs the transitive `aiohttp` wheels already downloaded with it.
+
+```bash
+IMAGE="$HOME/vc/assets/joint_lora/pytorch-2.10.0-cu128.sif"
+apptainer exec "$IMAGE" python -m pip install --no-index --no-deps \
+  --target "$RELEASE/python" "$RELEASE/wheels/"*.whl
+export VC_COMPOSITOR_IMAGE="$IMAGE"
+export VC_COMPOSITOR_PYTHONPATH="$RELEASE/python"
+export VC_COMPOSITOR_BIN="$RELEASE/source/data/media-tools/bin"
+```
+
+Copy `platform/live/compositor-presets.example.json` to `$RELEASE/presets.json` and put the selected media in `$RELEASE/media/`. Relative paths resolve from the preset file. The fixed-camera example uses `examples/bg_unseen_town02.mp4`, `examples/fg_walker.mp4`, and `examples/fg_walker_mask.mkv` from the source working copy. For the tracked preset, use the clean background from `data/camera_motion_20261123/pilot/scripted_v1/backgrounds/bg_scriptcam_s20261123_c500_rural_149_000/cam1/rgb.mkv` and `data/heads/shared/demos/compositor_world_placement_20261123/camera_track.json`. Point the preset to the original MKV or to a 600-frame 1280×720 encode of it. The track is an ordered `opencv_c2w` track of `K` and `c2w` for every source frame.
+
+The browser chooses among these presets. By default the worker enables `camera` and `occlusion`. Other supported names are `geometry`, `segmentation`, `materials`, `hdr`, and `sun`. Stage their matching release checkpoints under the paths in the source `compositor/shared_heads.py` before adding them to a preset. `relight: true` runs the source relighting path and loads its required heads. `cast_shadow`, `shadow_mode`, `start`, `size`, `speed`, `rescale`, and `fov` can be set per preset. Keep model assets on ICF and use a new release directory for updated checkpoints.
+
+## Run the ICF demo
+
+From an authenticated ICF shell, submit a short job using the environment above. The command below selects the free partition and one L40S. A different allocation can supply its own explicit Slurm flags.
+
+```bash
+sbatch --parsable --partition=ICF-Free --account=research --qos=research \
+  --gres=gpu:nvidia_l40s:1 --time=00:15:00 --output="$RELEASE/compositor-%j.log" \
+  "$RELEASE/platform/live/compositor.sbatch" "$RELEASE/platform" "$RELEASE/source" \
+  "$RELEASE/presets.json" "$RELEASE/platform/live/compositor_apptainer.sh"
+```
+
+On the laptop, open the ICF SSH master manually if one is not already open. Run the attach command from the platform checkout, using the numeric job ID and the absolute platform release directory on ICF. It waits for the authenticated worker health response. If the job is queued or starting, check its log and retry when the worker is listening.
+
+```bash
+ssh -fN -o ControlMaster=yes -o ControlPath="$HOME/.ssh/cm-icf-%r@%h" -o ControlPersist=8h cluster-eb
+.venv/bin/python tools/icf_compositor.py JOB_ID --platform-root /absolute/icf/path/to/platform
+```
+
+Keep this process running, start the local `tools/serve.py`, and connect from the player. Ctrl+C detaches the route and closes its active connection. The job retains its own idle and Slurm time limits. To end it immediately, cancel that exact job from your ICF shell.
+
+## Send a presenter camera feed
+
+Select **Presenter camera** in the player before starting the feed. The launcher creates a job-private Unix socket for the input. The camera command uses a second CPU forwarding step in the same job. The first run can use a generated image in place of the webcam to verify the route.
+
+```bash
+ffmpeg -nostdin -v warning -f v4l2 -framerate 30 -video_size 1280x720 -i /dev/video0 \
+  -an -c:v libx264 -preset ultrafast -tune zerolatency -g 15 -pix_fmt yuv420p \
+  -muxdelay 0 -f mpegts - \
+  | .venv/bin/python tools/icf_compositor.py JOB_ID --platform-root /absolute/icf/path/to/platform --camera
+```
+
+On a system without V4L2, replace the capture arguments with that system's camera input. For a synthetic check use `-re -f lavfi -i testsrc2=size=1280x720:rate=30`. Pacing, codec and controls are otherwise the same. Capture ends when this pipeline is stopped or when the compositor leaves the preset. The live webcam preset uses fixed-camera placement. World anchoring under camera motion is demonstrated with the calibrated recording.
+
+## Protocol and diagnostics
+
+The relay carries version 1 WebSocket messages. `ready` advertises presets, and `open` selects one. `keys` carries a full held-key snapshot, and `click` carries normalized `x`, `y`, and the displayed `frame` ID. Each binary message is a JSON header, a newline, and one 720p JPEG. The header supplies the presentation frame, source index, and available capture/render/send times. `input_seq` records the latest input accepted by the renderer when it queued this image. Its value alone does not prove a visible effect. Each client and worker keep only the newest pending frame; held keys expire when they stop arriving.
+
+Use `tools/compositor_session.py status` for a local attachment check and the job's Slurm log for renderer startup errors. The ICF route requires access to create an overlapping step in your own allocation. Keep the platform listener on loopback and the release, session folder, and credentials private.

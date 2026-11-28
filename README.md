@@ -14,7 +14,7 @@ uv pip install --python prep/.venv/bin/python --index-strategy unsafe-best-match
 npm run check            # the fast tests, about 30 s; no data and no models needed
 ```
 
-Every checkout (a clone, a worktree) needs its own set-up. Everything else needs `data/`, which is not in git: copy it from a team member or link to a shared copy (`ln -s <folder> data`); what is in it and what can be rebuilt: [`CONTRIBUTING.md`](CONTRIBUTING.md), Sharing data. Then:
+Every checkout (a clone, a worktree) needs its own set-up. The prepared-video studio uses `data/`, which is not in git: copy it from a team member or link to a shared copy (`ln -s <folder> data`); what is in it and what can be rebuilt: [`CONTRIBUTING.md`](CONTRIBUTING.md), Sharing data. Then:
 
 ```bash
 .venv/bin/python tools/build_catalog.py           # the website's catalogue; about a minute the first time
@@ -22,6 +22,8 @@ Every checkout (a clone, a worktree) needs its own set-up. Everything else needs
 ```
 
 Open `http://127.0.0.1:8000/app/` in Chrome: the website, with every background and object, how each config processed it with its camera and hiding scores, and a stage to walk the object around and compare configs by eye ([`app/README.md`](app/README.md)). The bare page is `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1`: W, A, S, D walk, H shows the numbers, all keys in [`web/README.md`](web/README.md).
+
+**Remote compositor.** Open [`/web/compositor/`](web/compositor/) to watch and control the shared-head compositor running on ICF. The compositor owns the models and renders each frame. The platform sends keyboard, placement and preset controls through a private relay. The player can run without a prepared catalogue. [Run the local smoke test or attach an ICF job](docs/ICF_COMPOSITOR.md).
 
 `python3 -m http.server 8000 --bind 127.0.0.1` still works for everything but the GPU session: the header then says the live back end is not running.
 
