@@ -11,7 +11,7 @@ let loadedKey = null, keepPlace = null;  // what the frame was loaded with; the 
 // A switch: `want` is the pair last sent to the frame, `onScreen` the pair it shows, `phase` 'loading', 'shown' or 'failed'.
 // While the frame reloads (awaitLoad), reports from the page being replaced are ignored until the new one has loaded.
 let want = null, onScreen = null, phase = null, switchNo = 0, awaitLoad = false, loaded = false;
-const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Semicolon', 'Quote', 'Digit9', 'Digit0', 'KeyL', 'KeyK', 'Digit5', 'Digit6',
+const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Semicolon', 'Quote', 'Digit9', 'Digit0', 'KeyU', 'KeyM', 'Digit5', 'Digit6',
   'BracketLeft', 'BracketRight', 'Minus', 'Equal', 'Comma', 'Period', 'Digit7', 'Digit8', 'KeyP', 'KeyR']);
 
 function key(type, code, shiftKey = false) {
@@ -113,14 +113,14 @@ export function renderStage(main) {
   <fieldset><legend>Light</legend>
     <div class="versions segments" role="radiogroup" aria-label="Light source">
       <label><input type="radio" name="light-source" value="sun" checked> Sun</label>
-      <label><input type="radio" name="light-source" value="lamp"> Lamp (K)</label>
+      <label><input type="radio" name="light-source" value="lamp"> Lamp (M)</label>
     </div>
     <div id="sun-controls">
       <div class="light">
         <button type="button" data-press="Semicolon">Turn left (;)</button><button type="button" data-press="Quote">Turn right (')</button>
         <button type="button" data-press="Digit9">Lower (9)</button><button type="button" data-press="Digit0">Higher (0)</button>
       </div>
-      <p><span id="turn">The scene’s own light.</span> <button type="button" data-press="KeyL">Reset (L)</button></p>
+      <p><span id="turn">The scene’s own light.</span> <button type="button" data-press="KeyU">Reset (U)</button></p>
     </div>
     <div id="lamp-controls" hidden>
       <div class="light">
@@ -128,7 +128,7 @@ export function renderStage(main) {
         <button type="button" data-press="Digit5">Nearer (5)</button><button type="button" data-press="Digit6">Farther (6)</button>
         <button type="button" data-press="Digit9">Lower (9)</button><button type="button" data-press="Digit0">Higher (0)</button>
       </div>
-      <p><span id="lamp-place"></span> <button type="button" data-press="KeyL">Back beside the object (L)</button></p>
+      <p><span id="lamp-place"></span> <button type="button" data-press="KeyU">Back beside the object (U)</button></p>
     </div>
     ${switches(SWITCHES.slice(0, 3))}
   </fieldset>
@@ -160,8 +160,8 @@ export function renderStage(main) {
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
     b.addEventListener('click', e => { if (e.detail === 0) { key('keydown', b.dataset.hold); held(b.dataset.hold, true); setTimeout(up, 250); } });
   });
-  // The page has one key for both ways (K); the radio shows what the page reports back.
-  main.querySelectorAll('[name="light-source"]').forEach(r => r.addEventListener('change', () => press('KeyK')));
+  // The page has one key for both ways (M); the radio shows what the page reports back.
+  main.querySelectorAll('[name="light-source"]').forEach(r => r.addEventListener('change', () => press('KeyM')));
   main.querySelector('.panel').addEventListener('change', e => {
     const id = e.target.dataset.switch, on = e.target.checked;
     if (!id) return;

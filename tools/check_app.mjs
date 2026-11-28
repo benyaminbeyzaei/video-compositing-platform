@@ -202,7 +202,7 @@ if (opt.shots) {
   // The page reports at most five times a second: wait for the report after the sixth press.
   await page.waitForFunction(() => document.getElementById('turn').textContent.startsWith('Turned 30° left'), null, { timeout: 5000 }).catch(() => {});
   const turned = await page.$eval('#turn', e => e.textContent), lit = await pixels(page);
-  await page.click('[data-press="KeyL"]');
+  await page.click('[data-press="KeyU"]');
   check(turned.startsWith('Turned 30° left') && lit !== await pixels(page), `the light buttons turn the light and its shadow: "${turned}"`);
   for (const id of ['shadow', 'occlusion', 'light', 'bgrelight', 'plain']) {
     const el = await page.$(`[data-switch="${id}"]`);
@@ -215,10 +215,10 @@ if (opt.shots) {
     check(before === again && before !== after, `switch ${id} changes the picture (pixel sum ${before} -> ${after})`);
     await el.click();
     await page.waitForTimeout(300);
-    if (id === 'bgrelight') await page.click('[data-press="KeyL"]');
+    if (id === 'bgrelight') await page.click('[data-press="KeyU"]');
   }
   // The lamp (plan 051). pixels() holds the page's clock, so its own reports stop: after each click wait for the Stage to
-  // show the mode the page reported (K and the lamp keys report at once) before using the lamp's buttons.
+  // show the mode the page reported (M and the lamp keys report at once) before using the lamp's buttons.
   const lampShown = on => page.waitForFunction(on => document.querySelector('[name="light-source"][value="lamp"]').checked === on
     && document.getElementById('lamp-controls').hidden === !on && document.getElementById('sun-controls').hidden === on, on, { timeout: 5000 });
   const lampAt = x => f().waitForFunction(x => Math.abs(window.setup.lamp[0] - x) < 1e-6, x, { timeout: 5000 });
@@ -254,7 +254,7 @@ if (opt.shots) {
     // Per pixel: an object with normals; the lamp 1.5 m left, then 1.5 m right (the same distance, so the same ambient part).
     await f().evaluate(() => window.switchTo('lawn-sunmove-v1', 'park-v1'));
     await view();
-    await press('KeyL', 1);
+    await press('KeyU', 1);
     const xl = await f().evaluate(() => window.setup.lamp[0]), left = await view();
     await press('Quote', 12);
     await lampAt(xl + 3);
@@ -284,7 +284,7 @@ if (opt.shots) {
     check(atFoot.finite && atFoot.black === 0 && atFoot.sum > 0,
       `a lamp at the object's foot: light uniforms finite (${atFoot.finite}), ${atFoot.black} black pixels over the object`);
     // The shadow turns away from the lamp: shadow on minus shadow off, the lamp at its start (left), then 1.5 m right.
-    await page.click('#lamp-controls [data-press="KeyL"]');
+    await page.click('#lamp-controls [data-press="KeyU"]');
     await view(); await toggle('shadow');
     const sl = await view(), xs = await f().evaluate(() => window.setup.lamp[0]);
     await toggle('shadow');
@@ -307,7 +307,7 @@ if (opt.shots) {
       `saving with the lamp leaves the sun, its turn ("${turn0}") and the picture as they were`);
     await page.click('[name="light-source"][value="sun"]');
     await lampShown(false);
-    await page.click('#sun-controls [data-press="KeyL"]');
+    await page.click('#sun-controls [data-press="KeyU"]');
     await page.evaluate(() => { document.getElementById('saved').hidden = true; });
     await f().evaluate(() => localStorage.clear());  // the lamp saved above must not reach the checks below
   }
@@ -332,7 +332,7 @@ if (opt.shots) {
   await landed(page);
   check(true, `switching the object on the stage: "${await page.textContent('#onscreen')}"`);
   // Two prepared configs on the same spot: the object keeps its place.
-  await page.click('[data-press="KeyL"]');
+  await page.click('[data-press="KeyU"]');
   await page.locator('body').click({ position: { x: 5, y: 300 } });
   await page.keyboard.down('KeyA'); await page.waitForTimeout(400); await page.keyboard.up('KeyA');
   await page.waitForTimeout(300);

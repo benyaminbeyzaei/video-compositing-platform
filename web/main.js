@@ -622,7 +622,7 @@ function setShadow([dx, dy, dz], shadow) {
   gl.uniform3fv(u('shadowRatio'), params.get('shadow') === '0' ? [1, 1, 1] : shadow);  // ?shadow=0: no cast shadow
 }
 
-// The user's light turn (keys ; ' 9 0, L resets): compass and height change in degrees, on top of the clip's light.
+// The user's light turn (keys ; ' 9 0, U resets): compass and height change in degrees, on top of the clip's light.
 const [turnCompass = 0, turnHeight = 0] = (params.get('turn') ?? '').split(',').map(v => +v || 0);  // ?turn=90,0
 let turn = [turnCompass, turnHeight];
 const turned = sun => {
@@ -713,7 +713,7 @@ const LIGHT_KEYS = {
   Digit9: ['9', 'light lower, longer shadow', 2, [0, -1]],
   Digit0: ['0', 'light higher, shorter shadow', 2, [0, 1]],
 };
-// In Lamp mode (K) the light keys move the lamp: [character, what it does, step in metres, [X, Z, height] sign].
+// In Lamp mode (M) the light keys move the lamp: [character, what it does, step in metres, [X, Z, height] sign].
 const LAMP_KEYS = {
   Semicolon: [';', 'lamp left', 0.25, [-1, 0, 0]],
   Quote: ["'", 'lamp right', 0.25, [1, 0, 0]],
@@ -764,9 +764,9 @@ document.querySelector('#save button').addEventListener('click', e => {
 document.getElementById('help').textContent = 'Set-up keys (Shift: ten times smaller steps): ' +
   Object.values(SETUP_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') +
   ' | P save | R back to the estimates | Light keys: ' +
-  Object.values(LIGHT_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') + ' | L back to the clip\'s light' +
-  ' | K Sun or Lamp | Lamp keys (m): ' + Object.values(LAMP_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') +
-  ' | L lamp back beside the object';
+  Object.values(LIGHT_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') + ' | U back to the clip\'s light' +
+  ' | M Sun or Lamp | Lamp keys (m): ' + Object.values(LAMP_KEYS).map(([key, what, step]) => `${key} ${what} ${step}`).join(' | ') +
+  ' | U lamp back beside the object';
 
 // Switches run one after another, so ten quick key presses cannot load two clips at once.
 // `wanted` is the last requested pair, so each press moves on from it, not from the pair still loading.
@@ -891,13 +891,13 @@ addEventListener('keydown', e => {  // e.code names the physical key, so any key
     if (embed) report();  // the Stage must learn it even while a capture holds the page's own reports
   }
   if (e.repeat) return keys.add(e.code);
-  if (e.code === 'KeyK' && setup) {
+  if (e.code === 'KeyM' && setup) {
     setSetup({ ...setup, light: lamp ? 'sun' : 'lamp', lamp: setup.lamp ?? lampStart() });
     showInfo();
     if (embed) report();
   }
-  if (e.code === 'KeyL' && setup && lamp) { setSetup({ ...setup, lamp: lampStart() }); showInfo(); if (embed) report(); }
-  if (e.code === 'KeyL' && setup && !lamp) { setTurn(0, 0); showInfo(); }
+  if (e.code === 'KeyU' && setup && lamp) { setSetup({ ...setup, lamp: lampStart() }); showInfo(); if (embed) report(); }
+  if (e.code === 'KeyU' && setup && !lamp) { setTurn(0, 0); showInfo(); }
   if (e.code === 'KeyP' && setup) save();
   if (e.code === 'KeyR' && setup) { setSetup(estimated()); setTurn(0, 0); showInfo(); }
   if (e.code === 'KeyH') { overlay.hidden = !overlay.hidden; showInfo(); }
@@ -941,9 +941,9 @@ function showInfo() {
 X ${state.x.toFixed(2)}  Z ${state.z.toFixed(2)}  ${(1000 / ms).toFixed(1)} fps
 foot u ${fu.toFixed(3)}  v ${fv.toFixed(3)}
 ${angle}${prepared}${shadowLine}${lightLine}${bgLine}${obj.normalsNote ? '\nnote: ' + obj.normalsNote : ''}${obj.live ? `\nlive object: ${obj.live.source}, method ${obj.live.method}, ${obj.live.found ? `height ${(obj.clip.tile.px_per_m * obj.clip.object_height).toFixed(1)} tile px` : 'not found yet'}` : ''}
-${setup.light === 'lamp' ? `lamp X ${setup.lamp[0].toFixed(2)}  Z ${setup.lamp[1].toFixed(2)}  height ${setup.lamp[2].toFixed(2)} m (K: back to the sun, L: beside the object)\n` : ''}horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
+${setup.light === 'lamp' ? `lamp X ${setup.lamp[0].toFixed(2)}  Z ${setup.lamp[1].toFixed(2)}  height ${setup.lamp[2].toFixed(2)} m (M: back to the sun, U: beside the object)\n` : ''}horizon row ${horizon().toFixed(3)}  theta ${setup.theta_deg.toFixed(4)} deg  f ${setup.f.toFixed(2)} px
 object height ${setup.object_height.toFixed(3)} m  (H / h ${(setup.object_height / bg.clip.camera.h).toFixed(4)})
-${turn[0] || turn[1] ? `light turned ${turn[0].toFixed(1)} deg, height ${turn[1].toFixed(1)} deg (L resets)  ` : ''}${bg.light?.[0]?.sun ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
+${turn[0] || turn[1] ? `light turned ${turn[0].toFixed(1)} deg, height ${turn[1].toFixed(1)} deg (U resets)  ` : ''}${bg.light?.[0]?.sun ? 'sun: from light.json, frame-0' : `sun compass ${(az / deg).toFixed(2)} deg  height ${(el / deg).toFixed(2)} deg `} shadow ${setup.shadow.map(r => r.toFixed(3)).join(' ')}${shadowDefault}`;
 }
 
 // Benchmark: replay track.json for 600 presented video frames and time them, and the screen refreshes drawn meanwhile.

@@ -42,8 +42,8 @@ Open `http://127.0.0.1:8000/web/` in Chrome. (Another port, such as 8011, works 
 | O / B | next object / next background in `web/clips.json` |
 | `;` / `'` | the light turns left / right around the vertical, 5° (Shift: 0.5°): shadow, object shading and the background's shading and cast shadows follow (The user's light, below) |
 | `9` / `0` | the light lower / higher, 2°, kept between 2° and 89° |
-| L | the light back to the clip's own; in Lamp mode, the lamp back beside the object |
-| K | Sun or Lamp: the sun, or a lamp you place (The lamp, below); the first switch puts the lamp 1.5 m left of the object, 1 m nearer and 2 m high |
+| U | the light back to the clip's own; in Lamp mode, the lamp back beside the object |
+| M | Sun or Lamp: the sun, or a lamp you place (The lamp, below); the first switch puts the lamp 1.5 m left of the object, 1 m nearer and 2 m high |
 | Lamp mode: `;` / `'`, `5` / `6`, `9` / `0` | the lamp left / right 0.25 m, nearer / farther 0.25 m, lower / higher 0.1 m (Shift: ten times smaller); kept within X −10 to 10, Z 0.5 to 40, height 0.2 to 10 m |
 | H | show or hide the clip names, X, Z, frames per second, the foot pixel, the angle between the two suns, the set-up values, and whether the shadow or the camera is a default or an estimate |
 
@@ -306,7 +306,7 @@ Scores (the former `tools/score_relight.py`, removed in plan 047: mean absolute 
 
 ### The lamp (plan 051)
 
-K switches between the sun and a lamp you place in the scene (Keys, above; `?lamp=X,Z,height`; on the Stage, Sun | Lamp). The lamp replaces the sun as the direct light; the sky stays as the clip has it. Its place is `setup.lamp = [X, Z, height]` in world metres, saved with P like the rest of the set-up, together with `setup.light` (`"sun"` or `"lamp"`). With Sun chosen nothing of this runs: every picture is the same as before (measured below).
+M switches between the sun and a lamp you place in the scene (Keys, above; `?lamp=X,Z,height`; on the Stage, Sun | Lamp). The lamp replaces the sun as the direct light; the sky stays as the clip has it. Its place is `setup.lamp = [X, Z, height]` in world metres, saved with P like the rest of the set-up, together with `setup.light` (`"sun"` or `"lamp"`). With Sun chosen nothing of this runs: every picture is the same as before (measured below).
 
 - **Fall-off with a floor:** `fall(d) = 2.5² / max(d², 1²)`. At 2.5 m the lamp's direct light equals the clip's frame-0 sun at the same angle, at 5 m a quarter, and never more than 6.25 however near. Its strength is constant: it does not follow `light.json`'s sun strength (clouds dim the sun, not a lamp); the sky part still follows the clip frame by frame.
 - **The object:** the same ratio as for the sun, only "now" changes. Per object pixel, its world point on the object's card, `P = (X + a, y, Z)`, the direction `L` and distance `d` to the lamp from there: now = ambient + sun x fall(d) x max(0, n · L). The ambient part and the shadow's darkness use the lamp's light on the ground at the object's foot, `max(0, height / dF) x fall(dF)` in place of the sun's height, so an object without normals still brightens as the lamp comes nearer.
