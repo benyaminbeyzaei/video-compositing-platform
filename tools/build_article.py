@@ -392,7 +392,7 @@ def panel_order(hello):
     """Which panel is what: the names in the method's hello, which web/live/remote.js binds by name. Stops when the page
     does not bind these names, so the labels below can never disagree with the page."""
     src = (ROOT / 'web' / 'live' / 'remote.js').read_text()
-    if "const KNOWN = ['colour', 'alpha', 'normals'];" not in src or 'names.indexOf(n)' not in src:
+    if "const KNOWN = ['colour', 'alpha', 'normals'" not in src or 'names.indexOf(n)' not in src:
         sys.exit('error: web/live/remote.js no longer binds the panels colour, alpha and normals by name as this script expects')
     if sorted(hello.get('panels', [])) != sorted(LABELS):
         sys.exit(f"error: the hello names the panels {hello.get('panels')}, not colour, alpha and normals")

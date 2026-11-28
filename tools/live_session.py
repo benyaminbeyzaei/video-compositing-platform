@@ -220,6 +220,10 @@ def start_cluster(minutes, bg=None):
     for f in ('prep/models.py', 'prep/contract.py', 'tools/make_sheet.py'):  # what prep/normals imports (the normals_* methods)
         (copy / f).parent.mkdir(exist_ok=True)
         shutil.copy(ROOT / f, copy / f)
+    # the V-JEPA encoder's code (learned_hiding); its checkpoint stays in the cluster's $TORCH_HOME
+    shutil.copytree(ROOT / 'prep' / 'camera' / 'vjepa', copy / 'prep' / 'camera' / 'vjepa', ignore=shutil.ignore_patterns('__pycache__', 'head.pt'))
+    for f in ('prep/camera/__init__.py', 'prep/camera/vjepa_head.py'):
+        shutil.copy(ROOT / f, copy / f)
     for folder in (ROOT / 'data' / 'clips').glob('*/object'):
         shutil.copytree(folder, copy / folder.relative_to(ROOT))
         shutil.copy(folder.parent / 'clip.json', copy / folder.parent.relative_to(ROOT))

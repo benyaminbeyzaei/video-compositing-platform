@@ -67,8 +67,9 @@ def load_encoder(code, ckpt, device):
     return enc
 
 
-def encode(encoder, clip_u8, device):
-    """One clip, uint8 [16, 480, 840, 3] (R, G, B), -> features FP32 [1, 252, 768], averaged over time. Also returns
+def encode(encoder, clip_u8, device, pool=True):
+    """One clip, uint8 [16, 480, 840, 3] (R, G, B), -> features FP32 [1, 252, 768] (pool=False: [1, 1008, 768], the
+    encoder's blocks unpooled), averaged over time. Also returns
     the encoder's input and output shapes and dtype, for the log."""
     x = torch.as_tensor(clip_u8).to(device).permute(0, 3, 1, 2).float() / 255.0
     # resized by sampling at each output pixel's centre, as the original does: F.interpolate differs by up to 7e-5
@@ -83,4 +84,4 @@ def encode(encoder, clip_u8, device):
     rows, cols = INPUT[0] // 16, INPUT[1] // 16
     info = {"in": list(x.shape), "out": list(tokens.shape), "dtype": str(tokens.dtype).replace("torch.", "")}
     tokens = tokens.float().reshape(1, -1, rows * cols, tokens.shape[-1]).mean(dim=1)
-    return pool_tokens(tokens, rows, cols), info
+    return (pool_tokens(tokens, rows, cols) if pool else tokens), info

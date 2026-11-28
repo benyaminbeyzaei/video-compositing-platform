@@ -3,26 +3,29 @@
 // object_layer: each picture is the object's tile as square panels left to right, named by the hello's "panels":
 //   "colour" (premultiplied) and "alpha", drawn into the page's tile, so the shader composes it with the background as any
 //   live object, and optionally "normals", its surface directions (n * 0.5 + 0.5, straight), drawn premultiplied into the
-//   normal tile; other names are warned about once and ignored;
+//   normal tile, and optionally "visibility", how much of the object is not hidden (grey, straight), drawn into the
+//   visibility tile; other names are warned about once and ignored;
 // frame: each picture is a finished frame, shown over the canvas; the tile stays empty.
 // The keys held are sent up in both kinds, and state(s), the page's latest state, when it changes. The request (the
 // address's live_opt) goes up in the open message. stats() gives what the Stage shows beside the picture.
 export const DEFAULTS = {};
 
-// The panel numbers of colour, alpha and normals; out: colour and alpha, or (the uniform normals on) the normals premultiplied by alpha.
+// The panel numbers of colour, alpha, normals and visibility; out: colour and alpha, or (the uniform normals on) the normals
+// premultiplied by alpha, or (visibility on) the visibility panel as it is.
 const FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D pic;
-uniform float size, panels, colourPanel, alphaPanel, normalsPanel;
-uniform bool normals;
+uniform float size, panels, colourPanel, alphaPanel, normalsPanel, visibilityPanel;
+uniform bool normals, visibility;
 out vec4 outColor;
 vec4 panel(float k, vec2 t) { return texture(pic, vec2((k + t.x) / panels, t.y)); }
 void main() {
   vec2 t = gl_FragCoord.xy / size;  // tile row 0 is the picture's top row
   float a = panel(alphaPanel, t).r;
+  if (visibility) { outColor = vec4(panel(visibilityPanel, t).rgb, 1.0); return; }
   outColor = vec4((normals ? panel(normalsPanel, t).rgb * a : panel(colourPanel, t).rgb), a);
 }`;
-const KNOWN = ['colour', 'alpha', 'normals'];
+const KNOWN = ['colour', 'alpha', 'normals', 'visibility'];
 
 const median = a => a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : null;
 const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
@@ -120,7 +123,7 @@ void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 -
   addEventListener('keyup', onKey);
 
   let uploaded = null;
-  const draw = (size, normals) => {
+  const draw = (size, normals, visibility = false) => {
     gl.useProgram(prog);
     gl.activeTexture(gl.TEXTURE0 + UNIT);
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -130,6 +133,7 @@ void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 -
     gl.uniform1f(gl.getUniformLocation(prog, 'panels'), picture.width / picture.height);
     for (const n of KNOWN) gl.uniform1f(gl.getUniformLocation(prog, `${n}Panel`), Math.max(0, names.indexOf(n)));
     gl.uniform1i(gl.getUniformLocation(prog, 'normals'), normals ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(prog, 'visibility'), visibility ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   const empty = () => { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); };
@@ -139,6 +143,11 @@ void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 -
     frameNormals(size) {
       if (kind !== 'object_layer' || !names.includes('normals') || picture?.width !== names.length * picture?.height) empty();
       else draw(size, true);
+    },
+    // Into the visibility tile (main.js binds it), when the panels name visibility.
+    frameVisibility(size) {
+      if (kind !== 'object_layer' || !names.includes('visibility') || picture?.width !== names.length * picture?.height) empty();
+      else draw(size, false, true);
     },
     set() {},
     // The page's state (main.js liveState), sent when it differs from the last one sent.

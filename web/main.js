@@ -94,6 +94,10 @@ uniform vec3 moversCode;
 // (the gbuffer stage, prep/gbuffer/); litTex: the light pass's result, made only when the light changes (litPass) and read by every frame.
 uniform sampler2D gdepth, gnormal, litTex;
 uniform bool litPass, bgRelit;
+// A live method's visibility panel (web/live/remote.js): how much of the object is not hidden, laid out like sheet. useVis:
+// it replaces the page's own hiding of the object.
+uniform sampler2D vis;
+uniform bool useVis;
 uniform float gInvZcMax;
 uniform vec3 bgSunDir, bgSky, bgSunK;                 // the clip's own sun at this frame; sky and sun parts, linear
 out vec4 outColor;
@@ -248,7 +252,7 @@ void main() {
   vec2 ay = vec2(t * p - pos.x, h - t * down);
   vec4 o = objectAt(ay);
   if (hardMask) o = o.a >= 0.5 ? vec4(o.rgb / o.a, 1.0) : vec4(0.0);  // colour is premultiplied: undo it
-  o *= max(inFront, ground);
+  o *= useVis ? sheetAt(vis, ay).r : max(inFront, ground);
   vec2 fp = clamp(platePixel(foot3.xy), vec2(0.5), bgRect.zw - 0.5);
   // The object dims where the user's light puts its foot into a shadow of the background (never brightens); not when the
   // foot is hidden behind something, whose light is not the ground's.
@@ -293,6 +297,7 @@ gl.uniform1i(u('normals'), 3);
 gl.uniform1i(u('gdepth'), 4);
 gl.uniform1i(u('gnormal'), 5);
 gl.uniform1i(u('litTex'), 6);
+gl.uniform1i(u('vis'), 8);  // unit 7 is web/live/remote.js's
 gl.uniform1f(u('band'), +(params.get('band') ?? 0.015));  // occlusion edge width as a share of zc
 gl.uniform1i(u('showObject'), params.has('noobject') ? 0 : 1);
 gl.uniform1i(u('hardMask'), params.get('mask') === 'hard' ? 1 : 0);
@@ -348,6 +353,7 @@ async function loadObject(name) {
   obj = { name, dir, clip, tex, sheet: clip.object_sheet, normals, normalsNote };
   gl.uniform2f(u('sheetSize'), obj.sheet.columns * obj.sheet.tile, obj.sheet.rows * obj.sheet.tile);
   gl.uniform2fv(u('foot'), clip.tile.foot);
+  gl.uniform1i(u('useVis'), 0);
 }
 
 // The live object (web/README.md, Live object): web/live/remote.js draws each picture from the GPU into one square tile,
@@ -373,8 +379,11 @@ async function loadLive() {
   gl.generateMipmap(gl.TEXTURE_2D);  // allocates the 64 px level findFoot reads
   const normals = hello?.panels?.includes('normals') ? newTexture(3) : null;  // the method sends surface directions with each picture
   if (normals) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, T, T, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  const fbo = gl.createFramebuffer(), small = gl.createFramebuffer(), nfbo = normals && gl.createFramebuffer();
-  for (const [f, t, level] of [[fbo, tex, 0], [small, tex, 3], [nfbo, normals, 0]]) {
+  const vis = hello?.panels?.includes('visibility') ? newTexture(8) : null;  // the method sends its own hiding of the object
+  if (vis) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, T, T, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.uniform1i(u('useVis'), vis ? 1 : 0);
+  const fbo = gl.createFramebuffer(), small = gl.createFramebuffer(), nfbo = normals && gl.createFramebuffer(), vfbo = vis && gl.createFramebuffer();
+  for (const [f, t, level] of [[fbo, tex, 0], [small, tex, 3], [nfbo, normals, 0], [vfbo, vis, 0]]) {
     if (!f) continue;
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, level);
@@ -383,7 +392,7 @@ async function loadLive() {
   // Until the first alpha is read: a guess, so the object is never drawn with zero pixels per metre.
   const clip = { tile: { size: T, foot: [T / 2, 0.9 * T], px_per_m: 0.6 * T / height }, object_height: height };
   obj = { name: 'live', dir: null, clip, tex, sheet: { columns: 1, rows: 1, frames: 1, tile: T }, normals, normalsNote: '',
-          live: { source: live, method, keyer, fbo, small, nfbo, fresh: true, lastFind: -1e9, found: false, background: hello?.background } };
+          live: { source: live, method, keyer, fbo, small, nfbo, vfbo, fresh: true, lastFind: -1e9, found: false, background: hello?.background } };
   gl.uniform2f(u('sheetSize'), T, T);
   gl.uniform2fv(u('foot'), clip.tile.foot);
 }
@@ -397,7 +406,8 @@ function liveState() {
   }
   L.keyer.state({ bg: bg.name, frame: index, x: state.x, z: state.z, foot_px: project(state.x, 0, state.z),
                   px_per_m: setup.f / (cam.h * Math.sin(theta) + state.z * Math.cos(theta)), object_height: setup.object_height,
-                  camera: { f: setup.f, theta_deg: setup.theta_deg, h: cam.h, cx: cam.cx, cy: cam.cy } });
+                  camera: { f: setup.f, theta_deg: setup.theta_deg, h: cam.h, cx: cam.cx, cy: cam.cy },
+                  tile_foot: obj.clip.tile.foot, ppm: obj.clip.tile.px_per_m * (obj.clip.object_height / setup.object_height) });
 }
 
 function keyLive() {  // the method draws the newest picture into the tile; the foot is looked for five times a second
@@ -408,6 +418,10 @@ function keyLive() {  // the method draws the newest picture into the tile; the 
   if (L.nfbo) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, L.nfbo);
     L.keyer.frameNormals(LIVE_TILE);
+  }
+  if (L.vfbo) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, L.vfbo);
+    L.keyer.frameVisibility(LIVE_TILE);
   }
   gl.useProgram(prog);
   if (performance.now() - L.lastFind > 200) findFoot();

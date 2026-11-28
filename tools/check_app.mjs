@@ -319,6 +319,58 @@ if (opt.shots) {
       `the frame method shows its pictures and a held key reached it after ${Math.round(delay)} ms`);
   }
   await online.close();
+  if (connected) {  // after the Stage's page has closed: a new page's stream replaces the open one
+    // learned_hiding's test pattern (plan 053): its visibility panel hides the left half of the tile, so on the bare page the
+    // left of the object's card matches the background without the object, the right does not; the foot and height are found
+    // as with given_mask, and an object without that panel keeps the page's own hiding (useVis 0).
+    const bare = async method => {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      p.on('pageerror', e => problems.push(`page error: ${e.message}`));
+      await p.goto(`http://127.0.0.1:${opt.port}/web/?bg=park-v1&shadow=0&live=gpu:${method}`);
+      await p.waitForFunction(() => window.ready !== undefined && window.obj?.live?.found, null, { timeout: 30000 });
+      return p;
+    };
+    const facts = p => p.evaluate(async () => {
+      await new Promise(r => setTimeout(r, 1000));  // the foot is smoothed over a few readings
+      const gl = document.getElementById('view').getContext('webgl2'), prog = gl.getParameter(gl.CURRENT_PROGRAM);
+      return { useVis: gl.getUniform(prog, gl.getUniformLocation(prog, 'useVis')), found: window.obj.live.found,
+               height: window.obj.clip.tile.px_per_m * window.obj.clip.object_height };
+    });
+    const split = await bare('learned_hiding&live_opt=visibility=split');
+    const halves = await split.evaluate(async () => {
+      const read = async () => {
+        await window.renderFrame(60);
+        const v = document.getElementById('view'), c = new OffscreenCanvas(v.width, v.height), g = c.getContext('2d');
+        g.drawImage(v, 0, 0);
+        return g.getImageData(0, 0, v.width, v.height).data;
+      };
+      window.bg.track = null;  // renderFrame keeps the object where it is
+      Object.assign(window.state, { x: -0.5, z: 6 });
+      const T = window.obj.clip.tile, ppm = T.px_per_m * (window.obj.clip.object_height / window.setup.object_height);
+      const xs = window.state.x + (256 - T.foot[0]) / ppm, z = window.state.z, H = window.setup.object_height;
+      const [us, foot] = window.project(xs, 0, z), [ut, top] = window.project(xs, H, z), w = foot - top;
+      const withObject = await read();
+      window.state.x = 1000;  // off screen
+      const without = await read();
+      let left = 0, right = 0;
+      for (let v = Math.floor(top - 5); v < foot + 5; v++)
+        for (let u = Math.floor(Math.min(us, ut) - 1.5 * w); u < Math.max(us, ut) + 1.5 * w; u++) {
+          if (u < 0 || u >= 1280 || v < 0 || v >= 720) continue;
+          const k = 4 * (v * 1280 + u), d = Math.max(...[0, 1, 2].map(c => Math.abs(withObject[k + c] - without[k + c])));
+          if (u < Math.min(us, ut) - 3) left = Math.max(left, d);
+          else if (u > Math.max(us, ut) + 3 && d > 8) right++;
+        }
+      return { left, right };
+    });
+    const withVis = await facts(split);
+    await split.close();
+    const plain = await bare('given_mask');
+    const without = await facts(plain);
+    await plain.close();
+    check(halves.left <= 8 && halves.right > 100 && withVis.useVis && !without.useVis && withVis.found
+          && Math.abs(withVis.height / without.height - 1) < 0.1,
+      `learned_hiding (split pattern): the left half hidden (at most ${halves.left} grey levels from the background), ${halves.right} pixels of the right half shown; height ${withVis.height.toFixed(1)} tile px as given_mask's ${without.height.toFixed(1)}; useVis ${withVis.useVis} with the panel, ${without.useVis} without`);
+  }
   // A missing catalogue says what to run (the file is hidden from this page only; nothing on disk changes).
   const empty = await browser.newPage();
   await empty.route('**/data/catalog/catalog.json', r => r.fulfill({ status: 404, body: 'not found' }));
