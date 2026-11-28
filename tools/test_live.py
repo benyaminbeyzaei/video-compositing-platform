@@ -253,9 +253,10 @@ def test_a_failed_scancel_of_a_requeued_job_keeps_the_session(session_dir, monke
                                                (', "live_tier": "free"', ['--partition=ICF-Free', '--account=research', '--qos=research'])])
 def test_the_tier_from_runtimes_local_json_reaches_the_submit(session_dir, tmp_path, monkeypatch, settings, options):
     root = tmp_path / 'root'
-    for d in ('live', 'prep/normals', 'tools'):
+    for d in ('live', 'prep/normals', 'tools', 'prep/camera/vjepa'):
         (root / d).mkdir(parents=True)
-    for f in ('prep/models.py', 'prep/contract.py', 'tools/make_sheet.py'):  # what the copy for the job takes along
+    for f in ('prep/models.py', 'prep/contract.py', 'tools/make_sheet.py',  # what the copy for the job takes along
+              'prep/camera/__init__.py', 'prep/camera/vjepa_head.py', 'prep/camera/vjepa/model.py', 'prep/camera/vjepa/head.pt'):
         (root / f).touch()
     (root / 'runtimes.local.json').write_text('{"cluster": {"helper": "h", "ssh_host": "mlp"%s}}' % settings)
     monkeypatch.setattr(live_session, 'ROOT', root)
@@ -269,6 +270,8 @@ def test_the_tier_from_runtimes_local_json_reaches_the_submit(session_dir, tmp_p
     with pytest.raises(SystemExit, match='submitted'):
         live_session.start_cluster(20)
     assert calls[-1] == ('submit', 'live', 'live/session.sbatch', '--time=20', *options)
+    job = live_session.LIVE / 'run' / 'prep' / 'camera'  # the V-JEPA encoder's code (learned_hiding), without the camera head's weights
+    assert (job / 'vjepa' / 'model.py').exists() and (job / 'vjepa_head.py').exists() and not (job / 'vjepa' / 'head.pt').exists()
 
 
 def test_back_end_serves_files_and_status(session_dir, monkeypatch):
