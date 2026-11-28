@@ -9,6 +9,7 @@ import given_mask  # live/server.py puts live/methods/ and prep/ on the path
 VERSION = 2
 KIND = 'object_layer'
 FPS = 30
+OPTIONS = ('clip',)
 theta, frames, gpu = 0.0, None, None
 
 
@@ -24,7 +25,7 @@ def open(request):
     import _normals_gpu as gpu
     info = given_mask.open(request)
     frames, theta = gpu.upload(given_mask.frames), tilt(request)
-    return {**info, 'normals': True}
+    return {**info, 'panels': ['colour', 'alpha', 'normals']}
 
 
 def step(t, keys):

@@ -329,15 +329,21 @@ let liveFrame = 0;  // counts keyed frames, so each new one is drawn
 async function loadLive() {
   if (!live.startsWith('gpu:')) throw new Error(`live=${live}: use live=gpu:<method>, a method in live/methods/`);
   const method = 'remote';
+  // ?live_opt=key=value,key=value: the method's options (live/README.md); a value is JSON when it parses, else text.
+  const request = Object.fromEntries((params.get('live_opt') ?? '').split(',').filter(Boolean).map(part => {
+    const k = part.indexOf('=');
+    if (k < 1) throw new Error(`live_opt: '${part}' is not key=value`);
+    try { return [part.slice(0, k), JSON.parse(part.slice(k + 1))]; } catch { return [part.slice(0, k), part.slice(k + 1)]; }
+  }));
   const module = await import('./live/remote.js');  // no video here: the method calls fresh() per picture
-  const keyer = module.create(gl, null, {}, { source: live, fresh: () => { if (obj?.live) obj.live.fresh = true; } });
+  const keyer = module.create(gl, null, {}, { source: live, request, fresh: () => { if (obj?.live) obj.live.fresh = true; } });
   const hello = await keyer.ready;
   const height = hello?.object_height ?? 1.7;  // a GPU method may know the object's real height
   gl.useProgram(prog);
   const T = LIVE_TILE, tex = newTexture(1);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, T, T, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   gl.generateMipmap(gl.TEXTURE_2D);  // allocates the 64 px level findFoot reads
-  const normals = hello?.normals ? newTexture(3) : null;  // the method sends surface directions with each picture
+  const normals = hello?.panels?.includes('normals') ? newTexture(3) : null;  // the method sends surface directions with each picture
   if (normals) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, T, T, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   const fbo = gl.createFramebuffer(), small = gl.createFramebuffer(), nfbo = normals && gl.createFramebuffer();
   for (const [f, t, level] of [[fbo, tex, 0], [small, tex, 3], [nfbo, normals, 0]]) {
@@ -349,9 +355,21 @@ async function loadLive() {
   // Until the first alpha is read: a guess, so the object is never drawn with zero pixels per metre.
   const clip = { tile: { size: T, foot: [T / 2, 0.9 * T], px_per_m: 0.6 * T / height }, object_height: height };
   obj = { name: 'live', dir: null, clip, tex, sheet: { columns: 1, rows: 1, frames: 1, tile: T }, normals, normalsNote: '',
-          live: { source: live, method, keyer, fbo, small, nfbo, fresh: true, lastFind: -1e9, found: false } };
+          live: { source: live, method, keyer, fbo, small, nfbo, fresh: true, lastFind: -1e9, found: false, background: hello?.background } };
   gl.uniform2f(u('sheetSize'), T, T);
   gl.uniform2fv(u('foot'), clip.tile.foot);
+}
+
+// The page's state for the live method (live/README.md, the state message); remote.js sends it only when it changed.
+function liveState() {
+  const L = obj.live, cam = bg.clip.camera, theta = setup.theta_deg * Math.PI / 180;
+  if (L.background && L.background !== bg.name && L.warned !== bg.name) {
+    L.warned = bg.name;
+    console.warn(`the GPU session has the background ${L.background}, the page shows ${bg.name}: start it with --bg ${bg.name}`);
+  }
+  L.keyer.state({ bg: bg.name, frame: index, x: state.x, z: state.z, foot_px: project(state.x, 0, state.z),
+                  px_per_m: setup.f / (cam.h * Math.sin(theta) + state.z * Math.cos(theta)), object_height: setup.object_height,
+                  camera: { f: setup.f, theta_deg: setup.theta_deg, h: cam.h, cx: cam.cx, cy: cam.cy } });
 }
 
 function keyLive() {  // the method draws the newest picture into the tile; the foot is looked for five times a second
@@ -904,6 +922,7 @@ function onRefresh(now) {
 
   const t0 = performance.now();
   draw(index);
+  if (obj?.live) liveState();
   const row = benchLog.at(-1);
   if (row && row[5] === null) row[5] = performance.now() - t0;
   if (queryOpen) { gl.endQuery(timer.TIME_ELAPSED_EXT); query = queryOpen; queryOpen = null; }
