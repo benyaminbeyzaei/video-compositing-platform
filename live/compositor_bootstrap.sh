@@ -50,6 +50,22 @@ if ! "$python" -c 'import sys, venv; sys.exit(sys.version_info < (3, 12))'; then
     exit 1
 fi
 
+"$python" - "$worker" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+worker = Path(sys.argv[1])
+presets = json.loads((worker / 'presets.json').read_text())['presets']
+if any(preset.get('relight') is True for preset in presets):
+    heads = worker / 'source/data/heads'
+    for relative in ('depth_normals/checkpoints/union_8_plus_8_plus_1_720p.pt',
+                     'gbuffer_bc/checkpoints/rgb_jepa_720p.pt', 'lighting/checkpoints/lighting.pt'):
+        path = heads / relative
+        if not path.is_file() or not path.stat().st_size:
+            sys.exit(f'Missing {path}. Relighting needs the geometry, materials, and HDR checkpoints.')
+PY
+
 exec 9>"$worker/.bootstrap.lock"
 flock 9
 probe=$source/data/vjepa21_probe

@@ -20,9 +20,7 @@ stage=$(mktemp -d "$output/.compositor-package.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 worker=$stage/compositor-worker
 
-mkdir -p "$worker"/{live,source,media} \
-    "$worker/source/data/heads/camera/checkpoints" \
-    "$worker/source/data/heads/occlusion/checkpoints"
+mkdir -p "$worker"/{live,source,media}
 
 worker_files=(compositor_worker.py compositor_runtime.py compositor_forward.py
     compositor_apptainer.sh compositor_bootstrap.sh compositor-icf-requirements.txt
@@ -32,9 +30,15 @@ for file in "${worker_files[@]}"; do
 done
 cp -- "$root/live/compositor-presets.example.json" "$worker/presets.json"
 cp -- "$root/live/compositor.sbatch" "$stage/compositor.sbatch"
-cp -- "$root/icf_demo/assets/camera.pt" "$worker/source/data/heads/camera/checkpoints/camera.pt"
-cp -- "$root/icf_demo/assets/expanded_occlusion.pt" \
-    "$worker/source/data/heads/occlusion/checkpoints/expanded_occlusion.pt"
+
+head_checkpoints=(camera/checkpoints/camera.pt occlusion/checkpoints/expanded_occlusion.pt
+    depth_normals/checkpoints/union_8_plus_8_plus_1_720p.pt gbuffer_bc/checkpoints/rgb_jepa_720p.pt
+    lighting/checkpoints/lighting.pt)
+for checkpoint in "${head_checkpoints[@]}"; do
+    target=$worker/source/data/heads/$checkpoint
+    mkdir -p -- "${target%/*}"
+    cp -- "$root/icf_demo/assets/${checkpoint##*/}" "$target"
+done
 
 # Copy tracked source and media, excluding local build outputs and model caches.
 git -C "$root" ls-files -z -- icf_demo/renderer/compositor icf_demo/renderer/collect icf_demo/renderer/diffuse \
@@ -45,8 +49,7 @@ git -C "$root" ls-files -z -- icf_demo/media \
     | tar -C "$worker/media" --strip-components=2 -xf -
 
 required=(source/compositor/shared_heads.py source/compositor/stream.py source/collect/common.py
-    source/diffuse/__init__.py source/data/heads/camera/checkpoints/camera.pt
-    source/data/heads/occlusion/checkpoints/expanded_occlusion.pt
+    source/diffuse/__init__.py
     media/bg_unseen_town02.mp4 media/moving-background.mp4 media/camera_track.json
     media/fg_walker.mp4 media/fg_walker_mask.mkv media/fg_bin.mp4 media/fg_bin_mask.mkv)
 for file in "${required[@]}"; do

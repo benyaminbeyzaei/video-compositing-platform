@@ -16,10 +16,28 @@ from aiohttp import ClientSession, WSMsgType
 from PIL import Image
 import pytest
 
-from compositor_runtime import Controls, KEY_TIMEOUT, MAX_RESIZE_LEVEL
+from compositor_runtime import Controls, HEIGHT, KEY_TIMEOUT, MAX_RESIZE_LEVEL, Output, WIDTH
 from compositor_worker import Worker, check_camera_path, load_presets, remove_camera_socket
 
 WORKER = Path(__file__).with_name('compositor_worker.py')
+
+
+@pytest.mark.parametrize('frame_flags, expected', [
+    ({}, (False, False)),
+    ({'relit': True, 'shadowed': False}, (True, False)),
+    ({'relit': True, 'shadowed': True}, (True, True)),
+])
+def test_frame_metadata_reports_renderer_effects(frame_flags, expected):
+    stream = io.BytesIO()
+    output = Output(stream, Controls())
+    output.publish({'n_bg': 7, 'frame': Image.new('RGB', (WIDTH, HEIGHT)), **frame_flags})
+    output.close()
+    payload = stream.getvalue()
+    assert int.from_bytes(payload[:4], 'big') == len(payload) - 4
+    header, jpeg = payload[4:].split(b'\n', 1)
+    metadata = json.loads(header)
+    assert (metadata['relit'], metadata['shadowed']) == expected
+    assert jpeg.startswith(b'\xff\xd8')
 
 
 def test_track_click_uses_displayed_source_frame():
@@ -142,6 +160,7 @@ def test_preset_paths_are_operator_relative(tmp_path):
     assert presets[selected]['camera_track'] == str(tmp_path / 'assets' / 'road.json')
     assert presets[selected]['object'] == 'take:example/cam1'
     assert presets[selected]['heads'] == ['camera', 'occlusion']
+    assert presets[selected]['relight'] is False
     preset['extra'] = 'invalid'
     path.write_text(json.dumps({'default_preset': 'example', 'presets': [preset]}))
     with pytest.raises(ValueError, match='documented options'):

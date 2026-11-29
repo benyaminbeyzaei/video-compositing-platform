@@ -2,8 +2,9 @@
 
 The renderer bundles the `compositor/` and `diffuse/` packages and the shared
 `collect/common.py` helper from video-compositing commit `fa60523f0b0b2158a4e768a8fc2543c766f22206`
-on the `compositor-icf-demo-source` branch. The default presets use the
-bundled camera and expanded occlusion heads. The ICF setup provisions the
+on the `compositor-icf-demo-source` branch. The default presets use the bundled
+camera and expanded occlusion heads for placement and the geometry, materials,
+and HDR lighting heads for relighting and cast shadows. The ICF setup provisions the
 upstream V-JEPA encoder and its 1.66 GB checkpoint separately. See
 [ICF setup](../docs/ICF_COMPOSITOR.md) for deployment and runtime paths.
 
@@ -13,6 +14,9 @@ upstream V-JEPA encoder and its 1.66 GB checkpoint separately. See
 | --- | --- |
 | `assets/camera.pt` | `data/heads/camera/runs/camhead/head.pt` |
 | `assets/expanded_occlusion.pt` | `data/heads/occlusion/runs/occlusion_expanded/occ.pt` |
+| `assets/union_8_plus_8_plus_1_720p.pt` | `data/heads/depth_normals/checkpoints/union_8_plus_8_plus_1_720p.pt` |
+| `assets/rgb_jepa_720p.pt` | `data/heads/gbuffer_bc/checkpoints/rgb_jepa_720p.pt` |
+| `assets/lighting.pt` | `data/heads/lighting/checkpoints/lighting.pt` |
 | `media/bg_unseen_town02.mp4` | Project example from Town02 view `head_Town02_xm0000168_yp0010253_zp0000032/cam1` |
 | `media/fg_walker.mp4` and `media/fg_walker_mask.mkv` | Project examples from batch01 take `t030`, camera `cam1`, with its complete foreground mask |
 | `media/fg_bin.mp4` and `media/fg_bin_mask.mkv` | Project examples from batch01 take `t036`, camera `cam1`, with its complete foreground mask |

@@ -1,5 +1,6 @@
 """Verify the relocatable ICF release layout without running Slurm or downloading weights."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -26,6 +27,13 @@ def test_worker_archive_contains_the_demo_runtime_and_configured_media(tmp_path)
         }
         with archive.extractfile(prefix + 'presets.json') as file:
             presets = json.load(file)
+        assert all(scene['relight'] is True for scene in presets['presets'])
+        for relative in ('depth_normals/checkpoints/union_8_plus_8_plus_1_720p.pt',
+                         'gbuffer_bc/checkpoints/rgb_jepa_720p.pt', 'lighting/checkpoints/lighting.pt'):
+            archived = archive.getmember(prefix + 'source/data/heads/' + relative)
+            assert archived.isfile()
+            with archive.extractfile(archived) as file, (ROOT / 'icf_demo/assets' / Path(relative).name).open('rb') as source:
+                assert hashlib.file_digest(file, 'sha256').digest() == hashlib.file_digest(source, 'sha256').digest()
         required.update(actor['object'] for actor in presets['actors'])
         required.update(actor['alpha'] for actor in presets['actors'] if 'alpha' in actor)
         required.update(scene['background'] for scene in presets['presets'] if scene['background'].startswith('media/'))

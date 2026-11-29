@@ -160,7 +160,8 @@ class Output:
         epoch, seq = self.controls.acknowledged()
         with self.condition:
             metadata = {'source_frame': item['n_bg'], 'input_seq': seq, 'input_epoch': epoch,
-                        'captured': captured, 'rendered': rendered, 'placed': bool(item.get('placed', True))}
+                        'captured': captured, 'rendered': rendered, 'placed': bool(item.get('placed', True)),
+                        'relit': bool(item.get('relit', False)), 'shadowed': bool(item.get('shadowed', False))}
             self.latest = (item['frame'], metadata)
             self.condition.notify()
 

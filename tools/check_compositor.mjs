@@ -7,6 +7,7 @@ import { chromium } from 'playwright-core';
 const { values } = parseArgs({ options: {
   port: { type: 'string', default: '8000' },
   presets: { type: 'string', default: '' },
+  relit: { type: 'boolean', default: false },
 } });
 const wanted = values.presets.split(',').filter(Boolean);
 const root = `http://127.0.0.1:${Number(values.port)}`;
@@ -84,6 +85,9 @@ try {
     await page.locator('#icf-frame[data-live]').waitFor({ timeout: 120000 });
     assert.deepEqual(await screen.evaluate(canvas => [canvas.width, canvas.height]), [1280, 720]);
     assert.ok(Number.isSafeInteger(session.lastFrame?.frame), 'The Stage received a numbered frame');
+    if (values.relit) await waitUntil(
+      () => session.lastFrame?.placed && session.lastFrame.relit && session.lastFrame.shadowed,
+      'The worker did not render a relit actor with a shadow', 120000);
   }
 
   async function attached(count) {
