@@ -50,8 +50,9 @@ cleanup() {
 }
 trap cleanup EXIT
 if [[ $source_or_fake != --fake ]]; then
-    if ! camera_dir=$(mktemp -d /tmp/vc-camera.XXXXXXXX 2>/dev/null); then
-        camera_dir=$(mktemp -d /dev/shm/vc-camera.XXXXXXXX)
+    if ! camera_dir=$(mktemp -d /tmp/vc-camera.XXXXXXXX); then
+        echo 'Cannot create the private camera directory in /tmp. Check the compute node scratch space and inodes.' >&2
+        exit 1
     fi
     mode+=(--camera-socket "$camera_dir/camera.sock")
     printf '%s\n' "$camera_dir/camera.sock" > "$info/camera_socket"

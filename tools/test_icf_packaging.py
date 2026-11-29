@@ -1,6 +1,7 @@
 """Verify the relocatable ICF release layout without running Slurm or downloading weights."""
 
 import json
+import os
 import subprocess
 import tarfile
 from pathlib import Path
@@ -32,3 +33,28 @@ def test_worker_archive_contains_the_demo_runtime_and_configured_media(tmp_path)
         assert required <= {name.removeprefix(prefix) for name in names}
         assert prefix + 'live/compositor.sbatch' not in names
         assert not any('/vjepa21_probe/' in name or name.endswith('/.git') for name in names)
+
+
+def test_batch_exits_when_compute_node_scratch_is_full(tmp_path):
+    scratch = tmp_path / 'bin'
+    scratch.mkdir()
+    mktemp = scratch / 'mktemp'
+    mktemp.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >&2\necho "No space left on device" >&2\nexit 1\n')
+    mktemp.chmod(0o700)
+    worker = tmp_path / 'worker'
+    (worker / 'live').mkdir(parents=True)
+    (worker / 'live/compositor_worker.py').touch()
+    presets = worker / 'presets.json'
+    presets.touch()
+    env = dict(os.environ, HOME=str(tmp_path), SLURM_JOB_ID='42', PATH=f'{scratch}:{os.environ["PATH"]}')
+
+    result = subprocess.run(['bash', ROOT / 'live/compositor.sbatch', worker, worker, presets, '/bin/true'],
+                            env=env, capture_output=True, text=True)
+
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [
+        '-d /tmp/vc-camera.XXXXXXXX',
+        'No space left on device',
+        'Cannot create the private camera directory in /tmp. Check the compute node scratch space and inodes.',
+    ]
+    assert not (tmp_path / 'vc/live-compositor/42').exists()
