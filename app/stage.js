@@ -102,7 +102,8 @@ export function leaveStage() {
 function compositorStage(main, preferredPreset, autoConnect) {
   const canvas = main.querySelector('#icf-frame'), connect = main.querySelector('#icf-connect');
   const start = main.querySelector('#icf-start');
-  const scenes = main.querySelector('#pick-preset'), notice = main.querySelector('#notice');
+  const scenes = main.querySelector('#pick-preset'), actors = main.querySelector('#pick-actor');
+  const notice = main.querySelector('#notice');
   const onScreen = main.querySelector('#onscreen'), fps = main.querySelector('#pos');
   const movement = main.querySelector('#movement'), error = main.querySelector('#error');
   let label = '', connected = false;
@@ -117,6 +118,7 @@ function compositorStage(main, preferredPreset, autoConnect) {
       movement.disabled = !live;
       canvas.tabIndex = live ? 0 : -1;
       scenes.disabled = state === 'connecting' || scenes.options.length < 2;
+      actors.disabled = state === 'connecting' || actors.options.length < 2;
       notice.hidden = live;
       notice.textContent = live ? '' : message;
       onScreen.hidden = !live;
@@ -133,9 +135,14 @@ function compositorStage(main, preferredPreset, autoConnect) {
         updateHash(null);
       }
     },
-    onPreset: (id, name) => {
+    onActors: (choices, selected) => {
+      actors.replaceChildren(...choices.map(({ id, label }) => new Option(label, id)));
+      actors.value = selected;
+    },
+    onPreset: (id, name, actor, actorName) => {
       scenes.value = id;
-      label = name;
+      actors.value = actor;
+      label = actorName ? `${actorName} on ${name}` : name;
     },
     onFrame: sample => {
       if (sample.fps === null) return;
@@ -153,7 +160,8 @@ function compositorStage(main, preferredPreset, autoConnect) {
     if (connected) compositor.selectPreset(preferredPreset);
   };
   scenes.addEventListener('change', chooseScene);
-  start.addEventListener('click', chooseScene);
+  actors.addEventListener('change', () => compositor.selectActor(actors.value));
+  start.addEventListener('click', () => compositor.startLiveInput());
   canvas.addEventListener('click', event => {
     error.hidden = true;
     compositor.click(event.clientX, event.clientY);
@@ -175,12 +183,13 @@ export function renderStage(main, { icf = false, preset = null, autoConnect = fa
   const prepared = hasPreparedScenes() ? getCatalog().configs : [];
   const config = icf ? ICF_CONFIG.name : selection.config;
   const configs = configOptions(config, [...prepared, ICF_CONFIG]);
-  main.innerHTML = `${intro('Stage', icf ? 'Choose an ICF scene, then use WASD or click the picture to place the object.' :
+  main.innerHTML = `${intro('Stage', icf ? 'Choose an ICF scene and foreground actor, then use WASD or click the picture to place the actor.' :
     'One config’s background and object together, live: walk the object, turn the light and switch what is shown.')}
   <div class="stage"><div>
   <div class="pickers">
     <label class="field">Config<select id="pick-config">${configs}</select></label>
     ${icf ? `<label class="field">Scene<select id="pick-preset" disabled><option>Connect to list scenes</option></select></label>
+    <label class="field">Foreground actor<select id="pick-actor" disabled><option value="">Default actor</option></select></label>
     <button id="icf-start" type="button" hidden>Start live input</button>
     <button class="primary" id="icf-connect" type="button">Connect</button>` :
     `<label class="field">Background<select id="pick-bg">${options('bg', selection.bg)}</select></label>

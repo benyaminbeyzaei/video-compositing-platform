@@ -34,10 +34,15 @@ MAX_INT = 2**53 - 1  # exactly representable in the browser
 SENT_FRAMES = 120
 RUNTIME = Path(__file__).with_name('compositor_runtime.py').resolve()
 FAKE_PRESETS = [
-    {'id': 'test', 'label': 'Synthetic fixed camera'},
-    {'id': 'test-moving', 'label': 'Synthetic moving camera'},
+    {'id': 'test', 'label': 'Synthetic fixed camera', 'actor': 'test-actor'},
+    {'id': 'test-moving', 'label': 'Synthetic moving camera', 'actor': 'test-actor'},
+]
+FAKE_ACTORS = [
+    {'id': 'test-actor', 'label': 'Amber actor'},
+    {'id': 'test-actor-alt', 'label': 'Blue actor'},
 ]
 PRESENTER_CAMERA = 'presenter-camera'
+ACTOR_MEDIA = ('object', 'alpha', 'object_key')
 
 
 def finite_number(value):
@@ -64,32 +69,71 @@ def requires_controller(preset):
     return False
 
 
+def checked_identity(record, existing, title):
+    name, label = record['id'], record['label']
+    if not valid_id(name) or name in existing or not isinstance(label, str) or not label.strip() or len(label) > 100:
+        raise ValueError(f'Each {title} must have a unique id and a label of 1 to 100 characters')
+    return name
+
+
+def actor_media(record, directory, title):
+    values = {}
+    for field in ('object', 'alpha'):
+        if field in record:
+            values[field] = location(record[field], directory, media=True)
+    if 'object_key' in record:
+        key = record['object_key']
+        if not isinstance(key, list) or len(key) != 3 or any(type(value) is not int or not 0 <= value <= 255 for value in key):
+            raise ValueError(f'{title}: object_key must be three RGB bytes')
+        values['object_key'] = key
+    return values
+
+
+def load_actors(raw_actors, directory):
+    if not isinstance(raw_actors, list) or not 1 <= len(raw_actors) <= 32:
+        raise ValueError('Set between 1 and 32 actors')
+    actors = {}
+    required = {'id', 'label', 'object'}
+    allowed = required.union(ACTOR_MEDIA)
+    for raw in raw_actors:
+        if type(raw) is not dict or required - raw.keys() or raw.keys() - allowed:
+            raise ValueError('Set id, label, and object for each actor, with optional alpha and object_key')
+        name = checked_identity(raw, actors, 'actor')
+        actors[name] = {'id': name, 'label': raw['label'], **actor_media(raw, directory, f'Actor {name}')}
+    return actors
+
+
 def load_presets(path):
     document = json.loads(path.read_text())
-    if type(document) is not dict or set(document) != {'default_preset', 'presets'}:
-        raise ValueError('Use default_preset and presets in the preset file')
+    required = {'default_preset', 'presets'}
+    if type(document) is not dict or required - document.keys() or document.keys() - required - {'actors'}:
+        raise ValueError('Use default_preset, presets, and optional actors in the preset file')
+    actors = load_actors(document['actors'], path.parent) if 'actors' in document else None
     presets = document['presets']
     if not isinstance(presets, list) or not 1 <= len(presets) <= 32:
         raise ValueError('Set between 1 and 32 presets')
     result = {}
-    optional = {'alpha', 'object_key', 'camera_track', 'heads', 'relight', 'cast_shadow', 'shadow_mode',
-                'rescale', 'start', 'size', 'speed', 'fov'}
-    required = {'id', 'label', 'background', 'object'}
+    optional = {'camera_track', 'heads', 'relight', 'cast_shadow', 'shadow_mode', 'rescale', 'start', 'size', 'speed', 'fov'}
+    required = {'id', 'label', 'background', 'object' if actors is None else 'actor'}
+    if actors is None:
+        optional.update(('alpha', 'object_key'))
     for raw in presets:
         if type(raw) is not dict or required - raw.keys() or raw.keys() - required - optional:
-            raise ValueError('Set id, label, background, and object for each preset, with documented options')
-        name, label = raw['id'], raw['label']
-        if not valid_id(name) or name in result or not isinstance(label, str) or not label.strip() or len(label) > 100:
-            raise ValueError('Each preset must have a unique id and a label of 1 to 100 characters')
+            fields = 'object' if actors is None else 'actor'
+            raise ValueError(f'Set id, label, background, and {fields} for each preset, with documented options')
+        name = checked_identity(raw, result, 'preset')
         preset = {'heads': ['camera', 'occlusion'], 'relight': False, 'cast_shadow': True, 'shadow_mode': 'fast',
                   'rescale': False, 'speed': 1.5, **raw}
-        for field in ('background', 'object', 'alpha', 'camera_track'):
-            if field in preset:
-                if field == 'background' and preset[field] == PRESENTER_CAMERA:
-                    continue
-                preset[field] = location(preset[field], path.parent, media=field != 'camera_track')
+        if preset['background'] != PRESENTER_CAMERA:
+            preset['background'] = location(preset['background'], path.parent, media=True)
+        if 'camera_track' in preset:
+            preset['camera_track'] = location(preset['camera_track'], path.parent)
         if preset['background'] == PRESENTER_CAMERA and 'camera_track' in preset:
             raise ValueError(f'Preset {name}: a live presenter camera cannot use a recorded camera track')
+        if actors is None:
+            preset.update(actor_media(raw, path.parent, f'Preset {name}'))
+        elif not valid_id(raw['actor']) or raw['actor'] not in actors:
+            raise ValueError(f'Preset {name}: actor must name a configured actor')
         heads = preset['heads']
         if not isinstance(heads, list) or len(heads) > 32 or any(not valid_id(item) for item in heads):
             raise ValueError(f'Preset {name}: heads must be an array of head names')
@@ -104,27 +148,29 @@ def load_presets(path):
                                   or any(not finite_number(value) or not 0 <= value < limit
                                          for value, limit in zip(preset['start'], (WIDTH, HEIGHT)))):
             raise ValueError(f'Preset {name}: start must be an image point in the 1280×720 raster')
-        if 'object_key' in preset and (not isinstance(preset['object_key'], list) or len(preset['object_key']) != 3
-                                       or any(type(value) is not int or not 0 <= value <= 255
-                                              for value in preset['object_key'])):
-            raise ValueError(f'Preset {name}: object_key must be three RGB bytes')
         result[name] = preset
     default = document['default_preset']
     if not valid_id(default) or default not in result:
         raise ValueError('default_preset must name a configured preset')
-    return result, default
+    return result, default, actors
 
 
-def check_source(source_root, presets):
+def check_source(source_root, presets, actors=None):
     _, shared_heads = source_api(source_root)
     for name, preset in presets.items():
         unknown = set(preset['heads']) - set(shared_heads.HEAD_NAMES)
         if unknown:
             raise ValueError(f'Preset {name} names unavailable heads: {", ".join(sorted(unknown))}')
-        for field in ('background', 'object', 'alpha', 'camera_track'):
-            value = preset.get(field)
-            if value and value.startswith('/') and not Path(value).exists():
-                raise ValueError(f'Preset {name}: {field} does not exist at {value}')
+        check_media(preset, ('background', 'object', 'alpha', 'camera_track'), f'Preset {name}')
+    for name, actor in (actors or {}).items():
+        check_media(actor, ('object', 'alpha'), f'Actor {name}')
+
+
+def check_media(selection, fields, title):
+    for field in fields:
+        value = selection.get(field)
+        if value and value.startswith('/') and not Path(value).exists():
+            raise ValueError(f'{title}: {field} does not exist at {value}')
 
 
 def check_camera_path(path):
@@ -279,12 +325,7 @@ class Session:
         self.ready = False
 
     async def run(self):
-        await timed(self.ws.send_json({
-            'type': 'ready', 'protocol': PROTOCOL, 'default_preset': self.worker.default,
-            'active_preset': self.worker.active_preset,
-            'presets': [{'id': p['id'], 'label': p['label'], 'requires_selection': requires_controller(p)}
-                        for p in self.worker.presets.values()],
-        }))
+        await timed(self.ws.send_json(self.worker.catalog()))
         try:
             async for request in self.ws:
                 if request.type != WSMsgType.TEXT:
@@ -309,13 +350,16 @@ class Session:
         kind = message.get('type')
         if kind == 'open':
             name = message.get('preset')
-            if set(message) != {'type', 'preset'} or not valid_id(name) or name not in self.worker.presets:
+            if message.keys() - {'type', 'preset', 'actor'} or not valid_id(name) or name not in self.worker.presets:
                 raise ValueError('Select a configured compositor preset')
+            if 'actor' in message and not valid_id(message['actor']):
+                raise ValueError('Select a configured compositor actor')
+            preset = self.worker.resolve(name, message.get('actor'))
             await self.stop_sender()
             await timed(self.ws.send_json({'type': 'loading', 'message': 'Starting compositor…'}))
-            self.renderer = await self.worker.select(name)
+            self.renderer = await self.worker.select(preset)
             self.epoch = await self.worker.reset_input(self.renderer, self.seq)
-            self.sender = asyncio.create_task(self.send(name, self.renderer))
+            self.sender = asyncio.create_task(self.send(preset, self.renderer))
             return
         if kind == 'ping':
             t = message.get('t')
@@ -348,7 +392,10 @@ class Session:
         await self.renderer.control({**message, 'epoch': self.epoch})
         self.seq = seq
 
-    async def send(self, name, renderer):
+    async def send(self, preset, renderer):
+        hello = {'type': 'hello', 'preset': preset['id'], 'width': WIDTH, 'height': HEIGHT}
+        if 'actor' in preset:
+            hello['actor'] = preset['actor']
         try:
             position = 0
             while True:
@@ -357,7 +404,7 @@ class Session:
                 if header.pop('input_epoch') != self.epoch:
                     header['input_seq'] = 0
                 if not self.ready:
-                    await timed(self.ws.send_json({'type': 'hello', 'preset': name, 'width': WIDTH, 'height': HEIGHT}))
+                    await timed(self.ws.send_json(hello))
                     self.ready = True
                 self.frame += 1
                 self.displayed[self.frame] = header['source_frame']
@@ -369,7 +416,7 @@ class Session:
         except asyncio.CancelledError:
             raise
         except Exception:
-            LOG.exception('Compositor preset %s ended', name)
+            LOG.exception('Compositor preset %s ended', preset['id'])
             self.ready = False
             with contextlib.suppress(ConnectionError, asyncio.TimeoutError):
                 await timed(self.ws.send_json({'type': 'error', 'message': 'The compositor stopped. See the worker log.'}))
@@ -387,12 +434,13 @@ class Session:
 
 
 class Worker:
-    def __init__(self, args, presets, default, token):
+    def __init__(self, args, presets, default, token, actors=None):
         self.source_root = str(args.source_root) if args.source_root else None
         self.camera_socket = args.camera_socket
         self.fake, self.device = args.fake, args.device
         self.start_timeout = args.start_timeout
         self.presets, self.default, self.token = presets, default, token
+        self.actors = actors
         self.session = None
         self.active = None
         self.renderer = None
@@ -403,25 +451,54 @@ class Worker:
 
     @property
     def active_preset(self):
-        return self.active if self.renderer is not None and not self.renderer.finished else None
+        return self.active['id'] if self.renderer is not None and not self.renderer.finished else None
+
+    @property
+    def active_actor(self):
+        return self.active.get('actor') if self.active_preset is not None else None
+
+    def catalog(self):
+        def descriptor(record):
+            return {'id': record['id'], 'label': record['label'], 'requires_selection': requires_controller(record)}
+
+        presets = [descriptor(preset) for preset in self.presets.values()]
+        ready = {'type': 'ready', 'protocol': PROTOCOL, 'default_preset': self.default,
+                 'active_preset': self.active_preset, 'presets': presets}
+        if self.actors is not None:
+            for offered in presets:
+                offered['default_actor'] = self.presets[offered['id']]['actor']
+            ready.update(actors=[descriptor(actor) for actor in self.actors.values()], active_actor=self.active_actor)
+        return ready
+
+    def resolve(self, name, actor=None):
+        preset = self.presets[name]
+        if self.actors is None:
+            if actor is not None:
+                raise ValueError('This compositor preset has a fixed actor')
+            return preset
+        actor = preset['actor'] if actor is None else actor
+        if actor not in self.actors:
+            raise ValueError('Select a configured compositor actor')
+        media = {field: self.actors[actor][field] for field in ACTOR_MEDIA if field in self.actors[actor]}
+        return {**preset, **media, 'actor': actor}
 
     async def autostart(self):
-        if not requires_controller(self.presets[self.default]):
-            await self.select(self.default)
+        preset = self.resolve(self.default)
+        if not requires_controller(preset):
+            await self.select(preset)
 
-    async def select(self, name):
+    async def select(self, preset):
         if self.done.is_set():
             raise ConnectionError('The compositor worker is stopping')
-        if self.active_preset == name:
+        if (self.active_preset, self.active_actor) == (preset['id'], preset.get('actor')):
             return self.renderer
         await self.stop_renderer()
-        preset = self.presets[name]
         camera = self.camera_socket if preset.get('background') == PRESENTER_CAMERA else None
         renderer = self.renderer = PresetProcess(camera)
-        self.active = name
+        self.active = preset
         renderer.start({'preset': preset, 'fake': self.fake, 'source_root': self.source_root,
                         'device': self.device, 'camera_socket': str(camera) if camera is not None else None})
-        self.supervisor = asyncio.create_task(self.supervise(name, renderer))
+        self.supervisor = asyncio.create_task(self.supervise(preset['id'], renderer))
         return renderer
 
     async def supervise(self, name, renderer):
@@ -459,7 +536,7 @@ class Worker:
     async def release_controller(self):
         if self.active_preset is None:
             return
-        if requires_controller(self.presets[self.active]):
+        if requires_controller(self.active):
             await self.stop_renderer()
             if not self.done.is_set():
                 await self.autostart()
@@ -477,11 +554,14 @@ class Worker:
     async def health(self, request):
         self.authorize(request)
         renderer = self.renderer if self.active_preset is not None else None
-        return web.json_response({
+        data = {
             'state': 'ready', 'protocol': PROTOCOL, 'connected': self.session is not None,
             'active_preset': self.active_preset, 'renderer_pid': renderer.proc.pid if renderer and renderer.proc else None,
             'source_frame': renderer.latest[0]['source_frame'] if renderer and renderer.latest else None,
-        })
+        }
+        if self.actors is not None:
+            data['active_actor'] = self.active_actor
+        return web.json_response(data)
 
     async def stream(self, request):
         self.authorize(request)
@@ -536,9 +616,9 @@ def private_write(path, content):
             Path(stream.name).unlink(missing_ok=True)
 
 
-async def serve(args, presets, default):
+async def serve(args, presets, default, actors=None):
     token = secrets.token_urlsafe(32)
-    worker = Worker(args, presets, default, token)
+    worker = Worker(args, presets, default, token, actors)
     app = web.Application()
     app.router.add_get('/health', worker.health)
     app.router.add_get('/stream', worker.stream)
@@ -600,6 +680,7 @@ def main():
             if args.source_root or args.presets:
                 raise ValueError('--fake uses its own synthetic sources and presets')
             presets, default = {p['id']: p for p in FAKE_PRESETS}, FAKE_PRESETS[0]['id']
+            actors = {actor['id']: actor for actor in FAKE_ACTORS}
         else:
             if args.source_root is None or not (args.source_root / 'compositor' / 'stream.py').is_file():
                 raise ValueError('--source-root must point at the compositor source checkout')
@@ -608,10 +689,10 @@ def main():
             if args.presets is None:
                 raise ValueError('Use --presets to supply the operator configured media and heads')
             args.source_root = args.source_root.resolve()
-            presets, default = load_presets(args.presets.resolve())
+            presets, default, actors = load_presets(args.presets.resolve())
         if args.check:
             if not args.fake:
-                check_source(args.source_root, presets)
+                check_source(args.source_root, presets, actors)
             print(f'Validated {len(presets)} compositor presets')
             return
         if any(p.get('background') == PRESENTER_CAMERA for p in presets.values()) and args.camera_socket is None:
@@ -621,7 +702,7 @@ def main():
         if args.info_dir is None:
             raise ValueError('Use --info-dir to choose a private worker directory')
         with private_info(args.info_dir):
-            asyncio.run(serve(args, presets, default))
+            asyncio.run(serve(args, presets, default, actors))
     except (OSError, ValueError, ImportError, RuntimeError) as error:
         parser.error(str(error))
 

@@ -231,6 +231,7 @@ def fake(preset, controls, output):
     birth = time.monotonic()
     source_frame = 0
     moving = preset['id'] == 'test-moving'
+    color = '#83caff' if preset.get('actor') == 'test-actor-alt' else '#fcba65'
     while not controls.quit.is_set():
         _, keys, click = controls.snapshot()
         shift = source_frame % 256 if moving else 0
@@ -246,7 +247,7 @@ def fake(preset, controls, output):
         for height in range(0, HEIGHT, 90):
             draw.line([(0, height), (WIDTH, height)], fill='#335160', width=2)
         projected_x = x - shift
-        draw.ellipse((projected_x - 17, y - 17, projected_x + 17, y + 17), fill='#fcba65')
+        draw.ellipse((projected_x - 17, y - 17, projected_x + 17, y + 17), fill=color)
         draw.text((32, 32), f'{preset["label"]} | {source_frame}', fill='#e0eef6')
         output.publish({'frame': image, 'n_bg': source_frame})
         source_frame += 1

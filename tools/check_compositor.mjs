@@ -46,7 +46,7 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   page.on('websocket', socket => {
     if (new URL(socket.url()).pathname !== '/api/compositor/stream') return;
-    const connection = { controls: [], replies: [], frames: new Set(), lastFrame: null, closed: false };
+    const connection = { controls: [], replies: [], frames: new Set(), lastFrame: null, lastPicture: null, closed: false };
     sessions.push(connection);
     socket.on('framesent', ({ payload }) => {
       if (typeof payload === 'string') connection.controls.push(JSON.parse(payload));
@@ -55,6 +55,7 @@ try {
       if (typeof payload === 'string') {
         connection.replies.push(JSON.parse(payload));
       } else {
+        connection.lastPicture = payload;
         connection.lastFrame = JSON.parse(payload.subarray(0, payload.indexOf(10)).toString());
         connection.frames.add(connection.lastFrame.frame);
       }
@@ -69,6 +70,7 @@ try {
   const icfSelected = config.locator('option[value="icf"]:checked');
   const screen = page.locator('#icf-frame');
   const preset = page.locator('#pick-preset');
+  const actor = page.locator('#pick-actor');
   const button = page.locator('#icf-connect');
   const sent = (session, after, predicate) => waitUntil(
     () => session.controls.slice(after).find(predicate), 'Expected a control message from the Stage');
@@ -91,6 +93,18 @@ try {
     return session;
   }
 
+  async function selectPair(session, sceneId, actorId, choose) {
+    const initial = session.lastFrame.frame, controls = session.controls.length, replies = session.replies.length;
+    await choose();
+    await sent(session, controls, message => message.type === 'open' && message.preset === sceneId &&
+      (actorId === null || message.actor === actorId));
+    await waitUntil(() => session.replies.slice(replies).some(message => message.type === 'hello' &&
+      message.preset === sceneId && (actorId === null || message.actor === actorId)),
+    `No hello for ${sceneId}${actorId === null ? '' : ` with ${actorId}`}`, 120000);
+    await waitForLive(session);
+    assert.ok(session.lastFrame.frame > initial, `${sceneId} returned a new frame`);
+  }
+
   await page.goto(`${root}/app/#stage`);
   await icfSelected.waitFor({ state: 'attached' });
   assert.deepEqual(await config.locator('option').evaluateAll(options => options.map(option => option.value)), ['icf']);
@@ -104,14 +118,28 @@ try {
   assert.equal(await preset.inputValue(), ready(session).active_preset ?? ready(session).default_preset);
   assert.match(page.url(), /#stage(?:\/icf)?$/, 'Automatically following the worker keeps an implicit Stage link');
 
+  const actors = ready(session).actors ?? [];
+  const options = await actor.locator('option').evaluateAll(entries => entries.map(entry => entry.value));
+  const originalActor = await actor.inputValue();
+  const alternateActor = actors.find(({ id }) => id !== originalActor)?.id ?? null;
+  if (actors.length) {
+    assert.deepEqual(options, actors.map(({ id }) => id), 'The foreground menu lists the worker\'s actors');
+    assert.equal(originalActor, session.replies.find(reply => reply.type === 'hello')?.actor);
+  } else {
+    assert.equal(options.length, 1, 'A legacy preset offers only its default actor');
+  }
+  if (alternateActor) {
+    const present = await preset.inputValue(), currentUrl = page.url();
+    await selectPair(session, present, alternateActor, () => actor.selectOption(alternateActor));
+    assert.equal(await preset.inputValue(), present, 'Changing actor preserves the scene');
+    assert.equal(await actor.inputValue(), alternateActor);
+    assert.equal(page.url(), currentUrl, 'Changing actor preserves the scene URL');
+  }
+
   for (const choice of wanted) {
     if (await preset.inputValue() !== choice) {
-      const initial = session.lastFrame.frame, replies = session.replies.length;
-      await preset.selectOption(choice);
-      await waitUntil(() => session.replies.slice(replies).some(m => m.type === 'hello' && m.preset === choice),
-        `No hello for ${choice}`, 120000);
-      await waitForLive(session);
-      assert.ok(session.lastFrame.frame > initial, `${choice} returned a new frame`);
+      await selectPair(session, choice, alternateActor, () => preset.selectOption(choice));
+      if (alternateActor) assert.equal(await actor.inputValue(), alternateActor, 'Changing scene keeps a chosen actor');
       assert.equal(page.url(), `${stage}/${encodeURIComponent(choice)}`, 'A manual choice updates the Stage link');
     }
     console.log(`played ${choice} at 1280×720`);
@@ -148,7 +176,7 @@ try {
   assert.ok(session.frames.has(click.frame), 'Placement names a received frame');
   await acknowledged(session, click);
 
-  const priorScene = await preset.inputValue();
+  const priorScene = await preset.inputValue(), priorActor = await actor.inputValue();
   await screen.focus();
   before = session.controls.length;
   await page.keyboard.down('w');
@@ -172,8 +200,10 @@ try {
   const resumed = ready(next);
   if (!resumed.presets.find(scene => scene.id === priorScene)?.requires_selection) {
     assert.equal(resumed.active_preset, priorScene, 'The worker holds its prerecorded scene across navigation');
+    if (actors.length) assert.equal(resumed.active_actor, priorActor, 'The worker holds its actor across navigation');
   }
   assert.equal(await preset.inputValue(), resumed.active_preset ?? resumed.default_preset);
+  if (resumed.active_actor) assert.equal(await actor.inputValue(), resumed.active_actor, 'The Stage resumes the active actor');
   assert.equal(page.url(), stage);
   assert.ok(next.controls.every(message => message.type !== 'keys'), 'Reattachment starts with neutral movement');
   await screen.focus();
@@ -186,6 +216,7 @@ try {
   await page.keyboard.up('w');
   await page.waitForURL(preparedStage);
   assert.equal(await config.inputValue(), 'depth-fit');
+  assert.equal(await actor.count(), 0, 'The ICF actor menu is scoped to the ICF config');
   assert.equal(await page.locator('#pick-bg').inputValue(), 'depth-fit.background');
   assert.equal(await page.locator('#pick-obj').inputValue(), 'depth-fit.object');
   const iframe = new URL(await page.locator('#frame').getAttribute('src'), root + '/app/');
@@ -221,8 +252,30 @@ try {
   const legacy = await attached(count);
   await button.click();
   await waitUntil(() => legacy.closed, 'Disconnect did not release the legacy-route connection');
+
+  const oldProtocol = await browser.newPage();
+  oldProtocol.on('pageerror', error => errors.push(error.message));
+  let oldOpen;
+  await oldProtocol.routeWebSocket('**/api/compositor/stream', socket => {
+    socket.onMessage(payload => {
+      const message = JSON.parse(payload);
+      if (message.type !== 'open') return;
+      oldOpen = message;
+      socket.send(JSON.stringify({ type: 'loading', message: 'Starting compositor…' }));
+      socket.send(JSON.stringify({ type: 'hello', preset: 'fixed', width: 1280, height: 720 }));
+      socket.send(session.lastPicture);
+    });
+    socket.send(JSON.stringify({ type: 'ready', protocol: 1, default_preset: 'fixed', active_preset: 'fixed',
+      presets: [{ id: 'fixed', label: 'Fixed camera' }] }));
+  });
+  await oldProtocol.goto(stage);
+  await oldProtocol.locator('#icf-frame[data-live]').waitFor();
+  const oldActor = oldProtocol.locator('#pick-actor');
+  assert.equal(await oldActor.locator('option').count(), 1, 'Legacy workers offer a default-only actor menu');
+  assert.deepEqual(oldOpen, { type: 'open', preset: 'fixed' }, 'Legacy open sends the scene without an actor field');
+  await oldProtocol.close();
   assert.deepEqual(errors, []);
-  console.log('ICF config switching, prepared restoration, scene selection, and connection cleanup passed');
+  console.log('ICF config switching, scene and actor selection, movement, legacy compatibility, and connection cleanup passed');
 } finally {
   await browser.close();
 }

@@ -4,12 +4,16 @@ const movement = new Map([
   ['KeyW', 'KeyW'], ['KeyA', 'KeyA'], ['KeyS', 'KeyS'], ['KeyD', 'KeyD'],
   ['ArrowUp', 'KeyW'], ['ArrowLeft', 'KeyA'], ['ArrowDown', 'KeyS'], ['ArrowRight', 'KeyD'],
 ]);
+const defaultActor = { id: '', label: 'Default actor' };
+const choices = list => new Map(list.filter(item => typeof item?.id === 'string' && item.id && typeof item.label === 'string')
+  .map(item => [item.id, item]));
 
-export function createCompositorClient({ canvas, onStatus, onPresets, onPreset, onFrame, onHeld, onInputError }) {
+export function createCompositorClient({ canvas, onStatus, onPresets, onActors, onPreset, onFrame, onHeld, onInputError }) {
   const context = canvas.getContext('2d', { alpha: false });
   const held = new Map();
   let session = null;
   let preferredPreset = null;
+  let preferredActor = null;
   let destroyed = false;
 
   function status(state, message) {
@@ -66,22 +70,34 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onPreset, 
     status(state, message);
   }
 
-  function requestPreset(current, id) {
-    if (id === current.requested) return;
+  function choose(current, { preset, actor }) {
+    const scene = current.presets.get(preset);
+    const foreground = current.actors?.get(actor);
+    const wasWaiting = current.waitingForConsent;
+    if (current.sceneConsent !== preset) current.sceneConsent = null;
+    if (current.actorConsent !== actor) current.actorConsent = null;
+    const waiting = (scene.requires_selection === true && current.sceneConsent !== preset) ||
+      (foreground?.requires_selection === true && current.actorConsent !== actor);
+    if (!waiting && !wasWaiting && current.requested?.preset === preset && current.requested.actor === actor) return;
     releaseKeys();
-    current.requested = id;
+    current.selected = { preset, actor };
+    current.waitingForConsent = waiting;
     current.size = null;
     current.shownFrame = null;
     current.pendingFrame = null;
     current.frames = 0;
     current.fps = null;
     current.generation++;
-    current.opensWaiting++;
     clearPicture();
-    send(current, { type: 'open', preset: id });
-    const { label } = current.presets.get(id);
-    status('loading', `Opening ${label}…`);
-    if (session === current && current.requested === id) onPreset?.(id, label);
+    if (!waiting) {
+      current.requested = current.selected;
+      current.opensWaiting++;
+      send(current, { type: 'open', preset, ...(foreground ? { actor } : {}) });
+    }
+    onPreset?.(preset, scene.label, actor, foreground?.label);
+    if (session !== current || current.selected.preset !== preset || current.selected.actor !== actor) return;
+    if (waiting) status('ready', 'Start live input to play this scene.');
+    else status('loading', `Opening ${scene.label}…`);
   }
 
   function selectPreset(id) {
@@ -89,7 +105,27 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onPreset, 
     const current = session;
     if (current?.presets && !current.presets.has(id)) return;
     preferredPreset = id;
-    if (current?.presets) requestPreset(current, id);
+    if (!current?.presets) return;
+    current.sceneConsent = id;
+    choose(current, { preset: id, actor: current.selected.actor });
+  }
+
+  function selectActor(id) {
+    if (destroyed || typeof id !== 'string') return;
+    const current = session;
+    if (current?.presets && !current.actors?.has(id)) return;
+    preferredActor = id;
+    if (!current?.selected) return;
+    current.actorConsent = id;
+    choose(current, { preset: current.selected.preset, actor: id });
+  }
+
+  function startLiveInput() {
+    const current = session;
+    if (!current?.waitingForConsent) return;
+    current.sceneConsent = current.selected.preset;
+    current.actorConsent = current.selected.actor;
+    choose(current, current.selected);
   }
 
   function applyMessage(current, message) {
@@ -98,30 +134,39 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onPreset, 
         if (current.presets) return;
         if (message.protocol !== 1) throw new Error('The compositor and Stage use different protocol versions.');
         if (!Array.isArray(message.presets)) throw new Error('The compositor did not provide a scene list.');
-        current.presets = new Map(message.presets.filter(item => typeof item?.id === 'string' && item.id &&
-          typeof item.label === 'string').map(({ id, label, requires_selection }) =>
-          [id, { id, label, requires_selection: requires_selection === true }]));
+        current.presets = choices(message.presets);
         if (!current.presets.size) throw new Error('The compositor has no scenes configured.');
+        if (message.actors !== undefined) {
+          if (!Array.isArray(message.actors)) throw new Error('The compositor did not provide a foreground actor list.');
+          current.actors = choices(message.actors);
+          if ([...current.presets.values()].some(scene => !current.actors.has(scene.default_actor))) {
+            throw new Error('The compositor did not provide a default actor for every scene.');
+          }
+        }
         if (!current.presets.has(preferredPreset)) preferredPreset = null;
+        if (!current.actors?.has(preferredActor)) preferredActor = null;
         const scene = [preferredPreset, message.active_preset, message.default_preset]
           .find(id => current.presets.has(id)) ?? current.presets.keys().next().value;
+        const activeActor = !preferredPreset && message.active_preset === scene && current.actors?.has(message.active_actor)
+          ? message.active_actor : null;
+        const actor = current.actors ? preferredActor ?? activeActor ?? current.presets.get(scene).default_actor : defaultActor.id;
+        current.selected = { preset: scene, actor };
         onPresets?.([...current.presets.values()], scene);
-        if (session !== current || current.requested) return;
-        if (current.presets.get(scene).requires_selection) {
-          status('ready', 'Start live input to play this scene.');
-        } else {
-          requestPreset(current, scene);
-        }
+        onActors?.(current.actors ? [...current.actors.values()] : [defaultActor], actor);
+        if (session === current && !current.requested) choose(current, current.selected);
         break;
       }
       case 'loading':
         // Each accepted open emits loading after stopping the previous sender. Wait for the
         // newest boundary before trusting a hello, including when a scene is quickly reselected.
         if (current.opensWaiting) current.opensWaiting--;
-        if (!current.opensWaiting && typeof message.message === 'string') status('loading', message.message);
+        if (!current.waitingForConsent && !current.opensWaiting && typeof message.message === 'string') {
+          status('loading', message.message);
+        }
         break;
       case 'hello': {
-        if (current.opensWaiting || !current.requested || current.requested !== message.preset) return;
+        if (current.waitingForConsent || current.opensWaiting || !current.requested ||
+            current.requested.preset !== message.preset || (current.actors && current.requested.actor !== message.actor)) return;
         const { width, height } = message;
         if (![width, height].every(n => Number.isSafeInteger(n) && n > 0 && n <= 4096)) {
           throw new Error('The compositor reported an invalid picture size.');
@@ -131,13 +176,15 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onPreset, 
         break;
       }
       case 'status':
-        if (typeof message.message === 'string') status(current.shownFrame === null ? 'loading' : 'live', message.message);
+        if (!current.waitingForConsent && typeof message.message === 'string') {
+          status(current.shownFrame === null ? 'loading' : 'live', message.message);
+        }
         break;
       case 'input_error':
         onInputError?.(typeof message.message === 'string' ? message.message : 'The compositor could not apply that input.');
         break;
       case 'error':
-        if (!current.opensWaiting) {
+        if (!current.waitingForConsent && !current.opensWaiting) {
           close('error', typeof message.message === 'string' ? message.message : 'The compositor reported an error.');
         }
         break;
@@ -194,11 +241,8 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onPreset, 
 
   function connect(preferred) {
     if (destroyed) return;
-    if (session) {
-      if (preferred) selectPreset(preferred);
-      return;
-    }
-    if (preferred) preferredPreset = preferred;
+    if (typeof preferred === 'string' && !session?.presets) preferredPreset = preferred;
+    if (session) return;
     const endpoint = new URL('/api/compositor/stream', location.href);
     endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
     let socket;
@@ -208,7 +252,8 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onPreset, 
       close('error', 'Could not connect. Open Stage through the platform relay.');
       return;
     }
-    const current = { socket, presets: null, requested: null, size: null, seq: 0, generation: 0, opensWaiting: 0,
+    const current = { socket, presets: null, actors: null, selected: null, requested: null,
+      sceneConsent: null, actorConsent: null, waitingForConsent: false, size: null, seq: 0, generation: 0, opensWaiting: 0,
       shownFrame: null, receivedFrame: -1, pendingFrame: null, drawing: false };
     session = current;
     socket.binaryType = 'arraybuffer';
@@ -259,5 +304,5 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onPreset, 
     disconnect();
   }
 
-  return { connect, disconnect, selectPreset, setKey, releaseKeys, click, destroy };
+  return { connect, disconnect, selectPreset, selectActor, startLiveInput, setKey, releaseKeys, click, destroy };
 }

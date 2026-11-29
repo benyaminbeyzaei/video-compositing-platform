@@ -70,7 +70,7 @@ def test_live_preset_requires_controller_and_release_stops_capture():
         try:
             await worker.autostart()
             assert worker.renderer is None
-            renderer = await worker.select('stream')
+            renderer = await worker.select(worker.resolve('stream'))
             async with asyncio.timeout(4):
                 await renderer.first_frame.wait()
             proc = renderer.proc
@@ -90,8 +90,9 @@ def test_preset_paths_are_operator_relative(tmp_path):
     preset = {'id': 'example', 'label': 'Example', 'background': 'assets/road.mp4',
               'object': 'take:example/cam1', 'camera_track': 'assets/road.json'}
     path.write_text(json.dumps({'default_preset': 'example', 'presets': [preset]}))
-    presets, selected = load_presets(path)
+    presets, selected, actors = load_presets(path)
     assert selected == 'example'
+    assert actors is None
     assert presets[selected]['background'] == str(tmp_path / 'assets' / 'road.mp4')
     assert presets[selected]['camera_track'] == str(tmp_path / 'assets' / 'road.json')
     assert presets[selected]['object'] == 'take:example/cam1'
@@ -99,6 +100,63 @@ def test_preset_paths_are_operator_relative(tmp_path):
     preset['extra'] = 'invalid'
     path.write_text(json.dumps({'default_preset': 'example', 'presets': [preset]}))
     with pytest.raises(ValueError, match='documented options'):
+        load_presets(path)
+
+
+def test_modern_preset_paths_and_live_capture_belong_to_scene_or_actor(tmp_path):
+    path = tmp_path / 'presets.json'
+    actors = [
+        {'id': 'masked', 'label': 'Masked walker', 'object': 'assets/walker.mp4', 'alpha': 'assets/alpha.mkv'},
+        {'id': 'live', 'label': 'Live actor', 'object': 'udp://127.0.0.1:1234', 'object_key': [0, 255, 0]},
+    ]
+    scenes = [
+        {'id': 'road', 'label': 'Road', 'background': 'assets/road.mp4', 'camera_track': 'assets/camera.json',
+         'actor': 'masked', 'size': 0.75},
+    ]
+    document = {'default_preset': 'road', 'presets': scenes, 'actors': actors}
+    path.write_text(json.dumps(document))
+    presets, selected, actors = load_presets(path)
+    assert 'object' not in presets[selected]
+    args = SimpleNamespace(source_root=None, camera_socket=None, fake=True, device='cpu',
+                           start_timeout=5, limit=30)
+    worker = Worker(args, presets, selected, 'test', actors)
+    catalog = worker.catalog()
+    assert catalog['presets'] == [
+        {'id': 'road', 'label': 'Road', 'requires_selection': False, 'default_actor': 'masked'}]
+    assert catalog['actors'] == [
+        {'id': 'masked', 'label': 'Masked walker', 'requires_selection': False},
+        {'id': 'live', 'label': 'Live actor', 'requires_selection': True},
+    ]
+    safe, live = worker.resolve('road'), worker.resolve('road', 'live')
+    assert safe['alpha'] == str(tmp_path / 'assets' / 'alpha.mkv')
+    assert safe['object'] == str(tmp_path / 'assets' / 'walker.mp4')
+    assert live['object'] == 'udp://127.0.0.1:1234'
+    assert live['object_key'] == [0, 255, 0]
+    assert 'alpha' not in live
+    assert live['background'] == safe['background'] == str(tmp_path / 'assets' / 'road.mp4')
+    assert live['camera_track'] == safe['camera_track'] == str(tmp_path / 'assets' / 'camera.json')
+    assert live['size'] == safe['size'] == 0.75
+
+    async def check_release():
+        try:
+            renderer = await worker.select(live)
+            async with asyncio.timeout(4):
+                await renderer.first_frame.wait()
+            proc = renderer.proc
+            assert proc.returncode is None
+            await worker.release_controller()
+            assert worker.active_preset == 'road'
+            assert worker.active_actor == 'masked'
+            assert worker.renderer is not renderer
+            assert proc.returncode == 0
+        finally:
+            await worker.stop_renderer()
+
+    asyncio.run(check_release())
+
+    scenes[0]['actor'] = 'missing'
+    path.write_text(json.dumps(document))
+    with pytest.raises(ValueError, match='actor must name a configured actor'):
         load_presets(path)
 
 
@@ -194,11 +252,15 @@ def test_worker_websocket_controls_and_track(tmp_path):
                 ready = await message(ws, 'ready')
                 assert ready['default_preset'] == 'test'
                 assert ready['active_preset'] == 'test'
+                assert ready['active_actor'] == 'test-actor'
+                assert ready['presets'][0]['default_actor'] == 'test-actor'
+                assert [actor['id'] for actor in ready['actors']] == ['test-actor', 'test-actor-alt']
                 async with client.get(base + '/stream', headers=auth) as response:
                     assert response.status == 409
                 await ws.send_json({'type': 'open', 'preset': 'test'})
                 await message(ws, 'loading')
-                assert (await message(ws, 'hello'))['width'] == 1280
+                hello = await message(ws, 'hello')
+                assert hello['width'] == 1280 and hello['actor'] == 'test-actor'
                 fixed, image = await picture(ws)
                 assert fixed['source_frame'] >= before['source_frame']
                 assert (await health())['renderer_pid'] == before['renderer_pid']
@@ -239,6 +301,7 @@ def test_worker_websocket_controls_and_track(tmp_path):
                 ready = await message(ws, 'ready')
                 assert ready['protocol'] == 1
                 assert ready['active_preset'] == 'test-moving'
+                assert ready['active_actor'] == 'test-actor'
                 await ws.send_json({'type': 'open', 'preset': 'test-moving'})
                 await message(ws, 'loading')
                 await message(ws, 'hello')
@@ -251,6 +314,25 @@ def test_worker_websocket_controls_and_track(tmp_path):
                 assert dot_center(image) + still['source_frame'] % 256 == pytest.approx(anchor, abs=1)
                 await ws.send_json({'type': 'keys', 'keys': ['KeyA'], 'seq': 1})
                 await picture(ws, lambda frame: frame['input_seq'] == 1)
+                # An invalid actor leaves the active scene and renderer alone.
+                await ws.send_json({'type': 'open', 'preset': 'test-moving', 'actor': 'missing'})
+                assert 'configured compositor actor' in (await message(ws, 'input_error'))['message']
+                assert (await health())['renderer_pid'] == moving_pid
+                # Change only the actor, then reopen the same pair and keep its renderer.
+                await ws.send_json({'type': 'open', 'preset': 'test-moving', 'actor': 'test-actor-alt'})
+                await message(ws, 'loading')
+                hello = await message(ws, 'hello')
+                assert hello['preset'] == 'test-moving' and hello['actor'] == 'test-actor-alt'
+                switched, image = await picture(ws)
+                red, green, blue = image.getpixel((640 - switched['source_frame'] % 256, 360))
+                assert blue > 220 and green > 170 and red < 180
+                state = await health()
+                assert state['active_preset'] == 'test-moving' and state['active_actor'] == 'test-actor-alt'
+                assert state['renderer_pid'] != moving_pid
+                await ws.send_json({'type': 'open', 'preset': 'test-moving', 'actor': 'test-actor-alt'})
+                await message(ws, 'loading')
+                assert (await message(ws, 'hello'))['actor'] == 'test-actor-alt'
+                assert (await health())['renderer_pid'] == state['renderer_pid']
 
     try:
         asyncio.run(test())

@@ -4,9 +4,13 @@ import { createCompositorClient } from './client.js';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const presets = ['fixed', 'tracked', 'camera'].map(id => ({ id, label: id }));
+const actors = [{ id: 'walker', label: 'Walker' }, { id: 'statue', label: 'Statue' },
+  { id: 'live-actor', label: 'Live actor', requires_selection: true }];
+const scenes = presets.map((preset, index) => ({ ...preset, default_actor: actors[index % 2].id,
+  requires_selection: preset.id === 'camera' }));
 
 function setup(t) {
-  const sockets = [], painted = [], decoded = [], frames = [], statuses = [], notices = [], timers = new Set();
+  const sockets = [], painted = [], decoded = [], frames = [], statuses = [], notices = [], actorLists = [], timers = new Set();
   const canvas = { width: 1280, height: 720, dataset: {},
     getContext: () => ({ drawImage: bitmap => painted.push(bitmap.frame), clearRect() {} }),
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 480 }) };
@@ -22,11 +26,11 @@ function setup(t) {
       this.dispatchEvent(new MessageEvent('message', { data: bytes }));
     }
     close() { this.readyState = 3; this.dispatchEvent(new Event('close')); }
-    ready(active_preset = null, offered = presets) {
-      this.receive({ type: 'ready', protocol: 1, presets: offered, default_preset: 'fixed', active_preset });
+    ready(active_preset = null, offered = presets, extra = {}) {
+      this.receive({ type: 'ready', protocol: 1, presets: offered, default_preset: 'fixed', active_preset, ...extra });
     }
     loading() { this.receive({ type: 'loading', message: 'Starting compositor…' }); }
-    hello(preset) { this.receive({ type: 'hello', preset, width: 1280, height: 720 }); }
+    hello(preset, actor) { this.receive({ type: 'hello', preset, actor, width: 1280, height: 720 }); }
   }
   const bitmap = async blob => {
     const [frame] = new Uint8Array(await blob.arrayBuffer());
@@ -40,15 +44,17 @@ function setup(t) {
     t.after(() => before ? Object.defineProperty(globalThis, key, before) : delete globalThis[key]);
   }
   const client = createCompositorClient({ canvas, onFrame: frame => frames.push(frame),
-    onStatus: status => statuses.push(status), onInputError: message => notices.push(message) });
-  return { client, sockets, canvas, painted, decoded, frames, statuses, notices, timers };
+    onStatus: status => statuses.push(status), onInputError: message => notices.push(message),
+    onActors: (offered, selected) => actorLists.push({ offered, selected }) });
+  return { client, sockets, canvas, painted, decoded, frames, statuses, notices, actorLists, timers };
 }
 
-test('implicit connections follow the active scene and manual choices survive reconnect', t => {
-  const { client, sockets, timers } = setup(t);
+test('implicit connections follow the active scene and legacy workers offer a default actor', t => {
+  const { client, sockets, timers, actorLists } = setup(t);
   client.connect();
   sockets[0].ready('tracked');
   assert.deepEqual(sockets[0].sent, [{ type: 'open', preset: 'tracked' }]);
+  assert.deepEqual(actorLists[0], { offered: [{ id: '', label: 'Default actor' }], selected: '' });
   client.disconnect();
   client.connect();
   sockets[1].ready('fixed');
@@ -60,6 +66,75 @@ test('implicit connections follow the active scene and manual choices survive re
   assert.deepEqual(sockets[2].sent, [{ type: 'open', preset: 'tracked' }]);
   client.destroy();
   assert.equal(timers.size, 0);
+});
+
+test('implicit connections retain the active actor across scene changes while a new deep link uses its default', t => {
+  const { client, sockets, actorLists } = setup(t);
+  const offered = scenes.map(scene => ({ ...scene, default_actor: 'statue' }));
+  client.connect();
+  sockets[0].ready('tracked', offered, { actors, active_actor: 'walker' });
+  assert.deepEqual(sockets[0].sent, [{ type: 'open', preset: 'tracked', actor: 'walker' }]);
+  assert.deepEqual(actorLists[0], { offered: actors, selected: 'walker' });
+  client.selectPreset('fixed');
+  assert.deepEqual(sockets[0].sent.at(-1), { type: 'open', preset: 'fixed', actor: 'walker' });
+  client.disconnect();
+  client.connect('tracked');
+  sockets[1].ready('tracked', offered, { actors, active_actor: 'walker' });
+  assert.deepEqual(sockets[1].sent, [{ type: 'open', preset: 'tracked', actor: 'statue' }]);
+  assert.deepEqual(actorLists[1], { offered: actors, selected: 'statue' });
+  client.destroy();
+});
+
+test('actor changes preserve the scene and a picked actor carries across scenes and reconnect', t => {
+  const { client, sockets } = setup(t);
+  client.connect();
+  sockets[0].ready('fixed', scenes, { actors, active_actor: 'statue' });
+  client.selectActor('walker');
+  client.selectPreset('tracked');
+  assert.deepEqual(sockets[0].sent, [
+    { type: 'open', preset: 'fixed', actor: 'statue' },
+    { type: 'open', preset: 'fixed', actor: 'walker' },
+    { type: 'open', preset: 'tracked', actor: 'walker' },
+  ]);
+  client.disconnect();
+  client.connect();
+  sockets[1].ready('fixed', scenes, { actors, active_actor: 'statue' });
+  assert.deepEqual(sockets[1].sent, [{ type: 'open', preset: 'tracked', actor: 'walker' }]);
+  client.destroy();
+});
+
+test('live input consent covers each selected side and expires on reconnect', t => {
+  const { client, sockets, statuses } = setup(t);
+  const offered = scenes.map(scene => scene.id === 'tracked' ? { ...scene, default_actor: 'live-actor' } : scene);
+  client.connect('camera');
+  sockets[0].ready('fixed', offered, { actors, active_actor: 'walker' });
+  client.selectActor('statue');
+  assert.equal(statuses.at(-1).state, 'ready');
+  assert.deepEqual(sockets[0].sent, []);
+  client.startLiveInput();
+  assert.deepEqual(sockets[0].sent, [{ type: 'open', preset: 'camera', actor: 'statue' }]);
+  client.disconnect();
+  client.connect();
+  sockets[1].ready('fixed', offered, { actors, active_actor: 'walker' });
+  client.selectActor('live-actor');
+  assert.deepEqual(sockets[1].sent, []);
+  assert.equal(statuses.at(-1).state, 'ready');
+  client.startLiveInput();
+  assert.deepEqual(sockets[1].sent, [{ type: 'open', preset: 'camera', actor: 'live-actor' }]);
+  client.destroy();
+});
+
+test('switching scenes leaves the selected live actor waiting for its own consent', t => {
+  const { client, sockets, statuses } = setup(t);
+  const offered = scenes.map(scene => scene.id === 'fixed' ? { ...scene, default_actor: 'live-actor' } : scene);
+  client.connect('fixed');
+  sockets[0].ready('fixed', offered, { actors, active_actor: 'walker' });
+  client.selectPreset('tracked');
+  assert.equal(statuses.at(-1).state, 'ready');
+  assert.deepEqual(sockets[0].sent, []);
+  client.selectActor('statue');
+  assert.deepEqual(sockets[0].sent.at(-1), { type: 'open', preset: 'tracked', actor: 'statue' });
+  client.destroy();
 });
 
 test('live input requires explicit selection after opening a deep link or reconnecting', t => {
@@ -108,6 +183,29 @@ test('client uses newest loading boundary when changing the same preset rapidly'
   assert.equal(canvas.dataset.live, '');
   client.destroy();
   assert.equal(timers.size, 0);
+});
+
+test('actor switches reject stale frames and hello messages from the same scene', async t => {
+  const { client, sockets, painted, decoded } = setup(t);
+  client.connect();
+  const [socket] = sockets;
+  socket.ready('fixed', scenes, { actors, active_actor: 'walker' });
+  client.selectActor('statue');
+  socket.loading();
+  socket.hello('fixed', 'walker');
+  socket.packet(1);
+  socket.loading();
+  socket.hello('fixed', 'walker');
+  socket.packet(2);
+  await settle();
+  assert.equal(decoded.length, 0);
+  socket.hello('fixed', 'statue');
+  socket.packet(3);
+  await settle();
+  decoded.shift().finish();
+  await settle();
+  assert.deepEqual(painted, [3]);
+  client.destroy();
 });
 
 test('client binds clicks to painted frames and releases held keys on disconnect', async t => {

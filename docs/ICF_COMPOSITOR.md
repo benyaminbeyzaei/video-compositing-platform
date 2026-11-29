@@ -10,7 +10,7 @@ Chrome <-> platform on laptop loopback <-> existing SSH master to ICF
                               compositor worker on compute-node loopback
 ```
 
-The web service and the ICF job have independent lifetimes. Each relay connection launches a small `srun --overlap` CPU step inside the allocation. The step dials the worker on loopback and forwards bytes over SSH. Base64 lines keep Slurm's standard I/O from holding a partial WebSocket packet until the step exits. The operator opens the SSH master to the login host. The relay accepts the local platform origin, and the worker token stays in private files on ICF and on the laptop. The Stage sends only preset IDs, held keys, and image-relative placement clicks tied to a displayed frame. The worker uses that frame's recorded pose when a track is present.
+The web service and the ICF job have independent lifetimes. Each relay connection launches a small `srun --overlap` CPU step inside the allocation. The step dials the worker on loopback and forwards bytes over SSH. Base64 lines keep Slurm's standard I/O from holding a partial WebSocket packet until the step exits. The operator opens the SSH master to the login host. The relay accepts the local platform origin, and the worker token stays in private files on ICF and on the laptop. The Stage sends only scene and actor IDs, held keys, and image-relative placement clicks tied to a displayed frame. The worker uses that frame's recorded pose when a track is present.
 
 ## Local check
 
@@ -29,9 +29,9 @@ In a second terminal, set `worker_info` to the directory printed above. Read the
 .venv/bin/python tools/serve.py --port 8000
 ```
 
-Open `http://127.0.0.1:8000/app/#stage/icf`. Hold WASD or use the Stage's movement buttons, click the preview to place the object, and switch to the synthetic moving preset. Choosing a prepared config, leaving Stage, or selecting **Disconnect** ends the browser connection and releases held keys. Use `tools/compositor_session.py detach` and stop the fake worker when finished.
+Open `http://127.0.0.1:8000/app/#stage/icf`. Hold WASD or use the Stage's movement buttons, click the preview to place the object, and try both **Scene** and **Foreground actor**. Choosing a prepared config, leaving Stage, or selecting **Disconnect** ends the browser connection and releases held keys. Use `tools/compositor_session.py detach` and stop the fake worker when finished.
 
-With Chrome and `npm ci`, run `node tools/check_compositor.mjs --presets test,test-moving` against that attached worker. It checks the Stage without a prepared catalogue, switches between prepared and ICF configs, and checks both movement inputs, frame-aligned placement, scene links, and connection cleanup. For the ICF example configuration use `--presets fixed,tracked`.
+With Chrome and `npm ci`, run `node tools/check_compositor.mjs --presets test,test-moving` against that attached worker. It checks independent scene and actor selection, switches between prepared and ICF configs, and checks movement, placement, scene links, and connection cleanup. For the ICF example configuration use `--presets fixed,tracked`.
 
 ## Package the worker
 
@@ -75,7 +75,9 @@ apptainer exec "$IMAGE" python -m pip install --no-index --no-deps \
 export VC_COMPOSITOR_IMAGE="$IMAGE"
 ```
 
-Copy `compositor-worker/live/compositor-presets.example.json` to `$RELEASE/presets.json` and put the selected media in `$RELEASE/media/`. Relative paths resolve from the preset file. The fixed-camera example uses `examples/bg_unseen_town02.mp4`, `examples/fg_walker.mp4`, and `examples/fg_walker_mask.mkv` from the source working copy. For the tracked preset, use the clean background from `data/camera_motion_20261123/pilot/scripted_v1/backgrounds/bg_scriptcam_s20261123_c500_rural_149_000/cam1/rgb.mkv` and `data/heads/shared/demos/compositor_world_placement_20261123/camera_track.json`. Point the preset to the original MKV or to a 600-frame 1280×720 encode of it. The track is an ordered `opencv_c2w` track of `K` and `c2w` for every source frame.
+Copy `compositor-worker/live/compositor-presets.example.json` to `$RELEASE/presets.json` and put the selected media in `$RELEASE/media/`. Relative paths resolve from the preset file. The fixed-camera scene uses `examples/bg_unseen_town02.mp4` from the source working copy. For the tracked scene, use the clean background from `data/camera_motion_20261123/pilot/scripted_v1/backgrounds/bg_scriptcam_s20261123_c500_rural_149_000/cam1/rgb.mkv` and `data/heads/shared/demos/compositor_world_placement_20261123/camera_track.json`. Point the scene to the original MKV or to a 600-frame 1280×720 encode of it. The track is an ordered `opencv_c2w` track of `K` and `c2w` for every source frame. The sample actors use `examples/fg_walker.mp4` with `examples/fg_walker_mask.mkv` and `examples/fg_bin.mp4` with `examples/fg_bin_mask.mkv`.
+
+Define foreground media once in the top-level `actors` array. Each actor has `id`, `label` and `object`, with optional `alpha` for a mask video or `object_key` for an RGB chroma key. In `presets`, give each scene an `actor` ID for its default foreground. The **Foreground actor** menu uses the actor list, and an explicit actor choice persists when you switch scenes. Existing files with the foreground media embedded in each preset still work. Their **Foreground actor** menu shows that scene's default choice.
 
 The browser chooses among these presets. By default the worker enables `camera` and `occlusion`. Other supported names are `geometry`, `segmentation`, `materials`, `hdr`, and `sun`. Stage their matching release checkpoints under the paths in the source `compositor/shared_heads.py` before adding them to a preset. `relight: true` runs the source relighting path and loads its required heads. `cast_shadow`, `shadow_mode`, `start`, `size`, `speed`, `rescale`, and `fov` can be set per preset. Keep model assets on ICF and use a new release directory for updated checkpoints.
 
@@ -130,6 +132,6 @@ On a system without V4L2, replace the capture arguments with that system's camer
 
 ## Protocol and diagnostics
 
-The relay carries version 1 WebSocket messages. `ready` advertises presets, and `open` selects one. `keys` carries a full held-key snapshot, and `click` carries normalized `x`, `y`, and the displayed `frame` ID. Each binary message is a JSON header, a newline, and one 720p JPEG. The header supplies the presentation frame, source index, and available capture/render/send times. `input_seq` records the latest input accepted by the renderer when it queued this image. Its value alone does not prove a visible effect. Each client and worker keep only the newest pending frame; held keys expire when they stop arriving.
+The relay carries version 1 WebSocket messages. `ready` advertises scenes and their defaults. A worker with a separate actor list also advertises `actors`, per-scene `default_actor` and the `active_actor` when one is running. `open` takes a `preset` ID and an optional `actor` ID. `hello` echoes the scene and, for workers with an actor list, the effective actor. `keys` carries a full held-key snapshot, and `click` carries normalized `x`, `y`, and the displayed `frame` ID. Each binary message is a JSON header, a newline, and one 720p JPEG. The header supplies the presentation frame, source index, and available capture/render/send times. `input_seq` records the latest input accepted by the renderer when it queued this image. Its value alone does not prove a visible effect. Each client and worker keep only the newest pending frame; held keys expire when they stop arriving.
 
 Use `tools/compositor_session.py status` for a local attachment check and the job's Slurm log for renderer startup errors. The ICF route requires access to create an overlapping step in your own allocation. Keep the platform listener on loopback and the release, session folder, and credentials private.
