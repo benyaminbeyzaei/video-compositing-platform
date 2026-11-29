@@ -2,7 +2,7 @@
 // Every number shown comes from the catalogue or is quoted from prep/README.md, web/README.md or render/README.md; the
 // foot point's 15 to 26 px is from plans 010 and 013 (the report that held it was removed in plan 047).
 import './live.js';
-import { renderStage } from './stage.js';
+import { hasPreparedScenes, leaveStage, renderStage } from './stage.js';
 import { renderConfigs, stageTimes } from './configs.js';
 
 const main = document.getElementById('main');
@@ -12,10 +12,11 @@ export const url = path => '../' + path;  // catalogue paths are relative to the
 const SHELF = { bg: 'backgrounds', obj: 'objects' };
 const NOUN = { bg: 'background', obj: 'object' };
 
-let catalog = null;
+let catalog = null, catalogError = null;
 export const getCatalog = () => catalog;
 // Page names of the chosen versions (a run is <config>.<video>, a GPU method gpu:<method>) and the chosen config.
 export const BASE = 'depthpro-dav2';  // the config the others build on (configs/depthpro-dav2.json)
+export const ICF_CONFIG = { name: 'icf', title: 'ICF compositor' };
 export const selection = { bg: null, obj: null, config: BASE };
 const shown = {};  // the version a card shows, by shelf and item id, until it is chosen
 
@@ -85,7 +86,7 @@ export function chooseConfig(name) {
   if (selection.obj && !selection.obj.startsWith('gpu:')) selection.obj = follow('obj', selection.obj, name);
   showPick();
 }
-export const configOptions = chosen => catalog.configs.map(c =>
+export const configOptions = (chosen, configs = catalog.configs) => configs.map(c =>
   `<option value="${esc(c.name)}"${c.name === chosen ? ' selected' : ''}>${esc(c.title)}${c.untested ? ' (untested)' : ''}</option>`).join('');
 
 // A picture or video that says which file is missing instead of showing a broken icon.
@@ -424,15 +425,23 @@ function route() {
   const [view, a, b, c] = (location.hash.slice(1) || 'library').split('/').map(decodeURIComponent);
   const current = ['stage', 'configs'].includes(view) ? view : 'library';
   document.querySelectorAll('nav a').forEach(n => n.dataset.view === current ? n.setAttribute('aria-current', 'page') : n.removeAttribute('aria-current'));
-  if (!catalog) return;
-  if (view === 'process') renderProcess(a, b);
-  else if (view === 'configs') renderConfigs(main, a);
-  else if (view === 'stage') {  // #stage/<background>/<object>/<config>
-    if (c && catalog.configs.some(x => x.name === c)) selection.config = c;
-    if (a && b) { selection.bg = a; selection.obj = b; }
-    showPick();
-    renderStage(main, catalog);
-  } else renderLibrary();
+  if (!catalog && catalogError === null) return;
+  if (view !== 'stage') leaveStage();
+  if (view === 'stage') {  // #stage/<background>/<object>/<config>, or #stage/icf/<preset>
+    const selectedICF = a === ICF_CONFIG.name && !c;
+    const icf = selectedICF || !hasPreparedScenes();
+    if (!icf) {
+      if (c && catalog.configs.some(x => x.name === c)) selection.config = c;
+      if (a && b) { selection.bg = a; selection.obj = b; }
+      showPick();
+    }
+    renderStage(main, { icf, preset: selectedICF ? b : null, autoConnect: selectedICF });
+  } else if (view === 'configs') renderConfigs(main, a);
+  else if (!catalog) {
+    main.innerHTML = `<div class="empty">${intro('No catalogue yet', `The studio reads <code>data/catalog/catalog.json</code>, which could not
+      be loaded (${esc(catalogError)}). From the repository root, build it and reload this page:`, commandBox('.venv/bin/python tools/build_catalog.py'))}</div>`;
+  } else if (view === 'process') renderProcess(a, b);
+  else renderLibrary();
   if (view === 'configs' && a) return;  // renderConfigs scrolls to the opened card
   scrollTo(0, 0);
   main.focus({ preventScroll: true });
@@ -443,10 +452,8 @@ try {
   const r = await fetch('../data/catalog/catalog.json');
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
   catalog = await r.json();
-  showPick();
-  route();
 } catch (e) {
-  route();
-  main.innerHTML = `<div class="empty">${intro('No catalogue yet', `The studio reads <code>data/catalog/catalog.json</code>, which could not
-  be loaded (${esc(e.message)}). From the repository root, build it and reload this page:`, commandBox('.venv/bin/python tools/build_catalog.py'))}</div>`;
+  catalogError = e.message;
 }
+showPick();
+route();

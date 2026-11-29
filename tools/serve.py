@@ -1,10 +1,11 @@
-"""The website's server: the checkout's files as `python3 -m http.server` serves them, plus the live session's API.
+"""Serve the website's assets, the live session API and the private compositor relay.
 
     .venv/bin/python tools/serve.py [--port 8000]          then open http://127.0.0.1:8000/app/
 
   GET  /api/live/status   {"state": none | queued | running | connected | ended, "gpu", "minutes_left", "methods", ...}
   WS   /api/live/stream   relayed both ways to the GPU program's /stream (live/server.py), with the session's token
   POST /api/live/stop     ends the session (tools/live_session.py stop)
+  WS   /api/compositor/stream   relays frames and controls to an attached compositor
 It listens on 127.0.0.1 only and never starts a session: that is tools/live_session.py start.
 """
 import argparse, asyncio, importlib.util, sys
@@ -15,22 +16,54 @@ from aiohttp import web
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
+import compositor_session  # noqa: E402
 import live_session  # noqa: E402
 
 spec = importlib.util.spec_from_file_location('live_server', ROOT / 'live' / 'server.py')
 live_server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(live_server)
 QUEUE_EVERY_S = 30  # how often a queued or starting session's job is looked up on the cluster (one ssh call)
+ASSET_DIRS = ('app', 'web', 'data', 'configs', 'results')
+CONTROL_BYTES = 8 * 1024
+FRAME_BYTES = 4 * 1024 * 1024
+
+
+@web.middleware
+async def loopback_host(request, handler):
+    """Keep the private server on its local browser origins even if another name resolves to loopback."""
+    port = request.transport.get_extra_info('sockname')[1]
+    hosts = {f'{name}:{port}' for name in ('127.0.0.1', 'localhost')}
+    if port == 80:
+        hosts.update(('127.0.0.1', 'localhost'))
+    if request.host not in hosts:
+        raise web.HTTPForbidden()
+    return await handler(request)
+
+
+def asset_path(relative):
+    """Allow website assets, including a shared data directory, and check the target of every symlink."""
+    if not relative.parts or relative.parts[0] not in ASSET_DIRS:
+        raise web.HTTPNotFound()
+    if any(part.startswith('.') for part in relative.parts) or relative.parts[:2] == ('data', 'live'):
+        raise web.HTTPForbidden()
+    path = (ROOT / relative).resolve()
+    data = (ROOT / 'data').resolve()
+    if path.is_relative_to((data / 'live').resolve()):
+        raise web.HTTPForbidden()
+    roots = [ROOT / name for name in ASSET_DIRS if name != 'data'] + [data]
+    if not any(path.is_relative_to(root) and not any(p.startswith('.') for p in path.relative_to(root).parts)
+               for root in roots):
+        raise web.HTTPForbidden()
+    return path
 
 
 async def files(request):
-    path = (ROOT / request.match_info['path']).resolve()
-    if not path.is_relative_to(ROOT) and not path.is_relative_to((ROOT / 'data').resolve()):
-        raise web.HTTPForbidden()
+    relative = Path(request.match_info['path'])
+    path = asset_path(relative)
     if path.is_dir():
         if not request.path.endswith('/'):
             raise web.HTTPMovedPermanently(request.path + '/')
-        path = path / 'index.html'
+        path = asset_path(relative / 'index.html')
     if not path.is_file():
         raise web.HTTPNotFound()
     return web.FileResponse(path, headers={'Cache-Control': 'no-cache'})
@@ -83,11 +116,81 @@ async def stream(request):
     return browser
 
 
+async def watch_attachment(attached):
+    """Close an active relay if the operator detaches or attaches a different worker."""
+    while True:
+        await asyncio.sleep(0.5)
+        try:
+            if await asyncio.to_thread(compositor_session.read) != attached:
+                return
+        except (OSError, ValueError):
+            return
+
+
+async def bridge_compositor(browser, worker, attached):
+    async def controls():
+        async for msg in browser:
+            if msg.type == aiohttp.WSMsgType.TEXT:
+                await worker.send_str(msg.data)
+            elif msg.type == aiohttp.WSMsgType.BINARY:
+                return
+
+    async def frames():
+        async for msg in worker:
+            if msg.type == aiohttp.WSMsgType.TEXT:
+                await browser.send_str(msg.data)
+            elif msg.type == aiohttp.WSMsgType.BINARY:
+                await browser.send_bytes(msg.data)
+
+    tasks = [asyncio.create_task(coro) for coro in (controls(), frames(), watch_attachment(attached))]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def compositor_stream(request):
+    if request.headers.get('Origin') != f'http://{request.host}':
+        raise web.HTTPForbidden(text='the compositor is available to its local platform page')
+    browser = web.WebSocketResponse(heartbeat=15, max_msg_size=CONTROL_BYTES, compress=False)
+    await browser.prepare(request)
+    error = None
+    try:
+        attached = await asyncio.to_thread(compositor_session.read)
+        if attached:
+            trace = aiohttp.TraceConfig()
+
+            async def reject_redirect(*_):
+                raise aiohttp.ClientConnectionError('the attached worker redirected the connection')
+
+            trace.on_request_redirect.append(reject_redirect)
+            async with aiohttp.ClientSession(trace_configs=[trace]) as http:
+                worker = await asyncio.wait_for(http.ws_connect(
+                    f'ws://127.0.0.1:{attached.port}/stream', headers=attached.headers,
+                    heartbeat=15, max_msg_size=FRAME_BYTES), timeout=10)
+                async with worker:
+                    await bridge_compositor(browser, worker, attached)
+        else:
+            error = 'Attach a compositor with tools/compositor_session.py before connecting.'
+    except (OSError, ValueError, aiohttp.ClientError, asyncio.TimeoutError):
+        error = 'Cannot reach the attached compositor. Check the job, tunnel and attachment.'
+    finally:
+        try:
+            if error and not browser.closed:
+                await browser.send_json({'type': 'error', 'message': error})
+        finally:
+            await browser.close()
+    return browser
+
+
 def make_app():
-    app = web.Application()
+    app = web.Application(middlewares=[loopback_host])
     app.router.add_get('/api/live/status', status)
     app.router.add_get('/api/live/stream', stream)
     app.router.add_post('/api/live/stop', stop)
+    app.router.add_get('/api/compositor/stream', compositor_stream)
     app.router.add_get('/{path:.*}', files)
     return app
 

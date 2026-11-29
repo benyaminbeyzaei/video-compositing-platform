@@ -1,6 +1,6 @@
 # video-compositing
 
-Interactive video compositing: an object walks on a background video, live in the browser, with its shadow, hidden behind things in the scene, and lit by the scene's light or by a light you turn with keys. Everything about a clip is prepared once offline from two plain videos and frozen; the browser composites each frame in one WebGL 2 shader. The object can also come picture by picture from a program on a GPU (below). A university project.
+Walk an object around a background video in the browser, with shadows, occlusion and lighting. The prepared Stage uses data computed from two videos and composites each frame in a WebGL 2 shader. The ICF Stage displays finished frames from a separate GPU worker and sends the user's controls back to it. A university project.
 
 ## Start
 
@@ -14,7 +14,7 @@ uv pip install --python prep/.venv/bin/python --index-strategy unsafe-best-match
 npm run check            # the fast tests, about 30 s; no data and no models needed
 ```
 
-Every checkout (a clone, a worktree) needs its own set-up. Everything else needs `data/`, which is not in git: copy it from a team member or link to a shared copy (`ln -s <folder> data`); what is in it and what can be rebuilt: [`CONTRIBUTING.md`](CONTRIBUTING.md), Sharing data. Then:
+Every checkout (a clone, a worktree) needs its own set-up. The prepared-video studio uses `data/`, which is not in git: copy it from a team member or link to a shared copy (`ln -s <folder> data`); what is in it and what can be rebuilt: [`CONTRIBUTING.md`](CONTRIBUTING.md), Sharing data. Then:
 
 ```bash
 .venv/bin/python tools/build_catalog.py           # the website's catalogue; about a minute the first time
@@ -22,6 +22,8 @@ Every checkout (a clone, a worktree) needs its own set-up. Everything else needs
 ```
 
 Open `http://127.0.0.1:8000/app/` in Chrome: the website, with every background and object, how each config processed it with its camera and hiding scores, and a stage to walk the object around and compare configs by eye ([`app/README.md`](app/README.md)). The bare page is `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1`: W, A, S, D walk, H shows the numbers, all keys in [`web/README.md`](web/README.md).
+
+**ICF compositor.** Use the worker archive and Slurm template to submit on ICF with your chosen account, GPU type and partition. Start the local site with `tools/serve.py` and attach the running job with `tools/icf_compositor.py`. Choose **ICF compositor** in the Stage's **Config** menu or open `http://127.0.0.1:8000/app/#stage/icf` to connect automatically. The **Scene** and **Foreground actor** menus choose the background and the inserted object independently. The ICF config works without a prepared catalogue. Use **Connect** to reconnect or to start playback from the default Stage when it falls back to ICF. [Package the worker, submit it, and connect](docs/ICF_COMPOSITOR.md#package-the-worker)
 
 `python3 -m http.server 8000 --bind 127.0.0.1` still works for everything but the GPU session: the header then says the live back end is not running.
 

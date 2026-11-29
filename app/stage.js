@@ -1,20 +1,28 @@
 // The Stage: the existing live page (web/, ?embed=1) in a frame, with labelled controls. The controls send the page's
 // own keys into the frame (same origin) and read back the `state` messages the page posts. An object streamed from a GPU
-// method (live/README.md) loads the frame with ?live=gpu:<method>.
+// method (live/README.md) loads the frame with ?live=gpu:<method>. The ICF compositor sends finished frames to the same
+// Stage screen and receives its movement controls through the private relay.
 import { esc, url, find, selection, choose, chooseConfig, configOf, configOptions, visible, runName, versionLabel, missingText,
-  getCatalog, gpuTitle, intro, commandBox } from './app.js';
-import { live as liveStatus, START } from './live.js';
+  getCatalog, gpuTitle, intro, commandBox, ICF_CONFIG } from './app.js';
+import { live as liveStatus, START, setCompositorStatus } from './live.js';
 import { verdict } from './configs.js';
+import { createCompositorClient } from '../web/compositor/client.js';
 
 let frame = null, state = {}, beforePlain = { shadow: null, mask: null, occlusion: null, light: null };  // beforePlain: the four switches as they were before Plain composite
+let compositor = null;
 let loadedKey = null, keepPlace = null;  // what the frame was loaded with; the place to restore after a reload
 // A switch: `want` is the pair last sent to the frame, `onScreen` the pair it shows, `phase` 'loading', 'shown' or 'failed'.
 // While the frame reloads (awaitLoad), reports from the page being replaced are ignored until the new one has loaded.
 let want = null, onScreen = null, phase = null, switchNo = 0, awaitLoad = false, loaded = false;
 const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Semicolon', 'Quote', 'Digit9', 'Digit0', 'KeyL',
   'BracketLeft', 'BracketRight', 'Minus', 'Equal', 'Comma', 'Period', 'Digit7', 'Digit8', 'KeyP', 'KeyR']);
+const MOVEMENT = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
 
-function key(type, code, shiftKey = false) {
+function key(type, code, shiftKey = false, source = code) {
+  if (compositor) {
+    compositor.setKey(source, code, type === 'keydown');
+    return;
+  }
   const w = frame?.contentWindow;
   if (w?.KeyboardEvent) w.dispatchEvent(new w.KeyboardEvent(type, { code, shiftKey }));
 }
@@ -75,34 +83,133 @@ function referenceFor(bgName, objName) {
   return b?.v?.reference && b.item.reference_object === objName ? b.v.reference : null;
 }
 
-export function renderStage(main) {
-  normalize();
-  choose('bg', selection.bg);
-  writeHash();
+export function hasPreparedScenes() {
+  const catalog = getCatalog();
+  return Boolean(catalog?.configs?.length && catalog.backgrounds?.[0]?.versions?.length
+    && catalog.objects?.[0]?.versions?.length);
+}
+
+export function leaveStage() {
+  switchNo++;  // A prepared iframe can still be resolving a switch as the Stage is replaced.
+  if (compositor) {
+    compositor.destroy();
+    compositor = null;
+    setCompositorStatus(null);
+  }
+  frame = null;
+}
+
+function compositorStage(main, preferredPreset, autoConnect) {
+  const canvas = main.querySelector('#icf-frame'), connect = main.querySelector('#icf-connect');
+  const start = main.querySelector('#icf-start');
+  const scenes = main.querySelector('#pick-preset'), actors = main.querySelector('#pick-actor');
+  const notice = main.querySelector('#notice');
+  const onScreen = main.querySelector('#onscreen'), fps = main.querySelector('#pos');
+  const movement = main.querySelector('#movement'), error = main.querySelector('#error');
+  let label = '', connected = false;
+  const updateHash = id => history.replaceState(null, '', `#stage/${ICF_CONFIG.name}${id ? `/${encodeURIComponent(id)}` : ''}`);
+  compositor = createCompositorClient({
+    canvas,
+    onStatus: ({ state, message }) => {
+      const live = state === 'live';
+      connected = live || ['connecting', 'loading', 'ready'].includes(state);
+      connect.textContent = connected ? 'Disconnect' : 'Connect';
+      start.hidden = state !== 'ready';
+      movement.disabled = !live;
+      canvas.tabIndex = live ? 0 : -1;
+      scenes.disabled = state === 'connecting' || scenes.options.length < 2;
+      actors.disabled = state === 'connecting' || actors.options.length < 2;
+      notice.hidden = live;
+      notice.textContent = live ? '' : message;
+      onScreen.hidden = !live;
+      onScreen.textContent = live ? `On screen: ${label}.` : '';
+      fps.textContent = '';
+      error.hidden = true;
+      setCompositorStatus(state);
+    },
+    onPresets: (presets, selected) => {
+      scenes.replaceChildren(...presets.map(({ id, label }) => new Option(label, id)));
+      scenes.value = selected;
+      if (preferredPreset && !presets.some(({ id }) => id === preferredPreset)) {
+        preferredPreset = null;
+        updateHash(null);
+      }
+    },
+    onActors: (choices, selected) => {
+      actors.replaceChildren(...choices.map(({ id, label }) => new Option(label, id)));
+      actors.value = selected;
+    },
+    onPreset: (id, name, actor, actorName) => {
+      scenes.value = id;
+      actors.value = actor;
+      label = actorName ? `${actorName} on ${name}` : name;
+    },
+    onFrame: sample => {
+      if (sample.fps === null) return;
+      const text = `From ICF: ${sample.fps.toFixed(1)} fps`;
+      if (fps.textContent !== text) fps.textContent = text;
+    },
+    onHeld: keys => main.querySelectorAll('[data-hold]').forEach(button => button.classList.toggle('held', keys.has(button.dataset.hold))),
+    onInputError: message => { error.textContent = message; error.hidden = false; },
+  });
+  setCompositorStatus('disconnected');
+  connect.addEventListener('click', () => connected ? compositor.disconnect() : compositor.connect(preferredPreset));
+  const chooseScene = () => {
+    preferredPreset = scenes.value;
+    updateHash(preferredPreset);
+    if (connected) compositor.selectPreset(preferredPreset);
+  };
+  scenes.addEventListener('change', chooseScene);
+  actors.addEventListener('change', () => compositor.selectActor(actors.value));
+  start.addEventListener('click', () => compositor.startLiveInput());
+  canvas.addEventListener('click', event => {
+    error.hidden = true;
+    compositor.click(event.clientX, event.clientY);
+  });
+  if (autoConnect) compositor.connect(preferredPreset);
+}
+
+export function renderStage(main, { icf = false, preset = null, autoConnect = false } = {}) {
+  leaveStage();
+  if (!icf) {
+    normalize();
+    choose('bg', selection.bg);
+    writeHash();
+  }
   state = {};
   loadedKey = null;
   want = onScreen = phase = null;
   awaitLoad = loaded = false;
-  main.innerHTML = `${intro('Stage', 'One config’s background and object together, live: walk the object, turn the light and switch what is shown.')}
+  const prepared = hasPreparedScenes() ? getCatalog().configs : [];
+  const config = icf ? ICF_CONFIG.name : selection.config;
+  const configs = configOptions(config, [...prepared, ICF_CONFIG]);
+  main.innerHTML = `${intro('Stage', icf ? 'Choose an ICF scene and foreground actor, then use WASD or click the picture to place the actor.' :
+    'One config’s background and object together, live: walk the object, turn the light and switch what is shown.')}
   <div class="stage"><div>
   <div class="pickers">
-    <label class="field">Config<select id="pick-config">${configOptions(selection.config)}</select></label>
-    <label class="field">Background<select id="pick-bg">${options('bg', selection.bg)}</select></label>
-    <label class="field">Object<select id="pick-obj">${options('obj', selection.obj)}</select></label>
+    <label class="field">Config<select id="pick-config">${configs}</select></label>
+    ${icf ? `<label class="field">Scene<select id="pick-preset" disabled><option>Connect to list scenes</option></select></label>
+    <label class="field">Foreground actor<select id="pick-actor" disabled><option value="">Default actor</option></select></label>
+    <button id="icf-start" type="button" hidden>Start live input</button>
+    <button class="primary" id="icf-connect" type="button">Connect</button>` :
+    `<label class="field">Background<select id="pick-bg">${options('bg', selection.bg)}</select></label>
+    <label class="field">Object<select id="pick-obj">${options('obj', selection.obj)}</select></label>`}
   </div>
-  <p class="onscreen" id="onscreen" role="status"></p>
+  <p class="onscreen" id="onscreen" role="status" hidden></p>
   <div class="screens" id="screens">
-    <figure class="screen"><iframe id="frame" title="The object on the background, live"></iframe>
-      <div class="overlay" id="notice" role="status" hidden></div></figure>
-    <figure class="screen" id="ref" hidden><video muted loop playsinline aria-label="Reference render"></video>
-      <figcaption>Reference: Blender’s render, on its own walk</figcaption></figure>
+    <figure class="screen">${icf ? '<canvas id="icf-frame" width="1280" height="720" tabindex="-1" aria-label="Live composite"></canvas>' :
+      '<iframe id="frame" title="The object on the background, live"></iframe>'}
+      <div class="overlay" id="notice" role="status"${icf ? '>Connect to view the ICF compositor.' : ' hidden>'}</div></figure>
+    ${icf ? '' : `<figure class="screen" id="ref" hidden><video muted loop playsinline aria-label="Reference render"></video>
+      <figcaption>Reference: Blender’s render, on its own walk</figcaption></figure>`}
   </div>
-  <div class="status" aria-live="polite"><p class="alert" id="error" hidden></p><p class="pos" id="pos">Loading the scene…</p><p class="small" id="gpu-stats" hidden></p><p class="small" id="gpu-steps" hidden></p><p class="muted" id="estimated"></p></div>
+  <div class="status"${icf ? '' : ' aria-live="polite"'}><p class="alert" id="error" role="status" hidden></p><p class="pos" id="pos">${icf ? '' : 'Loading the scene…'}</p>${icf ? '' : '<p class="small" id="gpu-stats" hidden></p><p class="small" id="gpu-steps" hidden></p><p class="muted" id="estimated"></p>'}</div>
+  ${icf ? '' : `
   <div class="small muted" id="gpu-start" hidden><p>Objects streamed from a GPU need a session. Start one from the repository root:</p>${commandBox(START)}</div>
-  <p class="small cost" id="cost"></p>
+  <p class="small cost" id="cost"></p>`}
 </div>
 <div class="panel">
-  <fieldset><legend>Move the object</legend>
+  <fieldset id="movement"${icf ? ' disabled' : ''}><legend>Move the object</legend>
     <div class="pad">
       <button type="button" class="up" data-hold="KeyW" aria-label="Away (W)" aria-keyshortcuts="W">W</button>
       <button type="button" class="left" data-hold="KeyA" aria-label="Left (A)" aria-keyshortcuts="A">A</button>
@@ -110,7 +217,7 @@ export function renderStage(main) {
       <button type="button" class="right" data-hold="KeyD" aria-label="Right (D)" aria-keyshortcuts="D">D</button>
     </div>
   </fieldset>
-  <fieldset><legend>Light</legend>
+  ${icf ? '' : `<fieldset><legend>Light</legend>
     <div class="light">
       <button type="button" data-press="Semicolon">Turn left (;)</button><button type="button" data-press="Quote">Turn right (')</button>
       <button type="button" data-press="Digit9">Lower (9)</button><button type="button" data-press="Digit0">Higher (0)</button>
@@ -130,22 +237,40 @@ export function renderStage(main) {
       <button type="button" data-press="KeyR">Back to the estimates (R)</button></div>
     <div class="saved" id="saved" hidden><p class="small muted">Saved in this browser. To keep it in the project, paste this into
       <code>.venv/bin/python tools/save_setup.py <span id="save-bg"></span></code>:</p><textarea readonly aria-label="Saved set-up"></textarea></div>
-  </details>
+  </details>`}
 </div></div>`;
+  main.querySelector('#pick-config').addEventListener('change', event => {
+    const name = event.target.value;
+    if (name === ICF_CONFIG.name) {
+      location.hash = `#stage/${ICF_CONFIG.name}`;
+      return;
+    }
+    chooseConfig(name);
+    if (icf) location.hash = '#stage';
+    else apply();
+  });
+  main.querySelectorAll('[data-hold]').forEach(b => {  // a keyboard click moves a short step
+    const code = b.dataset.hold;
+    const set = (down, source = b) => {
+      if (!b.isConnected) return;
+      key(down ? 'keydown' : 'keyup', code, false, source);
+      if (!compositor) held(code, down);
+    };
+    b.addEventListener('pointerdown', e => { if (e.button === 0) { b.setPointerCapture(e.pointerId); set(true, e.pointerId); } });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, e => set(false, e.pointerId));
+    b.addEventListener('click', e => { if (e.detail === 0) { set(true); setTimeout(() => set(false), 250); } });
+  });
+  if (icf) {
+    compositorStage(main, preset, autoConnect);
+    return;
+  }
   frame = document.getElementById('frame');
   frame.addEventListener('load', () => { loaded = true; });
   apply();
 
-  main.querySelector('#pick-config').addEventListener('change', e => { chooseConfig(e.target.value); apply(); });
   main.querySelector('#pick-bg').addEventListener('change', e => { choose('bg', e.target.value); apply(); });
   main.querySelector('#pick-obj').addEventListener('change', e => { choose('obj', e.target.value); apply(); });
   main.querySelectorAll('[data-press]').forEach(b => b.addEventListener('click', () => press(b.dataset.press)));
-  main.querySelectorAll('[data-hold]').forEach(b => {  // held: keydown until the pointer lets go; a keyboard click moves a short step
-    const up = () => { key('keyup', b.dataset.hold); held(b.dataset.hold, false); };
-    b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); key('keydown', b.dataset.hold); held(b.dataset.hold, true); });
-    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
-    b.addEventListener('click', e => { if (e.detail === 0) { key('keydown', b.dataset.hold); held(b.dataset.hold, true); setTimeout(up, 250); } });
-  });
   main.querySelector('.panel').addEventListener('change', e => {
     const id = e.target.dataset.switch, on = e.target.checked;
     if (!id) return;
@@ -335,17 +460,23 @@ addEventListener('livestatus', () => {
 
 // A key held while the window loses focus never sends its keyup here; the page clears held keys on blur.
 addEventListener('blur', () => {
+  compositor?.releaseKeys();
   frame?.contentWindow?.dispatchEvent(new Event('blur'));
   document.querySelectorAll('.pad .held').forEach(b => b.classList.remove('held'));
 });
+addEventListener('pagehide', () => compositor?.disconnect());
+document.addEventListener('visibilitychange', () => { if (document.hidden) compositor?.releaseKeys(); });
 addEventListener('message', e => { if (frame && e.source === frame.contentWindow && e.data?.type === 'state') update(e.data); });
 
 // The page's keys work anywhere on the Stage view, not only with the frame focused.
 for (const type of ['keydown', 'keyup']) addEventListener(type, e => {
-  if (!frame?.isConnected || !KEYS.has(e.code) || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (type === 'keydown' && e.target.closest?.('select, textarea')) return;
+  const keys = compositor ? MOVEMENT : KEYS;
+  if ((!compositor && !frame?.isConnected) || !keys.has(e.code)) return;
+  if (compositor && type === 'keyup') return key(type, e.code);
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (type === 'keydown' && e.target.closest?.('select, input, textarea, [contenteditable]')) return;
   e.preventDefault();
   if (type === 'keydown' && e.code === 'KeyP') return document.getElementById('save').click();
-  held(e.code, type === 'keydown');
+  if (!compositor) held(e.code, type === 'keydown');
   key(type, e.code, e.shiftKey);
 });

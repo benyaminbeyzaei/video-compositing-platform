@@ -134,10 +134,11 @@ if (opt.shots) {
     'a missing run shows the command to make it');
   await page.selectOption('#library-config', 'depthpro-dav2');
 
-  // Configs: every config is a card with its methods, cost and verdict, and only the camera and hiding scores; untested ones say so.
+  // Prepared configs report their methods, cost and verdict. ICF's card opens the live config.
   await page.goto(base + '#configs');
   await page.waitForSelector('.config');
-  const configs = await page.$$eval('.config', cs => cs.map(c => ({ id: c.id, scores: [...c.querySelectorAll('.scores th')].map(t => t.textContent),
+  check(await page.locator('#config-icf a').getAttribute('href') === '#stage/icf', 'the ICF config opens the live Stage');
+  const configs = await page.$$eval('.config:not(#config-icf)', cs => cs.map(c => ({ id: c.id, scores: [...c.querySelectorAll('.scores th')].map(t => t.textContent),
     methods: c.querySelectorAll('.methods li').length, verdict: c.querySelector('.verdict').textContent, cost: c.querySelector('.verdict + p').textContent, text: c.textContent })));
   check(configs.length >= 6 && configs.every(c => c.methods >= 7 && c.verdict), `${configs.length} config cards, each with its methods and a verdict`);
   const SHOWN = ['Horizon off by', 'Tilt off by', 'Focal length off by', 'Walk off by', 'Ground rows order right', 'Visible share off by'];

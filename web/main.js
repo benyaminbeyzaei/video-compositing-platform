@@ -10,7 +10,7 @@ document.body.classList.toggle('embed', embed);
 const overlay = document.getElementById('overlay');
 let errorText = '';
 const fail = msg => { errorText = `Error: ${msg}\n`; overlay.hidden = false; overlay.textContent = errorText;
-  if (embed) parent.postMessage({ type: 'state', error: errorText.trim() }, location.origin); };
+  if (embed) parent?.postMessage({ type: 'state', error: errorText.trim() }, location.origin); };
 addEventListener('error', e => fail(e.message));
 addEventListener('unhandledrejection', e => fail(e.reason?.message ?? e.reason));
 
@@ -740,6 +740,7 @@ function switchTo(objName, bgName, reload = false) {  // reload: the same backgr
 }
 
 function showLoaded() {  // lists and address follow the pair on screen
+  if (!parent) return;  // a pending load may finish after the Stage removes its iframe
   objSelect.value = obj.name;
   bgSelect.value = bg.name;
   params.set('obj', obj.name);
@@ -968,7 +969,7 @@ let lastReport = -1e9;
 function report() {
   lastReport = performance.now();
   const ms = fpsWindow.reduce((a, b) => a + b, 0) / fpsWindow.length;
-  parent.postMessage({ type: 'state', error: errorText.trim(), obj: obj?.name, bg: bg?.name,
+  parent?.postMessage({ type: 'state', error: errorText.trim(), obj: obj?.name, bg: bg?.name,
     x: state.x, z: state.z, frame: index, fps: fpsWindow.length ? 1000 / ms : null, turn,
     setup: setup && { horizon_row: horizon(), f: setup.f, object_height: setup.object_height, shadow: setup.shadow,
                       sun_default: setup.sun === DEFAULT_SUN, shadow_default: setup.shadow === DEFAULT_SHADOW,

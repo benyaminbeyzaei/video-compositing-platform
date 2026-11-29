@@ -1,0 +1,41 @@
+{
+  "default_preset": "fixed",
+  "actors": [
+    {
+      "id": "walker",
+      "label": "Walker",
+      "object": "media/fg_walker.mp4",
+      "alpha": "media/fg_walker_mask.mkv"
+    },
+    {
+      "id": "traffic-bin",
+      "label": "Traffic bin",
+      "object": "media/fg_bin.mp4",
+      "alpha": "media/fg_bin_mask.mkv"
+    }
+  ],
+  "presets": [
+    {
+      "id": "fixed",
+      "label": "Fixed camera",
+      "background": "media/bg_unseen_town02.mp4",
+      "actor": "walker",
+      "heads": ["camera", "occlusion"]
+    },
+    {
+      "id": "tracked",
+      "label": "Recorded moving camera",
+      "background": "media/moving-background.mp4",
+      "camera_track": "media/camera_track.json",
+      "actor": "walker",
+      "heads": ["camera", "occlusion"]
+    },
+    {
+      "id": "camera",
+      "label": "Presenter camera",
+      "background": "presenter-camera",
+      "actor": "walker",
+      "heads": ["camera", "occlusion"]
+    }
+  ]
+}
