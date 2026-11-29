@@ -1,6 +1,6 @@
 # Remote compositor on ICF
 
-The player at `/web/compositor/` sends controls and receives complete RGB frames. A separate worker runs the source compositor inside a single-node Slurm job. It owns the foreground, background, camera calibration, model checkpoints, and rendering. Prepare a new source release when a head changes. The player can use the same protocol across releases.
+The **ICF compositor** source in the platform Stage sends controls and receives complete RGB frames. Open it at `/app/#stage/icf` or choose it from the Stage's **Source** picker. To select a scene when connecting, use `/app/#stage/icf/<preset>`. A separate worker runs the source compositor inside a single-node Slurm job. It owns the foreground, background, camera calibration, model checkpoints, and rendering. Prepare a new source release when a head changes. The Stage can use the same protocol across releases.
 
 ```text
 Chrome <-> platform on laptop loopback <-> existing SSH master to ICF
@@ -29,9 +29,9 @@ In a second terminal, set `worker_info` to the directory printed above. Read the
 .venv/bin/python tools/serve.py --port 8000
 ```
 
-Open `http://127.0.0.1:8000/web/compositor/`, connect, hold WASD, click the image, and switch to the synthetic moving preset. Use `tools/compositor_session.py detach` and stop the fake worker when finished.
+Open `http://127.0.0.1:8000/app/#stage/icf` and choose **Connect**. Hold WASD or use the Stage's movement buttons, click the preview to place the object, and switch to the synthetic moving preset. Choosing another source, leaving the Stage, or selecting **Disconnect** ends the connection and releases held keys. Use `tools/compositor_session.py detach` and stop the fake worker when finished.
 
-With Chrome and `npm ci`, run `node tools/check_compositor.mjs --presets test,test-moving` against that attached worker to automate the browser checks. For the ICF example configuration use `--presets fixed,tracked`.
+With Chrome and `npm ci`, run `node tools/check_compositor.mjs --presets test,test-moving` against that attached worker. It checks the Stage without a prepared catalogue, both movement inputs, frame-aligned placement, preset switching, and connection cleanup. For the ICF example configuration use `--presets fixed,tracked`.
 
 ## Prepare a private ICF release
 
@@ -86,11 +86,11 @@ ssh -fN -o ControlMaster=yes -o ControlPath="$HOME/.ssh/cm-icf-%r@%h" -o Control
 .venv/bin/python tools/icf_compositor.py JOB_ID --platform-root /absolute/icf/path/to/platform
 ```
 
-Keep this process running, start the local `tools/serve.py`, and connect from the player. Ctrl+C detaches the route and closes its active connection. The job retains its own idle and Slurm time limits. To end it immediately, cancel that exact job from your ICF shell.
+Keep this process running, start the local `tools/serve.py`, and connect from the Stage's ICF compositor source. Ctrl+C detaches the route and closes its active connection. The job retains its own idle and Slurm time limits. To end it immediately, cancel that exact job from your ICF shell.
 
 ## Send a presenter camera feed
 
-Select **Presenter camera** in the player before starting the feed. The launcher creates a job-private Unix socket for the input. The camera command uses a second CPU forwarding step in the same job. The first run can use a generated image in place of the webcam to verify the route.
+Select **Presenter camera** in the Stage before starting the feed. The launcher creates a job-private Unix socket for the input. The camera command uses a second CPU forwarding step in the same job. The first run can use a generated image in place of the webcam to verify the route.
 
 ```bash
 ffmpeg -nostdin -v warning -f v4l2 -framerate 30 -video_size 1280x720 -i /dev/video0 \
