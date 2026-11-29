@@ -3,7 +3,7 @@
 // method (live/README.md) loads the frame with ?live=gpu:<method>. The ICF compositor sends finished frames to the same
 // Stage screen and receives its movement controls through the private relay.
 import { esc, url, find, selection, choose, chooseConfig, configOf, configOptions, visible, runName, versionLabel, missingText,
-  getCatalog, gpuTitle, intro, commandBox } from './app.js';
+  getCatalog, gpuTitle, intro, commandBox, ICF_CONFIG } from './app.js';
 import { live as liveStatus, START, setCompositorStatus } from './live.js';
 import { verdict } from './configs.js';
 import { createCompositorClient } from '../web/compositor/client.js';
@@ -99,15 +99,14 @@ export function leaveStage() {
   frame = null;
 }
 
-function compositorStage(main, preferredPreset) {
+function compositorStage(main, preferredPreset, autoConnect) {
   const canvas = main.querySelector('#icf-frame'), connect = main.querySelector('#icf-connect');
   const start = main.querySelector('#icf-start');
   const scenes = main.querySelector('#pick-preset'), notice = main.querySelector('#notice');
   const onScreen = main.querySelector('#onscreen'), fps = main.querySelector('#pos');
   const movement = main.querySelector('#movement'), error = main.querySelector('#error');
   let label = '', connected = false;
-  const updateHash = id => history.replaceState(null, '', `#stage/icf${id ? `/${encodeURIComponent(id)}` : ''}`);
-  updateHash(preferredPreset);
+  const updateHash = id => history.replaceState(null, '', `#stage/${ICF_CONFIG.name}${id ? `/${encodeURIComponent(id)}` : ''}`);
   compositor = createCompositorClient({
     canvas,
     onStatus: ({ state, message }) => {
@@ -159,9 +158,10 @@ function compositorStage(main, preferredPreset) {
     error.hidden = true;
     compositor.click(event.clientX, event.clientY);
   });
+  if (autoConnect) compositor.connect(preferredPreset);
 }
 
-export function renderStage(main, { icf = false, preset = null } = {}) {
+export function renderStage(main, { icf = false, preset = null, autoConnect = false } = {}) {
   leaveStage();
   if (!icf) {
     normalize();
@@ -172,19 +172,18 @@ export function renderStage(main, { icf = false, preset = null } = {}) {
   loadedKey = null;
   want = onScreen = phase = null;
   awaitLoad = loaded = false;
+  const prepared = hasPreparedScenes() ? getCatalog().configs : [];
+  const config = icf ? ICF_CONFIG.name : selection.config;
+  const configs = configOptions(config, [...prepared, ICF_CONFIG]);
   main.innerHTML = `${intro('Stage', icf ? 'Choose an ICF scene, then use WASD or click the picture to place the object.' :
     'One config’s background and object together, live: walk the object, turn the light and switch what is shown.')}
   <div class="stage"><div>
   <div class="pickers">
-    <label class="field stage-source">Source<select id="pick-source">
-      <option value="prepared"${hasPreparedScenes() ? '' : ' disabled'}>Prepared clips</option>
-      <option value="icf"${icf ? ' selected' : ''}>ICF compositor</option>
-    </select></label>
+    <label class="field">Config<select id="pick-config">${configs}</select></label>
     ${icf ? `<label class="field">Scene<select id="pick-preset" disabled><option>Connect to list scenes</option></select></label>
     <button id="icf-start" type="button" hidden>Start live input</button>
     <button class="primary" id="icf-connect" type="button">Connect</button>` :
-    `<label class="field">Config<select id="pick-config">${configOptions(selection.config)}</select></label>
-    <label class="field">Background<select id="pick-bg">${options('bg', selection.bg)}</select></label>
+    `<label class="field">Background<select id="pick-bg">${options('bg', selection.bg)}</select></label>
     <label class="field">Object<select id="pick-obj">${options('obj', selection.obj)}</select></label>`}
   </div>
   <p class="onscreen" id="onscreen" role="status" hidden></p>
@@ -231,8 +230,15 @@ export function renderStage(main, { icf = false, preset = null } = {}) {
       <code>.venv/bin/python tools/save_setup.py <span id="save-bg"></span></code>:</p><textarea readonly aria-label="Saved set-up"></textarea></div>
   </details>`}
 </div></div>`;
-  main.querySelector('#pick-source').addEventListener('change', event => {
-    location.hash = event.target.value === 'icf' ? '#stage/icf' : '#stage';
+  main.querySelector('#pick-config').addEventListener('change', event => {
+    const name = event.target.value;
+    if (name === ICF_CONFIG.name) {
+      location.hash = `#stage/${ICF_CONFIG.name}`;
+      return;
+    }
+    chooseConfig(name);
+    if (icf) location.hash = '#stage';
+    else apply();
   });
   main.querySelectorAll('[data-hold]').forEach(b => {  // a keyboard click moves a short step
     const code = b.dataset.hold;
@@ -246,14 +252,13 @@ export function renderStage(main, { icf = false, preset = null } = {}) {
     b.addEventListener('click', e => { if (e.detail === 0) { set(true); setTimeout(() => set(false), 250); } });
   });
   if (icf) {
-    compositorStage(main, preset);
+    compositorStage(main, preset, autoConnect);
     return;
   }
   frame = document.getElementById('frame');
   frame.addEventListener('load', () => { loaded = true; });
   apply();
 
-  main.querySelector('#pick-config').addEventListener('change', e => { chooseConfig(e.target.value); apply(); });
   main.querySelector('#pick-bg').addEventListener('change', e => { choose('bg', e.target.value); apply(); });
   main.querySelector('#pick-obj').addEventListener('change', e => { choose('obj', e.target.value); apply(); });
   main.querySelectorAll('[data-press]').forEach(b => b.addEventListener('click', () => press(b.dataset.press)));

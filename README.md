@@ -23,7 +23,7 @@ Every checkout (a clone, a worktree) needs its own set-up. The prepared-video st
 
 Open `http://127.0.0.1:8000/app/` in Chrome: the website, with every background and object, how each config processed it with its camera and hiding scores, and a stage to walk the object around and compare configs by eye ([`app/README.md`](app/README.md)). The bare page is `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1`: W, A, S, D walk, H shows the numbers, all keys in [`web/README.md`](web/README.md).
 
-**Remote compositor.** Use the worker archive and Slurm template to submit on ICF with your chosen account, GPU type and partition. Start the local site with `tools/serve.py` and attach the running job with `tools/icf_compositor.py`. Open `http://127.0.0.1:8000/app/#stage/icf` and choose **Connect**. The ICF source works without a prepared catalogue, and the job keeps its own Slurm lifetime. [Package the worker, submit it, and connect](docs/ICF_COMPOSITOR.md#package-the-worker).
+**ICF compositor.** Use the worker archive and Slurm template to submit on ICF with your chosen account, GPU type and partition. Start the local site with `tools/serve.py` and attach the running job with `tools/icf_compositor.py`. Choose **ICF compositor** in the Stage's **Config** menu or open `http://127.0.0.1:8000/app/#stage/icf` to connect automatically. The ICF config works without a prepared catalogue. Use **Connect** to reconnect or to start playback from the default Stage when it falls back to ICF. [Package the worker, submit it, and connect](docs/ICF_COMPOSITOR.md#package-the-worker)
 
 `python3 -m http.server 8000 --bind 127.0.0.1` still works for everything but the GPU session: the header then says the live back end is not running.
 

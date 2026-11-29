@@ -26,14 +26,22 @@ try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
   const errors = [], sessions = [];
   let prepared = false;
+  const preparedConfigs = [
+    { name: 'depthpro-dav2', title: 'Demo config' },
+    { name: 'depth-fit', title: 'Demo alternative' },
+  ];
+  const preparedItem = (name, title) => ({ id: name, title, video: name, description: title, tags: [],
+    versions: preparedConfigs.map(({ name: config }) => ({ name: `${config}.${name}`, config, kind: 'estimated',
+      light: { series: null }, preview: 'data/catalog/demo.mp4', poster: 'data/catalog/demo.jpg' })) });
   const catalogue = {
-    configs: [{ name: 'depthpro-dav2', title: 'Demo config' }],
-    backgrounds: [{ title: 'Demo background', versions: [{ name: 'background', kind: 'exact' }] }],
-    objects: [{ title: 'Demo object', versions: [{ name: 'object', kind: 'exact' }] }],
+    configs: preparedConfigs.map(config => ({ ...config, stages: [], runs: {}, description: config.title })),
+    backgrounds: [preparedItem('background', 'Demo background')],
+    objects: [preparedItem('object', 'Demo object')],
+    cost_case: { background: 'background', object: 'object' },
   };
   await page.route('**/data/catalog/catalog.json', route => route.fulfill(
     prepared ? { json: catalogue } : { status: 404 }));
-  // Source switching needs catalogue entries, but does not depend on prepared video files.
+  // Switching back to a prepared config can be checked with a stand-in for the prepared iframe.
   await page.route(`${root}/web/?embed=1&**`, route => route.fulfill({ contentType: 'text/html', body: '<p>Prepared preview</p>' }));
   page.on('pageerror', e => errors.push(e.message));
   page.on('websocket', socket => {
@@ -55,9 +63,10 @@ try {
   });
 
   const stage = `${root}/app/#stage/icf`;
+  const preparedStage = `${root}/app/#stage/depth-fit.background/depth-fit.object/depth-fit`;
   const nav = page.getByRole('navigation', { name: 'Views' });
-  const source = page.locator('#pick-source');
-  const icfSelected = source.locator('option[value="icf"]:checked');
+  const config = page.locator('#pick-config');
+  const icfSelected = config.locator('option[value="icf"]:checked');
   const screen = page.locator('#icf-frame');
   const preset = page.locator('#pick-preset');
   const button = page.locator('#icf-connect');
@@ -75,24 +84,25 @@ try {
     assert.ok(Number.isSafeInteger(session.lastFrame?.frame), 'The Stage received a numbered frame');
   }
 
-  async function connect() {
-    const count = sessions.length;
-    assert.equal((await button.textContent()).trim(), 'Connect');
-    await button.click();
+  async function attached(count) {
     const session = await waitUntil(() => sessions[count], 'The Stage did not open its compositor socket');
     await waitForLive(session);
     assert.equal((await button.textContent()).trim(), 'Disconnect');
     return session;
   }
 
-  await page.goto(stage);
+  await page.goto(`${root}/app/#stage`);
   await icfSelected.waitFor({ state: 'attached' });
-  assert.ok(await source.locator('option[value="prepared"]').isDisabled(), 'ICF works without a catalogue');
+  assert.deepEqual(await config.locator('option').evaluateAll(options => options.map(option => option.value)), ['icf']);
+  assert.equal(await page.locator('#pick-source').count(), 0, 'Stage has one config picker');
   assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Library', 'Configs', 'Stage', 'Story']);
   assert.equal(await nav.getByRole('link', { name: 'Stage', exact: true }).getAttribute('aria-current'), 'page');
-  const session = await connect();
+  assert.equal((await button.textContent()).trim(), 'Connect');
+  assert.equal(sessions.length, 0, 'The catalogue-free fallback waits for Connect');
+  await button.click();
+  const session = await attached(0);
   assert.equal(await preset.inputValue(), ready(session).active_preset ?? ready(session).default_preset);
-  assert.equal(page.url(), stage, 'Automatically following the worker keeps the implicit Stage link');
+  assert.match(page.url(), /#stage(?:\/icf)?$/, 'Automatically following the worker keeps an implicit Stage link');
 
   for (const choice of wanted) {
     if (await preset.inputValue() !== choice) {
@@ -150,10 +160,15 @@ try {
   assert.equal(await screen.count(), 0);
 
   prepared = true;
-  await page.goto(stage);
+  await page.goto(preparedStage);
   await page.reload();
-  await icfSelected.waitFor({ state: 'attached' });
-  let next = await connect();
+  await config.locator('option[value="depth-fit"]:checked').waitFor({ state: 'attached' });
+  assert.equal(await page.locator('#pick-bg').inputValue(), 'depth-fit.background');
+  assert.equal(await page.locator('#pick-obj').inputValue(), 'depth-fit.object');
+  assert.equal(await config.locator('option[value="icf"]').textContent(), 'ICF compositor');
+  let count = sessions.length;
+  await config.selectOption('icf');
+  const next = await attached(count);
   const resumed = ready(next);
   if (!resumed.presets.find(scene => scene.id === priorScene)?.requires_selection) {
     assert.equal(resumed.active_preset, priorScene, 'The worker holds its prerecorded scene across navigation');
@@ -161,31 +176,53 @@ try {
   assert.equal(await preset.inputValue(), resumed.active_preset ?? resumed.default_preset);
   assert.equal(page.url(), stage);
   assert.ok(next.controls.every(message => message.type !== 'keys'), 'Reattachment starts with neutral movement');
-  const explicit = resumed.presets.find(scene => scene.id !== resumed.active_preset && !scene.requires_selection);
-  if (explicit) {
-    const prior = next;
-    const path = `${stage}/${encodeURIComponent(explicit.id)}`;
-    await page.goto(path);
-    await waitUntil(() => prior.closed, 'Changing the explicit Stage link did not close the old socket');
-    next = await connect();
-    assert.equal(await preset.inputValue(), explicit.id, 'A deep link overrides the worker’s active scene');
-    assert.equal(page.url(), path);
-  }
   await screen.focus();
   before = next.controls.length;
   await page.keyboard.down('w');
   await keyState(next, before, ['KeyW']);
-  await source.selectOption('prepared');
+  await config.selectOption('depth-fit');
   await keyState(next, before, []);
-  await waitUntil(() => next.closed, 'Changing the Stage source did not close the socket');
+  await waitUntil(() => next.closed, 'Selecting a prepared config did not close the socket');
   await page.keyboard.up('w');
-  assert.equal(await source.inputValue(), 'prepared');
+  await page.waitForURL(preparedStage);
+  assert.equal(await config.inputValue(), 'depth-fit');
+  assert.equal(await page.locator('#pick-bg').inputValue(), 'depth-fit.background');
+  assert.equal(await page.locator('#pick-obj').inputValue(), 'depth-fit.object');
+  const iframe = new URL(await page.locator('#frame').getAttribute('src'), root + '/app/');
+  assert.equal(iframe.searchParams.get('bg'), 'depth-fit.background');
+  assert.equal(iframe.searchParams.get('obj'), 'depth-fit.object');
 
+  const explicit = resumed.presets.find(scene => scene.id !== resumed.active_preset && !scene.requires_selection);
+  if (explicit) {
+    const path = `${stage}/${encodeURIComponent(explicit.id)}`;
+    count = sessions.length;
+    await page.goto(path);
+    const deepLinked = await attached(count);
+    assert.equal(await preset.inputValue(), explicit.id, 'A deep link overrides the worker’s active scene');
+    assert.equal(page.url(), path);
+    await button.click();
+    await waitUntil(() => deepLinked.closed, 'Disconnect did not close the socket');
+    assert.equal((await button.textContent()).trim(), 'Connect');
+    assert.equal(sessions.length, count + 1, 'Automatic connection happens once per Stage entry');
+  }
+
+  await nav.getByRole('link', { name: 'Configs', exact: true }).click();
+  await page.getByRole('heading', { name: 'ICF compositor', exact: true }).waitFor();
+  await nav.getByRole('link', { name: 'Library', exact: true }).click();
+  const libraryConfig = page.locator('#library-config');
+  await libraryConfig.waitFor();
+  assert.deepEqual(await libraryConfig.locator('option').evaluateAll(options => options.map(option => option.value)),
+    preparedConfigs.map(({ name }) => name), 'The Library filters prepared clips using prepared configs');
+
+  count = sessions.length;
   await page.goto(`${root}/web/compositor/`);
   await page.waitForURL(stage);
   await icfSelected.waitFor({ state: 'attached' });
+  const legacy = await attached(count);
+  await button.click();
+  await waitUntil(() => legacy.closed, 'Disconnect did not release the legacy-route connection');
   assert.deepEqual(errors, []);
-  console.log('native ICF Stage, scene resume and explicit selection, controls, and connection cleanup passed');
+  console.log('ICF config switching, prepared restoration, scene selection, and connection cleanup passed');
 } finally {
   await browser.close();
 }

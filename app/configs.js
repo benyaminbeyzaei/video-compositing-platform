@@ -1,6 +1,6 @@
-// The Configs view: every config's methods, cost, real-time verdict, and its camera and occlusion scores (catalog.configs, made by
-// tools/build_catalog.py from configs/, data/runs/ and results/). Score explanations come from docs/EVALUATION.md.
-import { esc, commandBox, runCommand, runName, getCatalog, configOf, BASE, sentence, intro, facts, table } from './app.js';
+// The Configs view lists prepared configs with their benchmark results and the live ICF compositor.
+// tools/build_catalog.py gathers the prepared results. Score explanations come from docs/EVALUATION.md.
+import { esc, commandBox, runCommand, runName, getCatalog, configOf, BASE, ICF_CONFIG, sentence, intro, facts, table } from './app.js';
 
 let catalog = null;
 const STAGES = { plate: 'Clean plate', camera: 'Camera', light: 'Light over time', rows: 'Ground rows', shadow: 'Light direction',
@@ -33,7 +33,7 @@ function place(c, machine) {
 }
 
 // The real-time verdict in plain words: a bold head, the reason with the number that decides it and the machine it was
-// measured on, and a short form for the Stage. Every config is prepared ahead.
+// measured on, and a short form for the Stage. These measurements cover prepared configs.
 function realTime(c) {
   const rt = c.result?.real_time;
   if (!rt) return { brief: 'Not known', head: 'Real time: not known.', text: c.untested ? 'This config has never run.' : 'It has not been measured yet: no result file.' };
@@ -131,14 +131,24 @@ function card(c, base) {
 </li>`;
 }
 
+function icfCard() {
+  const { name, title } = ICF_CONFIG;
+  return `<li class="config card-box" id="config-${esc(name)}">
+  <div class="config-head"><h2>${esc(title)}</h2>
+    <a class="button" href="#stage/${esc(name)}">Try it on the Stage</a></div>
+  <p>The ICF worker composites each frame and streams it to the Stage. Attach a running worker to choose one of its scene presets.</p>
+</li>`;
+}
+
 let opened = null;
 export function renderConfigs(main, name) {
   catalog = getCatalog();
   opened = name;
-  const base = configOf(BASE);
-  main.innerHTML = `${intro('Configs', `A config names the method of every step that turns a video into something the page can show; each card says how it differs from ${esc(base.title)}, the config the others build on.`,
-  `<p class="small muted">Every config does every step ahead of time. Configs are compared by eye on the Stage; the only scores shown are the camera’s and
-  hiding behind still things. Times and the real-time verdict hold for the machine named under “The verdict in full”.</p>`)}
-  <ul class="configs">${catalog.configs.map(c => card(c, base)).join('')}</ul>`;
+  const prepared = catalog?.configs ?? [];
+  const base = prepared.length ? configOf(BASE) : null;
+  const note = base ? `<p class="small muted">Prepared configs do their processing ahead of time. Their cards compare camera and hiding scores with ${esc(base.title)}.
+  Times and verdicts apply to the machine named under “The verdict in full”.</p>` : '';
+  main.innerHTML = `${intro('Configs', 'Choose a config to open it on the Stage.', note)}
+  <ul class="configs">${prepared.map(c => card(c, base)).join('')}${icfCard()}</ul>`;
   if (name) document.getElementById(`config-${name}`)?.scrollIntoView();
 }

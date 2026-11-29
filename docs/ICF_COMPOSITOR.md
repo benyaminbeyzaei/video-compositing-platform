@@ -1,6 +1,6 @@
 # Remote compositor on ICF
 
-The **ICF compositor** source in the platform Stage sends controls and receives complete RGB frames. Open it at `/app/#stage/icf` or choose it from the Stage's **Source** picker. To select a scene when connecting, use `/app/#stage/icf/<preset>`. A separate worker runs the source compositor inside a single-node Slurm job. It owns the foreground, background, camera calibration, model checkpoints, and rendering. Prepare a new source release when a head changes. The Stage can use the same protocol across releases.
+The **ICF compositor** config in the platform Stage sends controls and receives complete RGB frames. Choose it from the Stage's **Config** menu or open `/app/#stage/icf` to connect automatically. Use `/app/#stage/icf/<preset>` to choose a scene when connecting. The old `/web/compositor/` address brings you to the same Stage. A separate worker runs the source compositor inside a single-node Slurm job and owns the foreground, background, camera calibration, model checkpoints, and rendering. Prepare a new source release when a head changes. The Stage can use the same protocol across releases.
 
 ```text
 Chrome <-> platform on laptop loopback <-> existing SSH master to ICF
@@ -29,9 +29,9 @@ In a second terminal, set `worker_info` to the directory printed above. Read the
 .venv/bin/python tools/serve.py --port 8000
 ```
 
-Open `http://127.0.0.1:8000/app/#stage/icf` and choose **Connect**. Hold WASD or use the Stage's movement buttons, click the preview to place the object, and switch to the synthetic moving preset. Choosing another source, leaving the Stage, or selecting **Disconnect** ends the connection and releases held keys. Use `tools/compositor_session.py detach` and stop the fake worker when finished.
+Open `http://127.0.0.1:8000/app/#stage/icf`. Hold WASD or use the Stage's movement buttons, click the preview to place the object, and switch to the synthetic moving preset. Choosing a prepared config, leaving Stage, or selecting **Disconnect** ends the browser connection and releases held keys. Use `tools/compositor_session.py detach` and stop the fake worker when finished.
 
-With Chrome and `npm ci`, run `node tools/check_compositor.mjs --presets test,test-moving` against that attached worker. It checks the Stage without a prepared catalogue, both movement inputs, frame-aligned placement, preset switching, and connection cleanup. For the ICF example configuration use `--presets fixed,tracked`.
+With Chrome and `npm ci`, run `node tools/check_compositor.mjs --presets test,test-moving` against that attached worker. It checks the Stage without a prepared catalogue, switches between prepared and ICF configs, and checks both movement inputs, frame-aligned placement, scene links, and connection cleanup. For the ICF example configuration use `--presets fixed,tracked`.
 
 ## Package the worker
 
@@ -111,7 +111,7 @@ ssh -fN -o ControlMaster=yes -o ControlPath="$HOME/.ssh/cm-icf-%r@%h" -o Control
 .venv/bin/python tools/icf_compositor.py JOB_ID --worker-root /absolute/icf/path/to/compositor-worker
 ```
 
-Open `http://127.0.0.1:8000/app/#stage/icf` and choose **Connect**. A prerecorded default scene starts in the worker before the browser connects. The presenter camera is optional.
+Open `http://127.0.0.1:8000/app/#stage/icf` to connect to the attached worker. A prerecorded default scene starts in the worker before the browser connects. Stage follows the active scene, or uses the scene named in an explicit link. Choosing the presenter camera from the scene menu or selecting **Start live input** on a camera link opens its live input. Use **Connect** to reconnect after a disconnect, or to open ICF from the default Stage when a prepared catalogue is unavailable.
 
 Ctrl+C in the relay terminal detaches the worker. Ctrl+C in the web terminal stops the site. The worker can keep rendering after either action or when you close the browser. Use `scancel JOB_ID` from your ICF shell to stop that worker before its Slurm time limit.
 
