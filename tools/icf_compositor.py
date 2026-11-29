@@ -42,7 +42,7 @@ def worker_details(ssh, job, *, camera=False):
         raise RuntimeError(f'Compositor job {job} has no readable endpoint yet. Check its Slurm status and log.')
     if camera:
         path = result.stdout.decode().strip()
-        if not re.fullmatch(r'/tmp/vc-camera\.[A-Za-z0-9]+/camera\.sock', path):
+        if not re.fullmatch(r'/(?:tmp|dev/shm)/vc-camera\.[A-Za-z0-9]+/camera\.sock', path):
             raise RuntimeError('Invalid compositor camera socket record')
         return path
     try:

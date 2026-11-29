@@ -3,10 +3,13 @@
 import asyncio
 import os
 import shlex
+import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
-from icf_compositor import Forwarder, forward_command
+import pytest
+
+from icf_compositor import Forwarder, forward_command, worker_details
 
 BRIDGE = Path(__file__).resolve().parents[1] / 'live' / 'compositor_forward.py'
 
@@ -76,3 +79,16 @@ def test_camera_bridge_requires_private_unix_socket(tmp_path):
             assert approved.returncode == 0 and await got == payload
 
     asyncio.run(asyncio.wait_for(run(), timeout=10))
+
+
+@pytest.mark.parametrize('directory', ['/tmp', '/dev/shm', '/var/tmp'])
+def test_camera_socket_record_allows_only_the_template_directories(monkeypatch, directory):
+    path = f'{directory}/vc-camera.Abcd1234/camera.sock'
+    monkeypatch.setattr(subprocess, 'run', lambda *args, **kwargs: subprocess.CompletedProcess(
+        args[0], 0, stdout=f'{path}\n'.encode()))
+
+    if directory == '/var/tmp':
+        with pytest.raises(RuntimeError, match='Invalid compositor camera socket record'):
+            worker_details(['ssh', 'cluster-eb'], '129', camera=True)
+    else:
+        assert worker_details(['ssh', 'cluster-eb'], '129', camera=True) == path
