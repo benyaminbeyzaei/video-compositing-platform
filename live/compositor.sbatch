@@ -1,6 +1,7 @@
 #!/bin/bash
-# Submit with the partition and account appropriate to the ICF allocation.
-# Arguments: PLATFORM SOURCE PRESETS PYTHON, or PLATFORM --fake PYTHON.
+# Choose --account, --partition, and --gres=gpu:<type>:1 in sbatch as needed.
+# Arguments: WORKER SOURCE PRESETS PYTHON, or WORKER --fake PYTHON.
+# WORKER is the unpacked worker package root. It contains live/compositor_worker.py.
 # PYTHON can also be an executable wrapper that runs Python in a pinned container.
 #SBATCH --job-name=vc-compositor
 #SBATCH --time=00:30:00
@@ -11,7 +12,7 @@
 set -euo pipefail
 umask 077
 
-platform=${1:?absolute platform release directory}
+worker_root=${1:?absolute worker package directory}
 source_or_fake=${2:?absolute source release directory or --fake}
 if [[ $source_or_fake == --fake ]]; then
     runner=${3:?absolute Python executable}
@@ -25,8 +26,8 @@ else
     fi
     mode=(--source-root "$source_or_fake" --presets "$presets" --device cuda)
 fi
-if [[ $platform != /* || ! -r $platform/live/compositor_worker.py || $runner != /* || ! -x $runner ]]; then
-    echo 'Supply an absolute platform release and an executable Python command.' >&2
+if [[ $worker_root != /* || ! -r $worker_root/live/compositor_worker.py || $runner != /* || ! -x $runner ]]; then
+    echo 'Supply an absolute worker package and an executable Python command.' >&2
     exit 2
 fi
 
@@ -61,8 +62,8 @@ if [[ ! $limit =~ ^[1-9][0-9]*$ ]]; then
     echo 'VC_COMPOSITOR_LIMIT_SECONDS must be a positive integer.' >&2
     exit 2
 fi
-cd "$platform"
-"$runner" -u "$platform/live/compositor_worker.py" "${mode[@]}" --info-dir "$info" --limit "$limit" &
+cd "$worker_root"
+"$runner" -u "$worker_root/live/compositor_worker.py" "${mode[@]}" --info-dir "$info" --limit "$limit" &
 worker=$!
 trap 'kill -TERM "$worker" 2>/dev/null || true; wait "$worker" || true; exit 143' INT TERM
 wait "$worker"

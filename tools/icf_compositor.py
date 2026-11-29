@@ -55,8 +55,8 @@ def worker_details(ssh, job, *, camera=False):
     return port, token
 
 
-def forward_command(ssh, job, platform_root, *endpoint):
-    bridge = str(platform_root / 'live' / 'compositor_forward.py')
+def forward_command(ssh, job, worker_root, *endpoint):
+    bridge = str(worker_root / 'live' / 'compositor_forward.py')
     # An additional CPU step in the specified allocation dials the worker's loopback socket.
     # Keep stdio free of a pseudo-terminal and send complete lines through Slurm.
     return [*ssh, shlex.join(['exec', 'srun', f'--jobid={job}', '--overlap', '--exact', '--nodes=1',
@@ -138,7 +138,7 @@ class Forwarder:
 async def connect(args):
     ssh = await asyncio.to_thread(ssh_options, args.ssh_host, args.control_path)
     remote_port, token = await asyncio.to_thread(worker_details, ssh, args.job)
-    forwarder = Forwarder(forward_command(ssh, args.job, args.platform_root, '--port', str(remote_port)))
+    forwarder = Forwarder(forward_command(ssh, args.job, args.worker_root, '--port', str(remote_port)))
     server = await asyncio.start_server(forwarder.connect, '127.0.0.1', 0)
     attachment = compositor_session.Attachment(server.sockets[0].getsockname()[1], token)
     attaching = asyncio.create_task(asyncio.to_thread(compositor_session.attach, attachment))
@@ -156,23 +156,23 @@ async def connect(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('job', help='Slurm ID of the single-node compositor job')
-    parser.add_argument('--platform-root', required=True, type=PurePosixPath,
-                        help='absolute path to the platform release on ICF')
+    parser.add_argument('--worker-root', '--platform-root', required=True, type=PurePosixPath,
+                        help='absolute path to the unpacked worker package on ICF')
     parser.add_argument('--ssh-host', default='cluster-eb', help='SSH alias with an open master connection')
     parser.add_argument('--control-path', default=str(Path.home() / '.ssh' / 'cm-icf-%r@%h'))
     parser.add_argument('--camera', action='store_true', help='send MPEG-TS video on stdin to the presenter camera preset')
     args = parser.parse_args()
     if not re.fullmatch(r'[1-9][0-9]{0,17}', args.job):
         parser.error('job must be a numeric Slurm job ID')
-    if not args.platform_root.is_absolute():
-        parser.error('--platform-root must be absolute')
+    if not args.worker_root.is_absolute():
+        parser.error('--worker-root must be absolute')
     try:
         if args.camera:
             if sys.stdin.isatty():
                 parser.error('--camera expects video piped to stdin')
             ssh = ssh_options(args.ssh_host, args.control_path)
             path = worker_details(ssh, args.job, camera=True)
-            return subprocess.run(forward_command(ssh, args.job, args.platform_root, '--camera-socket', path),
+            return subprocess.run(forward_command(ssh, args.job, args.worker_root, '--camera-socket', path),
                                   stdout=subprocess.DEVNULL).returncode
         asyncio.run(connect(args))
     except KeyboardInterrupt:
