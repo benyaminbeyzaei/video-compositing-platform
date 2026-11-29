@@ -35,91 +35,88 @@ With Chrome and `npm ci`, run `node tools/check_compositor.mjs --presets test,te
 
 ## Package the worker
 
-From the platform checkout, build the two submission files from the committed worker revision. `compositor-worker.tar.gz` contains the worker, renderer adapter, forwarding script, optional container wrapper, dependency list and example presets. `compositor.sbatch` is the separate Slurm template. The worker takes the renderer source, weights, Python environment and configured presets from paths on ICF. The web service and relay run from the local platform checkout.
+The bundled demo includes the renderer, camera and occlusion heads, prerecorded fixed and tracked scenes, and two foreground actors with their masks. The ICF bootstrap downloads and verifies the V-JEPA encoder and provisions the worker's Python environment. The release lives in your own ICF directory. [Demo assets and provenance](../icf_demo/README.md)
+
+Use Chrome and Python with `venv` on the laptop, an ICF SSH account with access to a Slurm GPU allocation, and shared storage visible from the login and compute nodes. The worker setup targets Linux x86-64. Use Python 3.12 with `venv`, Git, `curl`, `sha256sum`, `flock`, `ffmpeg`, and `ffprobe` on the login host. Use a compute-node NVIDIA driver compatible with the CUDA 12.8 PyTorch wheels and make `ffmpeg` and `ffprobe` available to the job. Run the bootstrap on a host with internet access. The compute job uses the staged files and runs offline.
+
+From a Linux platform checkout on the laptop, build the submission files. The packaging script verifies the bundled asset hashes. Run `npm ci` as well if you plan to run the Chrome smoke test.
 
 ```bash
-ARTIFACTS=/absolute/local/output
-mkdir -p "$ARTIFACTS"
-git archive --format=tar.gz --prefix=compositor-worker/ -o "$ARTIFACTS/compositor-worker.tar.gz" HEAD \
-  live/compositor_worker.py live/compositor_runtime.py live/compositor_forward.py \
-  live/compositor_apptainer.sh live/compositor-icf-requirements.txt live/compositor-presets.example.json
-git show HEAD:live/compositor.sbatch > "$ARTIFACTS/compositor.sbatch"
+python3 -m venv .venv
+.venv/bin/python -m pip install -r tools/requirements.txt
+ARTIFACTS="$PWD/data/out/icf-demo"
+bash tools/package_icf_worker.sh "$ARTIFACTS"
 ```
 
-Copy these files to a private release directory on ICF, then extract the archive there.
+Set `ICF_SSH_HOST` to your configured login alias. These commands use `cluster-eb`, the relay's default. Once the SSH master is open, copy the archive and Slurm template to a private release directory.
 
 ```bash
-RELEASE="$HOME/vc/launch/compositor-demo"
+ICF_SSH_HOST=cluster-eb
+ICF_CONTROL_PATH="$HOME/.ssh/cm-icf-%r@%h"
+ssh -fN -o ControlMaster=yes -o ControlPath="$ICF_CONTROL_PATH" -o ControlPersist=8h "$ICF_SSH_HOST"
+ssh -o ControlPath="$ICF_CONTROL_PATH" "$ICF_SSH_HOST" 'umask 077
+mkdir -p "$HOME/vc/releases/compositor-demo"'
+scp -o ControlPath="$ICF_CONTROL_PATH" "$ARTIFACTS/compositor-worker.tar.gz" "$ARTIFACTS/compositor.sbatch" \
+  "$ICF_SSH_HOST:vc/releases/compositor-demo/"
+```
+
+## Bootstrap on ICF
+
+On the ICF login host, unpack the release and run its bootstrap. It installs the pinned worker dependencies and PyTorch 2.10.0 with CUDA 12.8 wheels, stages the pinned V-JEPA source and verified encoder checkpoint, and checks the runtime imports. [Bootstrap versions and encoder hash](../live/compositor_bootstrap.sh)
+
+```bash
+RELEASE="$HOME/vc/releases/compositor-demo"
+WORKER="$RELEASE/compositor-worker"
+umask 077
 tar -xzf "$RELEASE/compositor-worker.tar.gz" -C "$RELEASE"
+bash "$WORKER/live/compositor_bootstrap.sh" "$WORKER"
 ```
 
-## Supply the renderer and media
-
-Use a prepared renderer source on ICF with the shared-head runtime and the checkpoints it expects. The first source release was snapshotted on branch `compositor-icf-demo-source` at `fa60523f0b0b2158a4e768a8fc2543c766f22206`. Its `compositor/`, `collect/` and `diffuse/` directories can be archived for the renderer. Refer to the staging script for the tested checkpoint paths, SHA-256 digests and media tools. [Renderer staging script](../tools/stage_icf_compositor.sh)
-
-The template accepts an absolute Python executable or wrapper with the renderer's dependencies. The example below uses the packaged wrapper with the team image at `~/vc/assets/joint_lora/pytorch-2.10.0-cu128.sif`, which provides Python 3.12, PyTorch, NumPy and Pillow. To set up those optional container inputs, build the additional Linux x86_64 wheel directory on a machine with package access, then copy it to `$RELEASE/wheels` on ICF. The package lists the versions in `live/compositor-icf-requirements.txt`.
-
-```bash
-python3 -m pip download --only-binary=:all: --platform manylinux2014_x86_64 \
-  --python-version 3.12 --dest wheels aiohttp==3.11.10
-python3 -m pip download --no-deps --only-binary=:all: --platform manylinux2014_x86_64 \
-  --python-version 3.12 --dest wheels opencv-python-headless==4.11.0.86
-```
-
-Install the copied wheels into the release on ICF. `--no-deps` keeps NumPy from the container and installs the transitive `aiohttp` wheels already downloaded with it.
-
-```bash
-IMAGE="$HOME/vc/assets/joint_lora/pytorch-2.10.0-cu128.sif"
-apptainer exec "$IMAGE" python -m pip install --no-index --no-deps \
-  --target "$RELEASE/python" "$RELEASE/wheels/"*.whl
-export VC_COMPOSITOR_IMAGE="$IMAGE"
-```
-
-Copy `compositor-worker/live/compositor-presets.example.json` to `$RELEASE/presets.json` and put the selected media in `$RELEASE/media/`. Relative paths resolve from the preset file. The fixed-camera scene uses `examples/bg_unseen_town02.mp4` from the source working copy. For the tracked scene, use the clean background from `data/camera_motion_20261123/pilot/scripted_v1/backgrounds/bg_scriptcam_s20261123_c500_rural_149_000/cam1/rgb.mkv` and `data/heads/shared/demos/compositor_world_placement_20261123/camera_track.json`. Point the scene to the original MKV or to a 600-frame 1280×720 encode of it. The track is an ordered `opencv_c2w` track of `K` and `c2w` for every source frame. The sample actors use `examples/fg_walker.mp4` with `examples/fg_walker_mask.mkv` and `examples/fg_bin.mp4` with `examples/fg_bin_mask.mkv`.
-
-Define foreground media once in the top-level `actors` array. Each actor has `id`, `label` and `object`, with optional `alpha` for a mask video or `object_key` for an RGB chroma key. In `presets`, give each scene an `actor` ID for its default foreground. The **Foreground actor** menu uses the actor list, and an explicit actor choice persists when you switch scenes. Existing files with the foreground media embedded in each preset still work. Their **Foreground actor** menu shows that scene's default choice.
-
-The browser chooses among these presets. By default the worker enables `camera` and `occlusion`. Other supported names are `geometry`, `segmentation`, `materials`, `hdr`, and `sun`. Stage their matching release checkpoints under the paths in the source `compositor/shared_heads.py` before adding them to a preset. `relight: true` runs the source relighting path and loads its required heads. `cast_shadow`, `shadow_mode`, `start`, `size`, `speed`, `rescale`, and `fov` can be set per preset. Keep model assets on ICF and use a new release directory for updated checkpoints.
+The bootstrap writes the environment to `$WORKER/python`. Use `--python /absolute/path/to/python3.12` to select a Python installation. Set `VC_COMPOSITOR_PIP_CACHE_DIR` to reuse a package cache. The encoder download is 1.66 GB. If you already have that checkpoint on shared storage, set `VC_COMPOSITOR_ENCODER_CHECKPOINT` to its path. The bootstrap verifies its SHA-256 in either case. Keep the release directory available for the lifetime of the job.
 
 ## Run the worker and web service separately
 
-From the ICF login shell, submit the separate template with four paths in this order: the extracted worker, renderer source, preset JSON and Python executable or wrapper. Set `slurm_options` to the flags for your allocation. The batch script requests one GPU and uses a 30-minute wall time by default. Slurm can supply the account, partition and QoS defaults. To choose them yourself, set the corresponding shell variables and add `--account="$ACCOUNT"`, `--partition="$PARTITION"` or `--qos="$QOS"`. Use `--gres="gpu:$GPU_TYPE:1"` for a specific GPU or `--gres=gpu:1` for a generic GPU request. Supply `--time="$WALLTIME"` to set the wall time.
-
-The renderer's own deadline defaults to 1800 seconds. Set `VC_COMPOSITOR_LIMIT_SECONDS` when you need a different renderer deadline. Slurm still applies the job's wall time.
+From that ICF login shell, submit the template with the four paths shown below. Use `slurm_options` for flags specific to your allocation, such as `--account`, `--partition`, `--qos`, or `--gres=gpu:<type>:1`. By default it requests one GPU with a 30-minute Slurm time limit. The renderer also has a 30-minute deadline. To extend the session, set a larger Slurm `--time` and export `VC_COMPOSITOR_LIMIT_SECONDS` before submitting.
 
 ```bash
-RELEASE="$HOME/vc/launch/compositor-demo"
-WORKER="$RELEASE/compositor-worker"
-SOURCE=/absolute/icf/renderer-source
 slurm_options=()
-# Example after setting the variables to values valid for your allocation:
-# slurm_options=(--account="$ACCOUNT" --partition="$PARTITION" --gres="gpu:$GPU_TYPE:1" --time="$WALLTIME")
-VC_COMPOSITOR_PYTHONPATH="$RELEASE/python" VC_COMPOSITOR_BIN="$SOURCE/data/media-tools/bin" \
-  sbatch --parsable "${slurm_options[@]}" --output="$RELEASE/compositor-%j.log" \
-  "$RELEASE/compositor.sbatch" "$WORKER" "$SOURCE" \
-  "$RELEASE/presets.json" "$WORKER/live/compositor_apptainer.sh"
+JOB_ID=$(sbatch --parsable "${slurm_options[@]}" --output="$RELEASE/compositor-%j.log" \
+  "$RELEASE/compositor.sbatch" "$WORKER" "$WORKER/source" \
+  "$WORKER/presets.json" "$WORKER/python/bin/python")
+printf 'Job %s\nWorker %s\n' "$JOB_ID" "$WORKER"
 ```
 
-On the laptop, start the web service from the platform checkout. You can open the Stage while Slurm is queueing or starting the worker.
+On the laptop, serve the platform from the checkout. You can start it while Slurm queues the worker.
 
 ```bash
 .venv/bin/python tools/serve.py --port 8000
 ```
 
-In a separate laptop terminal, open the ICF SSH master if needed. Once the worker is listening, attach the relay using the numeric job ID returned by `sbatch` and the same absolute ICF worker directory used in the submission. Check `squeue -j JOB_ID` or the worker log if attachment reports that the job is still starting.
+In a separate laptop terminal, replace `JOB_ID` and the worker path with the values printed by the submission step. Use the same SSH alias and control socket as for the copy. If the relay reports that the endpoint is still starting, check `squeue -j JOB_ID` or the worker log, then retry when the worker is listening.
 
 ```bash
-ssh -fN -o ControlMaster=yes -o ControlPath="$HOME/.ssh/cm-icf-%r@%h" -o ControlPersist=8h cluster-eb
 .venv/bin/python tools/icf_compositor.py JOB_ID --worker-root /absolute/icf/path/to/compositor-worker
 ```
 
-Open `http://127.0.0.1:8000/app/#stage/icf` to connect to the attached worker. A prerecorded default scene starts in the worker before the browser connects. Stage follows the active scene, or uses the scene named in an explicit link. Choosing the presenter camera from the scene menu or selecting **Start live input** on a camera link opens its live input. Use **Connect** to reconnect after a disconnect, or to open ICF from the default Stage when a prepared catalogue is unavailable.
+The relay defaults to `cluster-eb` and `~/.ssh/cm-icf-%r@%h`. If you chose different values, pass `--ssh-host "$ICF_SSH_HOST" --control-path "$ICF_CONTROL_PATH"`.
+
+Open `http://127.0.0.1:8000/app/#stage/icf` in Chrome. The Stage follows the current prerecorded scene, which starts on the worker before Chrome connects. Choose **Scene** to switch between the fixed camera and recorded moving camera, and **Foreground actor** to switch between the walker and traffic bin. Hold WASD or the on-screen buttons to move the actor, and click the picture to place it. A link such as `/app/#stage/icf/tracked` selects a scene when connecting. Choose **Connect** to reconnect after disconnecting. The default `#stage` page also offers **Connect** when a prepared catalogue is unavailable.
+
+For the browser smoke test, disconnect any browser using the worker, then run `node tools/check_compositor.mjs --presets fixed,tracked` from the laptop checkout. It uses the attached worker and exercises both actor selections, movement, placement, and switching in and out of ICF.
 
 Ctrl+C in the relay terminal detaches the worker. Ctrl+C in the web terminal stops the site. The worker can keep rendering after either action or when you close the browser. Use `scancel JOB_ID` from your ICF shell to stop that worker before its Slurm time limit.
 
+## Use a different renderer
+
+The same Slurm template accepts your own renderer checkout, preset file and absolute Python executable or wrapper as its last three arguments. Your renderer release provides its matching model weights and dependencies. [Custom model and media staging](../tools/stage_icf_compositor.sh)
+
+Define foreground media in the top-level `actors` array. Give each actor an `id`, `label` and `object`, with `alpha` for a mask video or `object_key` for an RGB chroma key. Give each scene an `actor` ID for its default foreground. Relative media paths resolve from the preset file. Existing preset files with foreground media inside each scene use that scene's default actor. A recorded moving-camera scene takes an `opencv_c2w` track with one set of `K` and `c2w` matrices per frame.
+
+The bundled demo runs `camera` and `occlusion`. To use `geometry`, `segmentation`, `materials`, `hdr`, `sun`, or `relight: true`, supply a full renderer release and the matching checkpoints. Release-specific options include `cast_shadow`, `shadow_mode`, `start`, `size`, `speed`, `rescale`, and `fov`.
+
 ## Send a presenter camera feed
 
-Select **Presenter camera** in the Stage before starting the feed. The batch script creates a job-private Unix socket for the input. The camera command uses a second CPU forwarding step in the same job. The first run can use a generated image in place of the webcam to verify the route.
+Choose **Presenter camera** from the Stage’s **Scene** menu before starting the feed. If you opened a presenter camera link, click **Start live input** first. This enables the input for the current controller. The batch script creates a job-private Unix socket for it. The camera command uses a second CPU forwarding step in the same job.
 
 ```bash
 ffmpeg -nostdin -v warning -f v4l2 -framerate 30 -video_size 1280x720 -i /dev/video0 \
@@ -128,7 +125,7 @@ ffmpeg -nostdin -v warning -f v4l2 -framerate 30 -video_size 1280x720 -i /dev/vi
   | .venv/bin/python tools/icf_compositor.py JOB_ID --worker-root /absolute/icf/path/to/compositor-worker --camera
 ```
 
-On a system without V4L2, replace the capture arguments with that system's camera input. For a synthetic check use `-re -f lavfi -i testsrc2=size=1280x720:rate=30`. Pacing, codec and controls are otherwise the same. Capture ends when this pipeline is stopped or when the compositor leaves the preset. The live webcam preset uses fixed-camera placement. World anchoring under camera motion is demonstrated with the calibrated recording.
+On a system without V4L2, replace the capture arguments with that system's camera input. To test ingest with the bundled street clip, use `-re -stream_loop -1 -i icf_demo/media/bg_unseen_town02.mp4` in place of the V4L2 input arguments. Keep the rest of the pipeline. Capture ends when this pipeline is stopped or when the compositor leaves the preset. The live webcam preset uses fixed-camera placement. World anchoring under camera motion is demonstrated with the calibrated recording.
 
 ## Protocol and diagnostics
 

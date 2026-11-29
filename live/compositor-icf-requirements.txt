@@ -1,3 +1,5 @@
-# Add to the ICF PyTorch 2.10 image in a private, versioned directory.
+# Inference dependencies for the demo. Bootstrap installs PyTorch from its own wheel index.
 aiohttp==3.11.10
+numpy==2.4.2
 opencv-python-headless==4.11.0.86
+Pillow==11.1.0
