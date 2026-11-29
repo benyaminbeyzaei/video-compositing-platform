@@ -10,7 +10,7 @@ Chrome <-> platform on laptop loopback <-> existing SSH master to ICF
                               compositor worker on compute-node loopback
 ```
 
-The platform attaches to a job you submitted. Each upstream connection launches a small `srun --overlap` CPU step inside that allocation. The step dials the worker on loopback and forwards bytes over SSH. Base64 lines keep Slurm's standard I/O from holding a partial WebSocket packet until the step exits. The operator opens the SSH master on the login host. The relay accepts the local platform origin, and the worker token stays in private files on ICF and on the laptop. The player sends only preset IDs, held keys, and image-relative placement clicks tied to a displayed frame. The worker uses that frame's recorded pose when a track is present.
+The web service and the ICF job have independent lifetimes. Each relay connection launches a small `srun --overlap` CPU step inside the allocation. The step dials the worker on loopback and forwards bytes over SSH. Base64 lines keep Slurm's standard I/O from holding a partial WebSocket packet until the step exits. The operator opens the SSH master to the login host. The relay accepts the local platform origin, and the worker token stays in private files on ICF and on the laptop. The Stage sends only preset IDs, held keys, and image-relative placement clicks tied to a displayed frame. The worker uses that frame's recorded pose when a track is present.
 
 ## Local check
 
@@ -35,7 +35,7 @@ With Chrome and `npm ci`, run `node tools/check_compositor.mjs --presets test,te
 
 ## Prepare a private ICF release
 
-The first source runtime was snapshotted on branch `compositor-icf-demo-source` at `fa60523f0b0b2158a4e768a8fc2543c766f22206`. Archive `compositor/`, `collect/`, and `diffuse/` from that commit into a fresh `source/` directory on ICF. Archive the platform commit's `live/` and `tools/stage_icf_compositor.sh` into `platform/`. Keep the release directory under a private directory in your ICF home. Both commits live in the shared local Git repository.
+The first source runtime was snapshotted on branch `compositor-icf-demo-source` at `fa60523f0b0b2158a4e768a8fc2543c766f22206`. Archive `compositor/`, `collect/`, and `diffuse/` from that commit into a fresh `source/` directory on ICF. Archive the platform commit's `live/` and `tools/stage_icf_compositor.sh` into `platform/`. Keep the release directory under a private directory in your ICF home. Both commits live in the shared local Git repository. Stage an updated `platform/` release when the worker scripts change.
 
 The staging script verifies the team's existing camera, expanded occlusion and V-JEPA assets by SHA-256. It adds source-compatible asset paths and stages host FFmpeg and FFprobe for use inside the PyTorch container. Run it once against the fresh source release on the ICF login host.
 
@@ -68,7 +68,26 @@ Copy `platform/live/compositor-presets.example.json` to `$RELEASE/presets.json` 
 
 The browser chooses among these presets. By default the worker enables `camera` and `occlusion`. Other supported names are `geometry`, `segmentation`, `materials`, `hdr`, and `sun`. Stage their matching release checkpoints under the paths in the source `compositor/shared_heads.py` before adding them to a preset. `relight: true` runs the source relighting path and loads its required heads. `cast_shadow`, `shadow_mode`, `start`, `size`, `speed`, `rescale`, and `fov` can be set per preset. Keep model assets on ICF and use a new release directory for updated checkpoints.
 
-## Run the ICF demo
+## Launch the studio and ICF worker
+
+With a private release prepared as above, open the ICF SSH master from the laptop if it is not already open. Start the studio and the compositor from the platform checkout. This submits one L40S job on the ICF free partition and prints the job ID. The local Stage page is available while the job queues, and the launcher attaches the relay as soon as the worker's private endpoint is ready. The site stays available if submission or attachment fails, or if the job ends.
+
+```bash
+ssh -fN -o ControlMaster=yes -o ControlPath="$HOME/.ssh/cm-icf-%r@%h" -o ControlPersist=8h cluster-eb
+.venv/bin/python tools/compositor_demo.py --release /absolute/icf/release --port 8000 --minutes 30
+```
+
+Open `http://127.0.0.1:8000/app/#stage/icf` and choose **Connect** once the launcher reports that the relay is attached. A prerecorded default scene starts in the worker before a browser connects. Presenter camera input is selected separately.
+
+To start the studio and attach a worker from an existing allocation, supply its numeric job ID and the absolute path to the platform release on ICF.
+
+```bash
+.venv/bin/python tools/compositor_demo.py --job JOB_ID --platform-root /absolute/icf/path/to/platform --port 8000
+```
+
+Ctrl+C stops the local web service and relay. The ICF job survives closing the browser or stopping the launcher and retains its Slurm time limit. To end it earlier, run `scancel JOB_ID` from the ICF login shell with the job ID printed by the launcher.
+
+## Run the worker and web service separately
 
 From an authenticated ICF shell, submit a short job using the environment above. The command below selects the free partition and one L40S. A different allocation can supply its own explicit Slurm flags.
 
@@ -79,14 +98,17 @@ sbatch --parsable --partition=ICF-Free --account=research --qos=research \
   "$RELEASE/presets.json" "$RELEASE/platform/live/compositor_apptainer.sh"
 ```
 
-On the laptop, open the ICF SSH master manually if one is not already open. Run the attach command from the platform checkout, using the numeric job ID and the absolute platform release directory on ICF. It waits for the authenticated worker health response. If the job is queued or starting, check its log and retry when the worker is listening.
+On the laptop, use the authenticated SSH master from the combined launch example. Run the relay on its own from the platform checkout, using the numeric job ID and the absolute platform release directory on ICF. If the job is queued or starting, check the Slurm log and retry when the worker is listening.
 
 ```bash
-ssh -fN -o ControlMaster=yes -o ControlPath="$HOME/.ssh/cm-icf-%r@%h" -o ControlPersist=8h cluster-eb
 .venv/bin/python tools/icf_compositor.py JOB_ID --platform-root /absolute/icf/path/to/platform
 ```
 
-Keep this process running, start the local `tools/serve.py`, and connect from the Stage's ICF compositor source. Ctrl+C detaches the route and closes its active connection. The job retains its own idle and Slurm time limits. To end it immediately, cancel that exact job from your ICF shell.
+Start the web service in another laptop terminal from the same checkout. Connect through the Stage's ICF compositor source. Ctrl+C in the relay terminal detaches the job. Ctrl+C in the web terminal stops the site. The Slurm job can keep running through either action.
+
+```bash
+.venv/bin/python tools/serve.py --port 8000
+```
 
 ## Send a presenter camera feed
 

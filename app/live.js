@@ -21,6 +21,7 @@ const TEXT = {
 const COMPOSITOR = {
   disconnected: ['none', 'ICF compositor disconnected'],
   connecting: ['running', 'Connecting to ICF compositor…'],
+  ready: ['connected', 'ICF compositor connected'],
   loading: ['running', 'ICF compositor loading…'],
   live: ['connected', 'ICF compositor connected'],
   error: ['ended', 'ICF compositor disconnected'],

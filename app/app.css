@@ -236,7 +236,7 @@ summary { font-size: var(--size-small); color: var(--accent); }
 .pickers { display: flex; gap: var(--space-3) var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-3); }
 .pickers .field { flex: 1 1 14rem; min-width: 0; }
 .pickers .stage-source { flex: 0 1 10rem; }
-.pickers #icf-connect { align-self: end; }
+.pickers #icf-connect, .pickers #icf-start { align-self: end; }
 .onscreen { margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface); border-left: var(--bar) solid var(--accent); }
 .onscreen.alert { background: var(--warn-soft); border-left-color: var(--warn); }
 .cost { color: var(--muted); margin-top: var(--space-3); max-width: 90ch; }

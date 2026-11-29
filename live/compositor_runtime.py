@@ -33,7 +33,7 @@ class Controls:
 
     name = 'browser'
 
-    def __init__(self, seq):
+    def __init__(self, seq=0):
         self.lock = threading.Lock()
         self.quit = threading.Event()
         self.held = set()
@@ -41,6 +41,7 @@ class Controls:
         self.keys_at = 0.0
         self.click = None
         self.seq = seq
+        self.epoch = 0
         self.loop = None
 
     def read_input(self, stream):
@@ -48,12 +49,24 @@ class Controls:
             for line in stream:
                 message = json.loads(line)
                 with self.lock:
-                    if message['type'] == 'keys':
+                    kind, epoch, seq = (message[key] for key in ('type', 'epoch', 'seq'))
+                    if kind == 'reset' and epoch > self.epoch:
+                        self.epoch, self.seq = epoch, seq
+                        self.requested.clear()
+                        self.keys_at = 0.0
+                        self.click = None
+                        if self.loop is not None:
+                            with self.loop.lock:
+                                self.loop.commands[:] = [item for item in self.loop.commands if item[0] != 'place']
+                        continue
+                    if epoch != self.epoch or seq <= self.seq:
+                        continue
+                    if kind == 'keys':
                         self.requested = {KEYS[key] for key in message['keys']}
                         self.keys_at = time.perf_counter()
-                    else:
+                    elif kind == 'click':
                         self.click = message
-                    self.seq = message['seq']
+                    self.seq = seq
         finally:
             self.quit.set()
 
@@ -66,7 +79,7 @@ class Controls:
 
     def acknowledged(self):
         with self.lock:
-            return self.seq
+            return self.epoch, self.seq
 
     def poll(self):
         now, active, click = self.snapshot()
@@ -82,9 +95,11 @@ class Controls:
                 command += (click['source_frame'] % len(loop.camera_track),)
             # The source window normally uses its own most recently shown frame.
             # Preserve the browser's displayed frame when queuing its click.
-            with loop.lock:
-                loop.commands[:] = [item for item in loop.commands if item[0] != 'place']
-                loop.commands.append(command)
+            with self.lock:
+                if click['epoch'] == self.epoch:
+                    with loop.lock:
+                        loop.commands[:] = [item for item in loop.commands if item[0] != 'place']
+                        loop.commands.append(command)
         return events
 
     def close(self):
@@ -112,8 +127,9 @@ class Output:
     def publish(self, item):
         rendered = time.time_ns() // 1_000_000
         captured = int((item['t_input'] + self.clock_offset) * 1000) if 't_input' in item else rendered
+        epoch, seq = self.controls.acknowledged()
         with self.condition:
-            metadata = {'source_frame': item['n_bg'], 'input_seq': self.controls.acknowledged(),
+            metadata = {'source_frame': item['n_bg'], 'input_seq': seq, 'input_epoch': epoch,
                         'captured': captured, 'rendered': rendered, 'placed': bool(item.get('placed', True))}
             self.latest = (item['frame'], metadata)
             self.condition.notify()
@@ -240,7 +256,7 @@ def fake(preset, controls, output):
 def main(fd):
     os.umask(0o077)
     config = json.loads(sys.stdin.readline())
-    controls = Controls(config['seq'])
+    controls = Controls()
     threading.Thread(target=controls.read_input, args=(sys.stdin,), daemon=True).start()
     with os.fdopen(fd, 'wb') as channel:
         output = Output(channel, controls)

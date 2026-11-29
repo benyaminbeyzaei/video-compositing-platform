@@ -17,7 +17,7 @@ from PIL import Image
 import pytest
 
 from compositor_runtime import Controls, KEY_TIMEOUT
-from compositor_worker import check_camera_path, load_presets, remove_camera_socket
+from compositor_worker import Worker, check_camera_path, load_presets, remove_camera_socket
 
 WORKER = Path(__file__).with_name('compositor_worker.py')
 
@@ -25,7 +25,7 @@ WORKER = Path(__file__).with_name('compositor_worker.py')
 def test_track_click_uses_displayed_source_frame():
     controls = Controls(0)
     controls.loop = SimpleNamespace(camera_track=range(20), lock=threading.Lock(), commands=[])
-    inputs = [json.dumps({'type': 'click', 'x': 0.25, 'y': 0.5, 'source_frame': 43, 'seq': 2})]
+    inputs = [json.dumps({'type': 'click', 'x': 0.25, 'y': 0.5, 'source_frame': 43, 'seq': 2, 'epoch': 0})]
     # The pipe reader signals an EOF on exit. Poll while still connected in this unit test.
     controls.read_input(inputs)
     controls.quit.clear()
@@ -41,6 +41,48 @@ def test_held_keys_expire_without_browser_renewal():
     controls.keys_at -= KEY_TIMEOUT + 1
     assert controls.poll()[0][:2] == ('up', 'w')
     assert controls.poll() == []
+
+
+def test_switching_controllers_clears_keys_and_queued_placement():
+    controls = Controls()
+    controls.loop = SimpleNamespace(lock=threading.Lock(), commands=[('place', 20., 30., 1)])
+    controls.held = {'a'}
+    inputs = [
+        {'type': 'keys', 'keys': ['KeyD'], 'seq': 1, 'epoch': 0},
+        {'type': 'click', 'x': 0.2, 'y': 0.4, 'source_frame': 2, 'seq': 2, 'epoch': 0},
+        {'type': 'reset', 'seq': 0, 'epoch': 1},
+        {'type': 'keys', 'keys': ['KeyA'], 'seq': 3, 'epoch': 0},
+    ]
+    controls.read_input(map(json.dumps, inputs))
+    controls.quit.clear()
+    assert controls.poll()[0][:2] == ('up', 'a')
+    assert controls.poll() == []
+    assert controls.loop.commands == []
+    assert controls.acknowledged() == (1, 0)
+
+
+def test_live_preset_requires_controller_and_release_stops_capture():
+    async def test():
+        args = SimpleNamespace(source_root=None, camera_socket=None, fake=True, device='cpu',
+                               start_timeout=5, limit=30)
+        preset = {'id': 'stream', 'label': 'Test network source', 'background': 'udp://127.0.0.1:5300'}
+        worker = Worker(args, {'stream': preset}, 'stream', 'test')
+        try:
+            await worker.autostart()
+            assert worker.renderer is None
+            renderer = await worker.select('stream')
+            async with asyncio.timeout(4):
+                await renderer.first_frame.wait()
+            proc = renderer.proc
+            assert proc.returncode is None
+            await worker.release_controller()
+            assert proc.returncode == 0
+            assert worker.renderer is None
+            assert not worker.done.is_set()
+        finally:
+            await worker.stop_renderer()
+
+    asyncio.run(test())
 
 
 def test_preset_paths_are_operator_relative(tmp_path):
@@ -108,6 +150,11 @@ def dot(image, x, y):
     return red > 170 and green > 110 and blue < 145
 
 
+def dot_center(image):
+    points = [x for x in range(image.width) if dot(image, x, 360)]
+    return (points[0] + points[-1]) / 2
+
+
 def test_worker_websocket_controls_and_track(tmp_path):
     info_dir = tmp_path / 'worker'
     proc = subprocess.Popen(
@@ -130,14 +177,31 @@ def test_worker_websocket_controls_and_track(tmp_path):
                 assert response.status == 401
             async with client.get(base + '/health', headers=auth) as response:
                 assert (await response.json())['protocol'] == 1
+            async def health():
+                async with client.get(base + '/health', headers=auth) as response:
+                    return await response.json()
+
+            async with asyncio.timeout(6):
+                while True:
+                    before = await health()
+                    if before['source_frame'] is not None and before['source_frame'] >= 4:
+                        break
+                    await asyncio.sleep(0.025)
+            assert before['active_preset'] == 'test'
+            assert before['renderer_pid']
+            assert not before['connected']
             async with client.ws_connect(base + '/stream', headers=auth) as ws:
                 ready = await message(ws, 'ready')
                 assert ready['default_preset'] == 'test'
+                assert ready['active_preset'] == 'test'
                 async with client.get(base + '/stream', headers=auth) as response:
                     assert response.status == 409
                 await ws.send_json({'type': 'open', 'preset': 'test'})
+                await message(ws, 'loading')
                 assert (await message(ws, 'hello'))['width'] == 1280
                 fixed, image = await picture(ws)
+                assert fixed['source_frame'] >= before['source_frame']
+                assert (await health())['renderer_pid'] == before['renderer_pid']
                 assert dot(image, 640, 360)
                 await ws.send_json({'type': 'keys', 'keys': ['KeyD'], 'seq': 1})
                 after, image = await picture(ws, lambda frame: frame['input_seq'] == 1
@@ -157,14 +221,36 @@ def test_worker_websocket_controls_and_track(tmp_path):
                                               and frame['source_frame'] > latest['source_frame'] + 2)
                 assert dot(image, 320 + moving['source_frame'] - placed['source_frame'], 360)
                 assert not dot(image, 320, 360)
+                moving_pid = (await health())['renderer_pid']
+                await ws.send_json({'type': 'keys', 'keys': ['KeyD'], 'seq': 5})
+                moved, _ = await picture(ws, lambda frame: frame['input_seq'] == 5)
             async with asyncio.timeout(6):
                 while True:
                     async with client.get(base + '/health', headers=auth) as response:
                         if not (await response.json())['connected']:
                             break
                     await asyncio.sleep(0.025)
+            await asyncio.sleep(0.3)
+            detached = await health()
+            assert detached['active_preset'] == 'test-moving'
+            assert detached['renderer_pid'] == moving_pid
+            assert detached['source_frame'] > moved['source_frame']
             async with client.ws_connect(base + '/stream', headers=auth) as ws:
-                assert (await message(ws, 'ready'))['protocol'] == 1
+                ready = await message(ws, 'ready')
+                assert ready['protocol'] == 1
+                assert ready['active_preset'] == 'test-moving'
+                await ws.send_json({'type': 'open', 'preset': 'test-moving'})
+                await message(ws, 'loading')
+                await message(ws, 'hello')
+                retained, image = await picture(ws)
+                assert retained['input_seq'] == 0
+                assert retained['source_frame'] >= detached['source_frame']
+                assert (await health())['renderer_pid'] == moving_pid
+                anchor = dot_center(image) + retained['source_frame'] % 256
+                still, image = await picture(ws, lambda frame: frame['source_frame'] >= retained['source_frame'] + 5)
+                assert dot_center(image) + still['source_frame'] % 256 == pytest.approx(anchor, abs=1)
+                await ws.send_json({'type': 'keys', 'keys': ['KeyA'], 'seq': 1})
+                await picture(ws, lambda frame: frame['input_seq'] == 1)
 
     try:
         asyncio.run(test())
@@ -174,3 +260,12 @@ def test_worker_websocket_controls_and_track(tmp_path):
         assert proc.returncode == 0, output
     assert not (info_dir / 'token').exists()
     assert not (info_dir / 'info.json').exists()
+
+
+def test_worker_deadline_owns_lifetime_even_without_a_page(tmp_path):
+    proc = subprocess.run(
+        [sys.executable, str(WORKER), '--fake', '--info-dir', str(tmp_path / 'worker'), '--limit', '0.5'],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=8)
+    assert proc.returncode == 0, proc.stdout
+    assert 'Compositor worker listening' in proc.stdout
+    assert not (tmp_path / 'worker' / 'info.json').exists()

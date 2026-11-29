@@ -56,6 +56,14 @@ def location(value, directory, *, media=False):
     return str((directory / value).resolve())
 
 
+def requires_controller(preset):
+    for field in ('background', 'object', 'alpha'):
+        value = preset.get(field, '')
+        if value in ('camera', PRESENTER_CAMERA) or value.startswith(('camera:', '/dev/')) or '://' in value:
+            return True
+    return False
+
+
 def load_presets(path):
     document = json.loads(path.read_text())
     if type(document) is not dict or set(document) != {'default_preset', 'presets'}:
@@ -153,12 +161,14 @@ class PresetProcess:
         self.stop_task = None
         self.reader_task = None
         self.latest = None
+        self.position = 0
+        self.last_frame = None
         self.finished = False
+        self.first_frame = asyncio.Event()
         self.updated = asyncio.Event()
 
-    async def start(self, config):
+    def start(self, config):
         self.start_task = asyncio.create_task(self.launch(config))
-        await asyncio.shield(self.start_task)
 
     async def launch(self, config):
         if self.camera is not None:
@@ -177,9 +187,13 @@ class PresetProcess:
             if self.transport is None:
                 stream.close()
         self.reader_task = asyncio.create_task(self.read(reader))
-        await self.control(config)
+        await self.write(config)
 
     async def control(self, message):
+        await asyncio.shield(self.start_task)
+        await self.write(message)
+
+    async def write(self, message):
         if self.proc is None or self.finished:
             return
         self.proc.stdin.write(json.dumps(message, separators=(',', ':')).encode() + b'\n')
@@ -196,6 +210,9 @@ class PresetProcess:
                 if not separator or len(header) > 512 or not jpeg.startswith(b'\xff\xd8'):
                     raise ValueError('Renderer sent an invalid frame')
                 self.latest = (json.loads(header), jpeg)
+                self.position += 1
+                self.last_frame = time.monotonic()
+                self.first_frame.set()
                 self.updated.set()
         except asyncio.IncompleteReadError:
             pass
@@ -203,7 +220,16 @@ class PresetProcess:
             LOG.exception('Could not read a renderer frame')
         finally:
             self.finished = True
+            self.first_frame.set()
             self.updated.set()
+
+    async def after(self, position):
+        while self.position <= position and not self.finished:
+            self.updated.clear()
+            await self.updated.wait()
+        if self.position <= position:
+            raise RuntimeError('The compositor exited')
+        return self.position, self.latest
 
     async def stop(self):
         if self.stop_task is None:
@@ -236,6 +262,9 @@ class PresetProcess:
                 remove_camera_socket(self.camera)
             except (OSError, ValueError):
                 LOG.exception('Could not clean up the configured camera socket')
+        self.finished = True
+        self.first_frame.set()
+        self.updated.set()
 
 
 class Session:
@@ -246,12 +275,15 @@ class Session:
         self.displayed = OrderedDict()
         self.frame = 0
         self.seq = 0
+        self.epoch = 0
         self.ready = False
 
     async def run(self):
         await timed(self.ws.send_json({
             'type': 'ready', 'protocol': PROTOCOL, 'default_preset': self.worker.default,
-            'presets': [{'id': p['id'], 'label': p['label']} for p in self.worker.presets.values()],
+            'active_preset': self.worker.active_preset,
+            'presets': [{'id': p['id'], 'label': p['label'], 'requires_selection': requires_controller(p)}
+                        for p in self.worker.presets.values()],
         }))
         try:
             async for request in self.ws:
@@ -268,7 +300,10 @@ class Session:
                 except (ConnectionError, asyncio.TimeoutError):
                     break
         finally:
-            await self.stop()
+            try:
+                await self.stop_sender()
+            finally:
+                await self.worker.release_controller()
 
     async def control(self, message):
         kind = message.get('type')
@@ -276,11 +311,10 @@ class Session:
             name = message.get('preset')
             if set(message) != {'type', 'preset'} or not valid_id(name) or name not in self.worker.presets:
                 raise ValueError('Select a configured compositor preset')
-            await self.stop()
+            await self.stop_sender()
             await timed(self.ws.send_json({'type': 'loading', 'message': 'Starting compositor…'}))
-            preset = self.worker.presets[name]
-            camera = self.worker.camera_socket if preset.get('background') == PRESENTER_CAMERA else None
-            self.renderer = PresetProcess(camera)
+            self.renderer = await self.worker.select(name)
+            self.epoch = await self.worker.reset_input(self.renderer, self.seq)
             self.sender = asyncio.create_task(self.send(name, self.renderer))
             return
         if kind == 'ping':
@@ -311,26 +345,17 @@ class Session:
             message['source_frame'] = self.displayed[frame]
         else:
             raise ValueError('Unknown compositor input')
-        await self.renderer.control(message)
+        await self.renderer.control({**message, 'epoch': self.epoch})
         self.seq = seq
 
     async def send(self, name, renderer):
-        preset = self.worker.presets[name]
-        config = {'preset': preset, 'fake': self.worker.fake, 'seq': self.seq,
-                  'source_root': self.worker.source_root, 'device': self.worker.device,
-                  'camera_socket': str(renderer.camera) if renderer.camera is not None else None}
         try:
-            await renderer.start(config)
-            until = time.monotonic() + self.worker.start_timeout
+            position = 0
             while True:
-                await asyncio.wait_for(renderer.updated.wait(), max(0.001, until - time.monotonic()))
-                renderer.updated.clear()
-                if renderer.latest is None and renderer.finished:
-                    raise RuntimeError('The compositor exited')
-                if renderer.latest is None:
-                    continue
-                header, jpeg = renderer.latest
-                renderer.latest = None
+                position, (latest, jpeg) = await renderer.after(position)
+                header = dict(latest)
+                if header.pop('input_epoch') != self.epoch:
+                    header['input_seq'] = 0
                 if not self.ready:
                     await timed(self.ws.send_json({'type': 'hello', 'preset': name, 'width': WIDTH, 'height': HEIGHT}))
                     self.ready = True
@@ -341,9 +366,6 @@ class Session:
                 header.update(frame=self.frame, sent=time.time_ns() // 1_000_000)
                 packet = json.dumps(header, separators=(',', ':')).encode() + b'\n' + jpeg
                 await timed(self.ws.send_bytes(packet))
-                if renderer.finished:
-                    raise RuntimeError('The compositor exited')
-                until = time.monotonic() + self.worker.start_timeout
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -354,16 +376,12 @@ class Session:
         finally:
             self.ready = False
             self.displayed.clear()
-            await renderer.stop()
 
-    async def stop(self):
+    async def stop_sender(self):
         if self.sender is not None:
             self.sender.cancel()
             await asyncio.gather(self.sender, return_exceptions=True)
             self.sender = None
-        if self.renderer is not None:
-            await self.renderer.stop()
-            self.renderer = None
         self.ready = False
         self.displayed.clear()
 
@@ -376,9 +394,80 @@ class Worker:
         self.start_timeout = args.start_timeout
         self.presets, self.default, self.token = presets, default, token
         self.session = None
-        self.idle, self.limit = args.idle, args.limit
-        self.started = self.last_seen = time.monotonic()
+        self.active = None
+        self.renderer = None
+        self.supervisor = None
+        self.epoch = 0
+        self.limit = args.limit
         self.done = asyncio.Event()
+
+    @property
+    def active_preset(self):
+        return self.active if self.renderer is not None and not self.renderer.finished else None
+
+    async def autostart(self):
+        if not requires_controller(self.presets[self.default]):
+            await self.select(self.default)
+
+    async def select(self, name):
+        if self.done.is_set():
+            raise ConnectionError('The compositor worker is stopping')
+        if self.active_preset == name:
+            return self.renderer
+        await self.stop_renderer()
+        preset = self.presets[name]
+        camera = self.camera_socket if preset.get('background') == PRESENTER_CAMERA else None
+        renderer = self.renderer = PresetProcess(camera)
+        self.active = name
+        renderer.start({'preset': preset, 'fake': self.fake, 'source_root': self.source_root,
+                        'device': self.device, 'camera_socket': str(camera) if camera is not None else None})
+        self.supervisor = asyncio.create_task(self.supervise(name, renderer))
+        return renderer
+
+    async def supervise(self, name, renderer):
+        try:
+            await asyncio.wait_for(asyncio.shield(renderer.start_task), self.start_timeout)
+            await asyncio.wait_for(renderer.first_frame.wait(), self.start_timeout)
+            while not renderer.finished:
+                elapsed = time.monotonic() - renderer.last_frame
+                if elapsed >= self.start_timeout:
+                    raise TimeoutError('No compositor frames received')
+                await asyncio.sleep(min(0.5, self.start_timeout - elapsed))
+            raise RuntimeError('The compositor exited')
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            LOG.exception('Compositor preset %s ended', name)
+        finally:
+            await renderer.stop()
+
+    async def stop_renderer(self):
+        supervisor, self.supervisor = self.supervisor, None
+        if supervisor is not None:
+            supervisor.cancel()
+            await asyncio.gather(supervisor, return_exceptions=True)
+        renderer, self.renderer = self.renderer, None
+        if renderer is not None:
+            await renderer.stop()
+        self.active = None
+
+    async def reset_input(self, renderer, seq=0):
+        self.epoch += 1
+        await timed(renderer.control({'type': 'reset', 'epoch': self.epoch, 'seq': seq}))
+        return self.epoch
+
+    async def release_controller(self):
+        if self.active_preset is None:
+            return
+        if requires_controller(self.presets[self.active]):
+            await self.stop_renderer()
+            if not self.done.is_set():
+                await self.autostart()
+            return
+        try:
+            await self.reset_input(self.renderer)
+        except (OSError, asyncio.TimeoutError):
+            LOG.warning('Could not reset compositor controls; the key lease will expire')
 
     def authorize(self, request):
         auth = request.headers.get('Authorization', '').encode()
@@ -387,7 +476,12 @@ class Worker:
 
     async def health(self, request):
         self.authorize(request)
-        return web.json_response({'state': 'ready', 'protocol': PROTOCOL, 'connected': self.session is not None})
+        renderer = self.renderer if self.active_preset is not None else None
+        return web.json_response({
+            'state': 'ready', 'protocol': PROTOCOL, 'connected': self.session is not None,
+            'active_preset': self.active_preset, 'renderer_pid': renderer.proc.pid if renderer and renderer.proc else None,
+            'source_frame': renderer.latest[0]['source_frame'] if renderer and renderer.latest else None,
+        })
 
     async def stream(self, request):
         self.authorize(request)
@@ -400,21 +494,17 @@ class Worker:
             await session.run()
         finally:
             self.session = None
-            self.last_seen = time.monotonic()
         return ws
 
     async def watchdog(self):
-        while not self.done.is_set():
-            now = time.monotonic()
-            if now - self.started >= self.limit or (self.session is None and now - self.last_seen >= self.idle):
-                self.done.set()
-                return
-            await asyncio.sleep(0.25)
+        await asyncio.sleep(self.limit)
+        self.done.set()
 
     async def shutdown(self, app):
         if self.session is not None:
             self.session.ws.force_close()
             await self.session.ws.close(code=1001, message=b'Compositor worker stopped')
+        await self.stop_renderer()
 
 
 @contextlib.contextmanager
@@ -463,6 +553,7 @@ async def serve(args, presets, default):
     try:
         sock = socket.create_server((args.host, args.port))
         await web.SockSite(runner, sock).start()
+        await worker.autostart()
         info = {'host': socket.gethostname(), 'bind': args.host,
                 'port': sock.getsockname()[1], 'pid': os.getpid(), 'protocol': PROTOCOL}
         private_write(args.info_dir / 'token', token)
@@ -492,7 +583,6 @@ def main():
     parser.add_argument('--device', choices=('cpu', 'cuda'), default='cuda')
     parser.add_argument('--host', default='127.0.0.1', help='loopback or an explicit private IPv4 address')
     parser.add_argument('--port', type=int, default=0)
-    parser.add_argument('--idle', type=float, default=600)
     parser.add_argument('--limit', type=float, default=1800)
     parser.add_argument('--start-timeout', type=float, default=180, help='seconds allowed before a frame is available')
     args = parser.parse_args()
@@ -504,7 +594,7 @@ def main():
             raise ValueError('Bind the worker to loopback or to an explicit RFC 1918 address')
         if not 0 <= args.port <= 65535:
             raise ValueError('Port must be between 0 and 65535')
-        if not all(finite_number(value) and value > 0 for value in (args.idle, args.limit, args.start_timeout)):
+        if not all(finite_number(value) and value > 0 for value in (args.limit, args.start_timeout)):
             raise ValueError('Timeouts must be finite and positive')
         if args.fake:
             if args.source_root or args.presets:

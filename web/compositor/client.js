@@ -66,12 +66,8 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onPreset, 
     status(state, message);
   }
 
-  function selectPreset(id) {
-    if (destroyed || typeof id !== 'string') return;
-    const current = session;
-    if (current?.presets && !current.presets.has(id)) return;
-    preferredPreset = id;
-    if (!current?.presets || id === current.requested) return;
+  function requestPreset(current, id) {
+    if (id === current.requested) return;
     releaseKeys();
     current.requested = id;
     current.size = null;
@@ -83,9 +79,17 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onPreset, 
     current.opensWaiting++;
     clearPicture();
     send(current, { type: 'open', preset: id });
-    const label = current.presets.get(id);
+    const { label } = current.presets.get(id);
     status('loading', `Opening ${label}…`);
     if (session === current && current.requested === id) onPreset?.(id, label);
+  }
+
+  function selectPreset(id) {
+    if (destroyed || typeof id !== 'string') return;
+    const current = session;
+    if (current?.presets && !current.presets.has(id)) return;
+    preferredPreset = id;
+    if (current?.presets) requestPreset(current, id);
   }
 
   function applyMessage(current, message) {
@@ -95,12 +99,19 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onPreset, 
         if (message.protocol !== 1) throw new Error('The compositor and Stage use different protocol versions.');
         if (!Array.isArray(message.presets)) throw new Error('The compositor did not provide a scene list.');
         current.presets = new Map(message.presets.filter(item => typeof item?.id === 'string' && item.id &&
-          typeof item.label === 'string').map(({ id, label }) => [id, label]));
+          typeof item.label === 'string').map(({ id, label, requires_selection }) =>
+          [id, { id, label, requires_selection: requires_selection === true }]));
         if (!current.presets.size) throw new Error('The compositor has no scenes configured.');
-        const fallback = current.presets.has(message.default_preset) ? message.default_preset : current.presets.keys().next().value;
-        if (!current.presets.has(preferredPreset)) preferredPreset = fallback;
-        onPresets?.(Array.from(current.presets, ([id, label]) => ({ id, label })), preferredPreset);
-        if (session === current) selectPreset(preferredPreset);
+        if (!current.presets.has(preferredPreset)) preferredPreset = null;
+        const scene = [preferredPreset, message.active_preset, message.default_preset]
+          .find(id => current.presets.has(id)) ?? current.presets.keys().next().value;
+        onPresets?.([...current.presets.values()], scene);
+        if (session !== current || current.requested) return;
+        if (current.presets.get(scene).requires_selection) {
+          status('ready', 'Start live input to play this scene.');
+        } else {
+          requestPreset(current, scene);
+        }
         break;
       }
       case 'loading':

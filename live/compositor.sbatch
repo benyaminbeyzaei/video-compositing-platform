@@ -3,7 +3,7 @@
 # Arguments: PLATFORM SOURCE PRESETS PYTHON, or PLATFORM --fake PYTHON.
 # PYTHON can also be an executable wrapper that runs Python in a pinned container.
 #SBATCH --job-name=vc-compositor
-#SBATCH --time=00:15:00
+#SBATCH --time=00:30:00
 #SBATCH --mem=24G
 #SBATCH --cpus-per-task=4
 #SBATCH --gres=gpu:1
@@ -56,8 +56,13 @@ fi
 
 export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+limit=${VC_COMPOSITOR_LIMIT_SECONDS:-1800}
+if [[ ! $limit =~ ^[1-9][0-9]*$ ]]; then
+    echo 'VC_COMPOSITOR_LIMIT_SECONDS must be a positive integer.' >&2
+    exit 2
+fi
 cd "$platform"
-"$runner" -u "$platform/live/compositor_worker.py" "${mode[@]}" --info-dir "$info" &
+"$runner" -u "$platform/live/compositor_worker.py" "${mode[@]}" --info-dir "$info" --limit "$limit" &
 worker=$!
 trap 'kill -TERM "$worker" 2>/dev/null || true; wait "$worker" || true; exit 143' INT TERM
 wait "$worker"

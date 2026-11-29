@@ -67,6 +67,7 @@ try {
     message => message.type === 'keys' && message.keys.join() === keys.join());
   const acknowledged = (session, message) => waitUntil(
     () => session.lastFrame?.input_seq >= message.seq, `The compositor did not acknowledge input ${message.seq}`);
+  const ready = session => session.replies.find(message => message.type === 'ready');
 
   async function waitForLive(session) {
     await page.locator('#icf-frame[data-live]').waitFor({ timeout: 120000 });
@@ -90,6 +91,8 @@ try {
   assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Library', 'Configs', 'Stage', 'Story']);
   assert.equal(await nav.getByRole('link', { name: 'Stage', exact: true }).getAttribute('aria-current'), 'page');
   const session = await connect();
+  assert.equal(await preset.inputValue(), ready(session).active_preset ?? ready(session).default_preset);
+  assert.equal(page.url(), stage, 'Automatically following the worker keeps the implicit Stage link');
 
   for (const choice of wanted) {
     if (await preset.inputValue() !== choice) {
@@ -99,6 +102,7 @@ try {
         `No hello for ${choice}`, 120000);
       await waitForLive(session);
       assert.ok(session.lastFrame.frame > initial, `${choice} returned a new frame`);
+      assert.equal(page.url(), `${stage}/${encodeURIComponent(choice)}`, 'A manual choice updates the Stage link');
     }
     console.log(`played ${choice} at 1280×720`);
   }
@@ -134,6 +138,7 @@ try {
   assert.ok(session.frames.has(click.frame), 'Placement names a received frame');
   await acknowledged(session, click);
 
+  const priorScene = await preset.inputValue();
   await screen.focus();
   before = session.controls.length;
   await page.keyboard.down('w');
@@ -148,7 +153,24 @@ try {
   await page.goto(stage);
   await page.reload();
   await icfSelected.waitFor({ state: 'attached' });
-  const next = await connect();
+  let next = await connect();
+  const resumed = ready(next);
+  if (!resumed.presets.find(scene => scene.id === priorScene)?.requires_selection) {
+    assert.equal(resumed.active_preset, priorScene, 'The worker holds its prerecorded scene across navigation');
+  }
+  assert.equal(await preset.inputValue(), resumed.active_preset ?? resumed.default_preset);
+  assert.equal(page.url(), stage);
+  assert.ok(next.controls.every(message => message.type !== 'keys'), 'Reattachment starts with neutral movement');
+  const explicit = resumed.presets.find(scene => scene.id !== resumed.active_preset && !scene.requires_selection);
+  if (explicit) {
+    const prior = next;
+    const path = `${stage}/${encodeURIComponent(explicit.id)}`;
+    await page.goto(path);
+    await waitUntil(() => prior.closed, 'Changing the explicit Stage link did not close the old socket');
+    next = await connect();
+    assert.equal(await preset.inputValue(), explicit.id, 'A deep link overrides the worker’s active scene');
+    assert.equal(page.url(), path);
+  }
   await screen.focus();
   before = next.controls.length;
   await page.keyboard.down('w');
@@ -163,7 +185,7 @@ try {
   await page.waitForURL(stage);
   await icfSelected.waitFor({ state: 'attached' });
   assert.deepEqual(errors, []);
-  console.log('native ICF Stage, movement, frame-aligned clicks, and connection cleanup passed');
+  console.log('native ICF Stage, scene resume and explicit selection, controls, and connection cleanup passed');
 } finally {
   await browser.close();
 }

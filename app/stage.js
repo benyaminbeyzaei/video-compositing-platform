@@ -101,6 +101,7 @@ export function leaveStage() {
 
 function compositorStage(main, preferredPreset) {
   const canvas = main.querySelector('#icf-frame'), connect = main.querySelector('#icf-connect');
+  const start = main.querySelector('#icf-start');
   const scenes = main.querySelector('#pick-preset'), notice = main.querySelector('#notice');
   const onScreen = main.querySelector('#onscreen'), fps = main.querySelector('#pos');
   const movement = main.querySelector('#movement'), error = main.querySelector('#error');
@@ -111,8 +112,9 @@ function compositorStage(main, preferredPreset) {
     canvas,
     onStatus: ({ state, message }) => {
       const live = state === 'live';
-      connected = live || state === 'connecting' || state === 'loading';
+      connected = live || ['connecting', 'loading', 'ready'].includes(state);
       connect.textContent = connected ? 'Disconnect' : 'Connect';
+      start.hidden = state !== 'ready';
       movement.disabled = !live;
       canvas.tabIndex = live ? 0 : -1;
       scenes.disabled = state === 'connecting' || scenes.options.length < 2;
@@ -127,11 +129,14 @@ function compositorStage(main, preferredPreset) {
     onPresets: (presets, selected) => {
       scenes.replaceChildren(...presets.map(({ id, label }) => new Option(label, id)));
       scenes.value = selected;
+      if (preferredPreset && !presets.some(({ id }) => id === preferredPreset)) {
+        preferredPreset = null;
+        updateHash(null);
+      }
     },
     onPreset: (id, name) => {
-      scenes.value = preferredPreset = id;
+      scenes.value = id;
       label = name;
-      updateHash(id);
     },
     onFrame: sample => {
       if (sample.fps === null) return;
@@ -143,11 +148,13 @@ function compositorStage(main, preferredPreset) {
   });
   setCompositorStatus('disconnected');
   connect.addEventListener('click', () => connected ? compositor.disconnect() : compositor.connect(preferredPreset));
-  scenes.addEventListener('change', () => {
+  const chooseScene = () => {
     preferredPreset = scenes.value;
+    updateHash(preferredPreset);
     if (connected) compositor.selectPreset(preferredPreset);
-    else updateHash(preferredPreset);
-  });
+  };
+  scenes.addEventListener('change', chooseScene);
+  start.addEventListener('click', chooseScene);
   canvas.addEventListener('click', event => {
     error.hidden = true;
     compositor.click(event.clientX, event.clientY);
@@ -174,6 +181,7 @@ export function renderStage(main, { icf = false, preset = null } = {}) {
       <option value="icf"${icf ? ' selected' : ''}>ICF compositor</option>
     </select></label>
     ${icf ? `<label class="field">Scene<select id="pick-preset" disabled><option>Connect to list scenes</option></select></label>
+    <button id="icf-start" type="button" hidden>Start live input</button>
     <button class="primary" id="icf-connect" type="button">Connect</button>` :
     `<label class="field">Config<select id="pick-config">${configOptions(selection.config)}</select></label>
     <label class="field">Background<select id="pick-bg">${options('bg', selection.bg)}</select></label>

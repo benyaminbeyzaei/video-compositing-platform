@@ -22,7 +22,9 @@ function setup(t) {
       this.dispatchEvent(new MessageEvent('message', { data: bytes }));
     }
     close() { this.readyState = 3; this.dispatchEvent(new Event('close')); }
-    ready() { this.receive({ type: 'ready', protocol: 1, presets, default_preset: 'fixed' }); }
+    ready(active_preset = null, offered = presets) {
+      this.receive({ type: 'ready', protocol: 1, presets: offered, default_preset: 'fixed', active_preset });
+    }
     loading() { this.receive({ type: 'loading', message: 'Starting compositor…' }); }
     hello(preset) { this.receive({ type: 'hello', preset, width: 1280, height: 720 }); }
   }
@@ -41,6 +43,43 @@ function setup(t) {
     onStatus: status => statuses.push(status), onInputError: message => notices.push(message) });
   return { client, sockets, canvas, painted, decoded, frames, statuses, notices, timers };
 }
+
+test('implicit connections follow the active scene and manual choices survive reconnect', t => {
+  const { client, sockets, timers } = setup(t);
+  client.connect();
+  sockets[0].ready('tracked');
+  assert.deepEqual(sockets[0].sent, [{ type: 'open', preset: 'tracked' }]);
+  client.disconnect();
+  client.connect();
+  sockets[1].ready('fixed');
+  assert.deepEqual(sockets[1].sent, [{ type: 'open', preset: 'fixed' }]);
+  client.selectPreset('tracked');
+  client.disconnect();
+  client.connect();
+  sockets[2].ready('fixed');
+  assert.deepEqual(sockets[2].sent, [{ type: 'open', preset: 'tracked' }]);
+  client.destroy();
+  assert.equal(timers.size, 0);
+});
+
+test('live input requires explicit selection after opening a deep link or reconnecting', t => {
+  const { client, sockets, statuses } = setup(t);
+  const offered = presets.map(preset => ({ ...preset, requires_selection: preset.id === 'camera' }));
+  client.connect('camera');
+  sockets[0].ready('tracked', offered);
+  assert.equal(statuses.at(-1).state, 'ready');
+  assert.deepEqual(sockets[0].sent, []);
+  client.selectPreset('camera');
+  assert.deepEqual(sockets[0].sent, [{ type: 'open', preset: 'camera' }]);
+  client.disconnect();
+  client.connect();
+  sockets[1].ready('fixed', offered);
+  assert.equal(statuses.at(-1).state, 'ready');
+  assert.deepEqual(sockets[1].sent, []);
+  client.selectPreset('fixed');
+  assert.deepEqual(sockets[1].sent, [{ type: 'open', preset: 'fixed' }]);
+  client.destroy();
+});
 
 test('client uses newest loading boundary when changing the same preset rapidly', async t => {
   const { client, sockets, canvas, painted, decoded, timers } = setup(t);
@@ -73,12 +112,12 @@ test('client uses newest loading boundary when changing the same preset rapidly'
 
 test('client binds clicks to painted frames and releases held keys on disconnect', async t => {
   const { client, sockets, canvas, decoded, frames, statuses, notices, timers } = setup(t);
-  client.connect('camera');
+  client.connect('tracked');
   const [socket] = sockets;
-  socket.ready();
-  assert.deepEqual(socket.sent[0], { type: 'open', preset: 'camera' });
+  socket.ready('fixed');
+  assert.deepEqual(socket.sent[0], { type: 'open', preset: 'tracked' });
   socket.loading();
-  socket.hello('camera');
+  socket.hello('tracked');
   socket.packet(4);
   socket.packet(5);
   socket.packet(6);

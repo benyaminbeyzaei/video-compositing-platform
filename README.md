@@ -1,6 +1,6 @@
 # video-compositing
 
-Interactive video compositing: an object walks on a background video, live in the browser, with its shadow, hidden behind things in the scene, and lit by the scene's light or by a light you turn with keys. Everything about a clip is prepared once offline from two plain videos and frozen; the browser composites each frame in one WebGL 2 shader. The object can also come picture by picture from a program on a GPU (below). A university project.
+Walk an object around a background video in the browser, with shadows, occlusion and lighting. The prepared Stage uses data computed from two videos and composites each frame in a WebGL 2 shader. The ICF Stage displays finished frames from a separate GPU worker and sends the user's controls back to it. A university project.
 
 ## Start
 
@@ -23,7 +23,13 @@ Every checkout (a clone, a worktree) needs its own set-up. The prepared-video st
 
 Open `http://127.0.0.1:8000/app/` in Chrome: the website, with every background and object, how each config processed it with its camera and hiding scores, and a stage to walk the object around and compare configs by eye ([`app/README.md`](app/README.md)). The bare page is `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1`: W, A, S, D walk, H shows the numbers, all keys in [`web/README.md`](web/README.md).
 
-**Remote compositor.** Choose **ICF compositor** in the Stage's **Source** picker, or open `http://127.0.0.1:8000/app/#stage/icf`. Use the Stage's movement controls and click the preview to place the object. The ICF worker owns the models and renders each frame. The platform sends controls through a private relay. The ICF source works without a prepared catalogue. [Run the local smoke test or attach an ICF job](docs/ICF_COMPOSITOR.md).
+**Remote compositor.** With a prepared release and an authenticated ICF SSH master, start the local site and its independent compositor job together:
+
+```bash
+.venv/bin/python tools/compositor_demo.py --release /absolute/icf/release --port 8000 --minutes 30
+```
+
+Open `http://127.0.0.1:8000/app/#stage/icf` and choose **Connect** once the job is ready. Use the Stage's movement controls and click the preview to place the object. The ICF source works without a prepared catalogue. The website opens while the job queues, and closing it releases the browser controls while the job follows its own Slurm lifetime. [Prepare a release, attach an existing job, or run the local smoke test](docs/ICF_COMPOSITOR.md).
 
 `python3 -m http.server 8000 --bind 127.0.0.1` still works for everything but the GPU session: the header then says the live back end is not running.
 
