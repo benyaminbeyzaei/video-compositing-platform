@@ -16,7 +16,7 @@ from aiohttp import ClientSession, WSMsgType
 from PIL import Image
 import pytest
 
-from compositor_runtime import Controls, KEY_TIMEOUT
+from compositor_runtime import Controls, KEY_TIMEOUT, MAX_RESIZE_LEVEL
 from compositor_worker import Worker, check_camera_path, load_presets, remove_camera_socket
 
 WORKER = Path(__file__).with_name('compositor_worker.py')
@@ -59,6 +59,51 @@ def test_switching_controllers_clears_keys_and_queued_placement():
     assert controls.poll() == []
     assert controls.loop.commands == []
     assert controls.acknowledged() == (1, 0)
+
+
+def test_resize_coalesces_uses_placement_commands_and_obeys_bounds():
+    controls = Controls()
+    controls.loop = SimpleNamespace(lock=threading.Lock(), commands=[])
+
+    def send(step, start, stop):
+        controls.read_input(json.dumps({'type': 'resize', 'step': step, 'seq': seq, 'epoch': 0})
+                            for seq in range(start, stop))
+        controls.quit.clear()
+        controls.poll()
+        controls.poll()
+        assert controls.loop.commands == [('resize', 0)]
+        return controls.loop.commands.pop()[1]
+
+    applied = []
+    assert controls.apply_resize(send(1, 1, 51), applied.append) == MAX_RESIZE_LEVEL
+    assert applied == ['plus'] * MAX_RESIZE_LEVEL
+    applied.clear()
+    assert controls.apply_resize(send(1, 51, 55), applied.append) == MAX_RESIZE_LEVEL
+    assert applied == []
+    assert controls.apply_resize(send(-1, 55, 110), applied.append) == -MAX_RESIZE_LEVEL
+    assert applied == ['minus'] * (2 * MAX_RESIZE_LEVEL)
+
+
+def test_resize_ignores_old_sequence_and_controller():
+    controls = Controls()
+    controls.loop = SimpleNamespace(lock=threading.Lock(), commands=[('resize', 0)])
+    messages = [
+        {'type': 'resize', 'step': 1, 'seq': 2, 'epoch': 0},
+        {'type': 'reset', 'seq': 0, 'epoch': 1},
+        {'type': 'resize', 'step': 1, 'seq': 3, 'epoch': 0},
+        {'type': 'resize', 'step': 1, 'seq': 1, 'epoch': 1},
+        {'type': 'resize', 'step': 1, 'seq': 1, 'epoch': 1},
+    ]
+    controls.read_input(map(json.dumps, messages))
+    controls.quit.clear()
+    assert controls.loop.commands == []
+    applied = []
+    assert controls.apply_resize(0, applied.append) == 0
+    assert applied == []
+    controls.poll()
+    assert controls.loop.commands == [('resize', 1)]
+    assert controls.apply_resize(1, applied.append) == 1
+    assert applied == ['plus']
 
 
 def test_live_preset_requires_controller_and_release_stops_capture():
@@ -208,6 +253,11 @@ def dot(image, x, y):
     return red > 170 and green > 110 and blue < 145
 
 
+def blue_dot(image, x, y):
+    red, green, blue = image.getpixel((x, y))
+    return blue > 220 and green > 170 and red < 180
+
+
 def dot_center(image):
     points = [x for x in range(image.width) if dot(image, x, 360)]
     return (points[0] + points[-1]) / 2
@@ -252,6 +302,7 @@ def test_worker_websocket_controls_and_track(tmp_path):
                 ready = await message(ws, 'ready')
                 assert ready['default_preset'] == 'test'
                 assert ready['active_preset'] == 'test'
+                assert ready['actor_resize'] is True
                 assert ready['active_actor'] == 'test-actor'
                 assert ready['presets'][0]['default_actor'] == 'test-actor'
                 assert [actor['id'] for actor in ready['actors']] == ['test-actor', 'test-actor-alt']
@@ -265,6 +316,9 @@ def test_worker_websocket_controls_and_track(tmp_path):
                 assert fixed['source_frame'] >= before['source_frame']
                 assert (await health())['renderer_pid'] == before['renderer_pid']
                 assert dot(image, 640, 360)
+                for invalid in ({'step': True}, {'step': 1.0}, {'step': 2}, {'step': 1, 'extra': 0}):
+                    await ws.send_json({'type': 'resize', 'seq': 1, **invalid})
+                    assert 'integer step' in (await message(ws, 'input_error'))['message']
                 await ws.send_json({'type': 'keys', 'keys': ['KeyD'], 'seq': 1})
                 after, image = await picture(ws, lambda frame: frame['input_seq'] == 1
                                              and frame['source_frame'] >= fixed['source_frame'] + 4)
@@ -324,11 +378,22 @@ def test_worker_websocket_controls_and_track(tmp_path):
                 hello = await message(ws, 'hello')
                 assert hello['preset'] == 'test-moving' and hello['actor'] == 'test-actor-alt'
                 switched, image = await picture(ws)
-                red, green, blue = image.getpixel((640 - switched['source_frame'] % 256, 360))
-                assert blue > 220 and green > 170 and red < 180
+                center = 640 - switched['source_frame'] % 256
+                assert blue_dot(image, center, 360)
+                assert not blue_dot(image, center + 19, 360)
                 state = await health()
                 assert state['active_preset'] == 'test-moving' and state['active_actor'] == 'test-actor-alt'
                 assert state['renderer_pid'] != moving_pid
+                for seq in range(2, 6):
+                    await ws.send_json({'type': 'resize', 'seq': seq, 'step': 1})
+                grown, _ = await picture(ws, lambda frame: frame['input_seq'] == 5)
+                grown, image = await picture(ws, lambda frame: frame['source_frame'] >= grown['source_frame'] + 2)
+                assert blue_dot(image, 640 - grown['source_frame'] % 256 + 19, 360)
+                for seq in range(6, 10):
+                    await ws.send_json({'type': 'resize', 'seq': seq, 'step': -1})
+                shrunk, _ = await picture(ws, lambda frame: frame['input_seq'] == 9)
+                shrunk, image = await picture(ws, lambda frame: frame['source_frame'] >= shrunk['source_frame'] + 2)
+                assert not blue_dot(image, 640 - shrunk['source_frame'] % 256 + 19, 360)
                 await ws.send_json({'type': 'open', 'preset': 'test-moving', 'actor': 'test-actor-alt'})
                 await message(ws, 'loading')
                 assert (await message(ws, 'hello'))['actor'] == 'test-actor-alt'

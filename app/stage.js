@@ -17,6 +17,8 @@ let want = null, onScreen = null, phase = null, switchNo = 0, awaitLoad = false,
 const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Semicolon', 'Quote', 'Digit9', 'Digit0', 'KeyL',
   'BracketLeft', 'BracketRight', 'Minus', 'Equal', 'Comma', 'Period', 'Digit7', 'Digit8', 'KeyP', 'KeyR']);
 const MOVEMENT = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
+const RESIZE = new Map([['-', -1], ['−', -1], ['Plus', 1], ['+', 1], ['=', 1],
+  ['Minus', -1], ['Equal', 1], ['NumpadSubtract', -1], ['NumpadAdd', 1]]);
 
 function key(type, code, shiftKey = false, source = code) {
   if (compositor) {
@@ -106,16 +108,19 @@ function compositorStage(main, preferredPreset, autoConnect) {
   const notice = main.querySelector('#notice');
   const onScreen = main.querySelector('#onscreen'), fps = main.querySelector('#pos');
   const movement = main.querySelector('#movement'), error = main.querySelector('#error');
+  const actorSize = main.querySelector('#icf-actor-size');
   let label = '', connected = false;
   const updateHash = id => history.replaceState(null, '', `#stage/${ICF_CONFIG.name}${id ? `/${encodeURIComponent(id)}` : ''}`);
   compositor = createCompositorClient({
     canvas,
-    onStatus: ({ state, message }) => {
+    onStatus: ({ state, message, actorResize }) => {
       const live = state === 'live';
       connected = live || ['connecting', 'loading', 'ready'].includes(state);
       connect.textContent = connected ? 'Disconnect' : 'Connect';
       start.hidden = state !== 'ready';
       movement.disabled = !live;
+      actorSize.hidden = !actorResize;
+      actorSize.disabled = !live;
       canvas.tabIndex = live ? 0 : -1;
       scenes.disabled = state === 'connecting' || scenes.options.length < 2;
       actors.disabled = state === 'connecting' || actors.options.length < 2;
@@ -162,6 +167,8 @@ function compositorStage(main, preferredPreset, autoConnect) {
   scenes.addEventListener('change', chooseScene);
   actors.addEventListener('change', () => compositor.selectActor(actors.value));
   start.addEventListener('click', () => compositor.startLiveInput());
+  main.querySelector('#icf-smaller').addEventListener('click', () => compositor.resizeActor(-1));
+  main.querySelector('#icf-larger').addEventListener('click', () => compositor.resizeActor(1));
   canvas.addEventListener('click', event => {
     error.hidden = true;
     compositor.click(event.clientX, event.clientY);
@@ -217,7 +224,12 @@ export function renderStage(main, { icf = false, preset = null, autoConnect = fa
       <button type="button" class="right" data-hold="KeyD" aria-label="Right (D)" aria-keyshortcuts="D">D</button>
     </div>
   </fieldset>
-  ${icf ? '' : `<fieldset><legend>Light</legend>
+  ${icf ? `<fieldset id="icf-actor-size" hidden disabled><legend>Foreground size</legend>
+    <div class="buttons">
+      <button id="icf-smaller" type="button" aria-label="Smaller foreground">− Smaller</button>
+      <button id="icf-larger" type="button" aria-label="Larger foreground">+ Larger</button>
+    </div>
+  </fieldset>` : `<fieldset><legend>Light</legend>
     <div class="light">
       <button type="button" data-press="Semicolon">Turn left (;)</button><button type="button" data-press="Quote">Turn right (')</button>
       <button type="button" data-press="Digit9">Lower (9)</button><button type="button" data-press="Digit0">Higher (0)</button>
@@ -470,11 +482,16 @@ addEventListener('message', e => { if (frame && e.source === frame.contentWindow
 
 // The page's keys work anywhere on the Stage view, not only with the frame focused.
 for (const type of ['keydown', 'keyup']) addEventListener(type, e => {
+  const step = compositor && type === 'keydown' ? RESIZE.get(e.key) ?? RESIZE.get(e.code) : undefined;
   const keys = compositor ? MOVEMENT : KEYS;
-  if ((!compositor && !frame?.isConnected) || !keys.has(e.code)) return;
+  if ((!compositor && !frame?.isConnected) || (!step && !keys.has(e.code))) return;
   if (compositor && type === 'keyup') return key(type, e.code);
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (type === 'keydown' && e.target.closest?.('select, input, textarea, [contenteditable]')) return;
+  if (step) {
+    if (!e.repeat && compositor.resizeActor(step)) e.preventDefault();
+    return;
+  }
   e.preventDefault();
   if (type === 'keydown' && e.code === 'KeyP') return document.getElementById('save').click();
   if (!compositor) held(e.code, type === 'keydown');

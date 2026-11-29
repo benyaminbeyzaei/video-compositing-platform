@@ -14,7 +14,7 @@ const root = `http://127.0.0.1:${Number(values.port)}`;
 async function waitUntil(probe, description, timeout = 10000) {
   const deadline = performance.now() + timeout;
   while (performance.now() < deadline) {
-    const value = probe();
+    const value = await probe();
     if (value) return value;
     await delay(25);
   }
@@ -176,6 +176,36 @@ try {
   assert.ok(session.frames.has(click.frame), 'Placement names a received frame');
   await acknowledged(session, click);
 
+  if (ready(session).actor_resize) {
+    const resizeActor = async (step, input) => {
+      const offset = session.controls.length;
+      await input();
+      await acknowledged(session, await sent(session, offset, message => message.type === 'resize' && message.step === step));
+    };
+    const synthetic = actors.some(({ id }) => id === 'test-actor');
+    const foregroundPixels = () => screen.evaluate(canvas => {
+      const rgba = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      let pixels = 0;
+      for (let offset = 0; offset < rgba.length; offset += 4) {
+        const r = rgba[offset], g = rgba[offset + 1], b = rgba[offset + 2];
+        if ((r > 220 && g > 130 && g < 210 && b < 155) || (r > 95 && r < 180 && g > 160 && b > 230)) pixels++;
+      }
+      return pixels;
+    });
+    const initial = synthetic ? await foregroundPixels() : 0;
+    await resizeActor(1, () => page.locator('#icf-larger').click());
+    const enlarged = synthetic ? await waitUntil(async () => {
+      const pixels = await foregroundPixels();
+      return pixels > initial && pixels;
+    }, 'The rendered foreground did not get larger') : 0;
+    await resizeActor(-1, () => page.locator('#icf-smaller').click());
+    if (synthetic) await waitUntil(async () => await foregroundPixels() < enlarged, 'The rendered foreground did not get smaller');
+    await screen.focus();
+    await resizeActor(1, () => page.keyboard.press('Shift+Equal'));
+    await resizeActor(-1, () => page.keyboard.press('Minus'));
+    console.log('Foreground resize buttons and keyboard shortcuts passed');
+  }
+
   const priorScene = await preset.inputValue(), priorActor = await actor.inputValue();
   await screen.focus();
   before = session.controls.length;
@@ -272,6 +302,7 @@ try {
   await oldProtocol.locator('#icf-frame[data-live]').waitFor();
   const oldActor = oldProtocol.locator('#pick-actor');
   assert.equal(await oldActor.locator('option').count(), 1, 'Legacy workers offer a default-only actor menu');
+  assert.equal(await oldProtocol.locator('#icf-larger').isVisible(), false, 'Resize controls require worker support');
   assert.deepEqual(oldOpen, { type: 'open', preset: 'fixed' }, 'Legacy open sends the scene without an actor field');
   await oldProtocol.close();
   assert.deepEqual(errors, []);

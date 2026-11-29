@@ -208,6 +208,49 @@ test('actor switches reject stale frames and hello messages from the same scene'
   client.destroy();
 });
 
+test('resize accepts one signed step on the current painted pair', async t => {
+  const { client, sockets, canvas, decoded, statuses } = setup(t);
+  assert.equal(client.resizeActor(1), false);
+  client.connect();
+  const [socket] = sockets;
+  socket.ready('fixed', scenes, { actors, actor_resize: true });
+  assert.equal(statuses.at(-1).actorResize, true);
+  assert.equal(client.resizeActor(1), false);
+  socket.loading();
+  socket.hello('fixed', 'walker');
+  socket.packet(1);
+  await settle();
+  assert.equal(client.resizeActor(1), false);
+  decoded.shift().finish();
+  await settle();
+  for (const step of [0, 2, true, '1']) assert.equal(client.resizeActor(step), false);
+  assert.equal(client.resizeActor(1), true);
+  assert.equal(client.resizeActor(-1), true);
+  assert.deepEqual(socket.sent.slice(1), [
+    { type: 'resize', step: 1, seq: 1 },
+    { type: 'resize', step: -1, seq: 2 },
+  ]);
+
+  socket.packet(2);
+  await settle();
+  client.selectActor('statue');
+  decoded.shift().finish();
+  await settle();
+  assert.equal(canvas.dataset.live, undefined);
+  assert.equal(client.resizeActor(1), false);
+  socket.loading();
+  socket.hello('fixed', 'statue');
+  socket.packet(3);
+  await settle();
+  decoded.shift().finish();
+  await settle();
+  assert.equal(client.resizeActor(1), true);
+  assert.deepEqual(socket.sent.at(-1), { type: 'resize', step: 1, seq: 3 });
+  client.disconnect();
+  assert.equal(statuses.at(-1).actorResize, false);
+  assert.equal(client.resizeActor(1), false);
+});
+
 test('client binds clicks to painted frames and releases held keys on disconnect', async t => {
   const { client, sockets, canvas, decoded, frames, statuses, notices, timers } = setup(t);
   client.connect('tracked');
@@ -225,6 +268,8 @@ test('client binds clicks to painted frames and releases held keys on disconnect
   await settle();
   assert.deepEqual(decoded.map(({ frame }) => frame), [6]);
   assert.deepEqual(frames, [{ frame: 4, placed: true, fps: null }]);
+  assert.equal(statuses.at(-1).actorResize, false);
+  assert.equal(client.resizeActor(1), false);
   client.setKey('physical', 'ArrowUp', true);
   for (const renew of timers) renew();
   client.click(320, 38);

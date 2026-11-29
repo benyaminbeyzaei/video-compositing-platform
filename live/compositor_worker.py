@@ -387,6 +387,10 @@ class Session:
             if frame not in self.displayed:
                 raise ValueError('That frame is no longer available. Click the current picture.')
             message['source_frame'] = self.displayed[frame]
+        elif kind == 'resize':
+            step = message.get('step')
+            if set(message) != {'type', 'step', 'seq'} or type(step) is not int or step not in (-1, 1):
+                raise ValueError('Resize requires an integer step of -1 or 1')
         else:
             raise ValueError('Unknown compositor input')
         await self.renderer.control({**message, 'epoch': self.epoch})
@@ -462,7 +466,7 @@ class Worker:
             return {'id': record['id'], 'label': record['label'], 'requires_selection': requires_controller(record)}
 
         presets = [descriptor(preset) for preset in self.presets.values()]
-        ready = {'type': 'ready', 'protocol': PROTOCOL, 'default_preset': self.default,
+        ready = {'type': 'ready', 'protocol': PROTOCOL, 'actor_resize': True, 'default_preset': self.default,
                  'active_preset': self.active_preset, 'presets': presets}
         if self.actors is not None:
             for offered in presets:

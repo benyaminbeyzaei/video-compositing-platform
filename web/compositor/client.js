@@ -17,7 +17,7 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
   let destroyed = false;
 
   function status(state, message) {
-    if (!destroyed) onStatus?.({ state, message });
+    if (!destroyed) onStatus?.({ state, message, actorResize: session?.actorResize === true });
   }
 
   function send(current, message) {
@@ -134,6 +134,7 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
         if (current.presets) return;
         if (message.protocol !== 1) throw new Error('The compositor and Stage use different protocol versions.');
         if (!Array.isArray(message.presets)) throw new Error('The compositor did not provide a scene list.');
+        current.actorResize = message.actor_resize === true;
         current.presets = choices(message.presets);
         if (!current.presets.size) throw new Error('The compositor has no scenes configured.');
         if (message.actors !== undefined) {
@@ -252,7 +253,7 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
       close('error', 'Could not connect. Open Stage through the platform relay.');
       return;
     }
-    const current = { socket, presets: null, actors: null, selected: null, requested: null,
+    const current = { socket, presets: null, actors: null, actorResize: false, selected: null, requested: null,
       sceneConsent: null, actorConsent: null, waitingForConsent: false, size: null, seq: 0, generation: 0, opensWaiting: 0,
       shownFrame: null, receivedFrame: -1, pendingFrame: null, drawing: false };
     session = current;
@@ -295,6 +296,12 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
     if (point) send(session, { type: 'click', ...point, frame: session.shownFrame, seq: ++session.seq });
   }
 
+  function resizeActor(step) {
+    const current = session;
+    if (!current?.actorResize || current.shownFrame === null || (step !== -1 && step !== 1)) return false;
+    return send(current, { type: 'resize', step, seq: ++current.seq });
+  }
+
   function disconnect() {
     close('disconnected', 'Disconnected');
   }
@@ -304,5 +311,5 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
     disconnect();
   }
 
-  return { connect, disconnect, selectPreset, selectActor, startLiveInput, setKey, releaseKeys, click, destroy };
+  return { connect, disconnect, selectPreset, selectActor, startLiveInput, setKey, releaseKeys, click, resizeActor, destroy };
 }

@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw
 
 WIDTH, HEIGHT = 1280, 720
 KEY_TIMEOUT = 1.5
+MAX_RESIZE_LEVEL = 14  # fourteen of the renderer's 5% steps give at most ~2x in either direction
 KEYS = {
     'KeyW': 'w', 'ArrowUp': 'w', 'KeyA': 'a', 'ArrowLeft': 'a',
     'KeyS': 's', 'ArrowDown': 's', 'KeyD': 'd', 'ArrowRight': 'd',
@@ -29,7 +30,7 @@ def write_packet(stream, header, body=b''):
 
 
 class Controls:
-    """The browser sends a complete held-key snapshot and its last displayed frame."""
+    """Receive browser movement, frame-aligned clicks, and size adjustments."""
 
     name = 'browser'
 
@@ -40,6 +41,8 @@ class Controls:
         self.requested = set()
         self.keys_at = 0.0
         self.click = None
+        self.resize_level = 0
+        self.resize_pending = 0
         self.seq = seq
         self.epoch = 0
         self.loop = None
@@ -55,9 +58,11 @@ class Controls:
                         self.requested.clear()
                         self.keys_at = 0.0
                         self.click = None
+                        self.resize_pending = 0
                         if self.loop is not None:
                             with self.loop.lock:
-                                self.loop.commands[:] = [item for item in self.loop.commands if item[0] != 'place']
+                                self.loop.commands[:] = [item for item in self.loop.commands
+                                                        if item[0] not in ('place', 'resize')]
                         continue
                     if epoch != self.epoch or seq <= self.seq:
                         continue
@@ -66,6 +71,9 @@ class Controls:
                         self.keys_at = time.perf_counter()
                     elif kind == 'click':
                         self.click = message
+                    elif kind == 'resize':
+                        limit = 2 * MAX_RESIZE_LEVEL
+                        self.resize_pending = max(-limit, min(limit, self.resize_pending + message['step']))
                     self.seq = seq
         finally:
             self.quit.set()
@@ -81,6 +89,19 @@ class Controls:
         with self.lock:
             return self.epoch, self.seq
 
+    def apply_resize(self, epoch, command=None):
+        with self.lock:
+            if epoch != self.epoch or self.quit.is_set():
+                return self.resize_level
+            target = max(-MAX_RESIZE_LEVEL, min(MAX_RESIZE_LEVEL, self.resize_level + self.resize_pending))
+            self.resize_pending = 0
+            if command is not None:
+                steps = target - self.resize_level
+                for _ in range(abs(steps)):
+                    command('plus' if steps > 0 else 'minus')
+            self.resize_level = target
+            return target
+
     def poll(self):
         now, active, click = self.snapshot()
         events = [('up', key, now) for key in self.held - active]
@@ -88,19 +109,28 @@ class Controls:
         self.held = active
         if self.quit.is_set():
             events.append(('quit',))
-        elif click is not None:
-            loop = self.loop
-            command = ('place', min(WIDTH - 0.5, click['x'] * WIDTH), min(HEIGHT - 0.5, click['y'] * HEIGHT))
-            if loop.camera_track is not None:
-                command += (click['source_frame'] % len(loop.camera_track),)
-            # The source window normally uses its own most recently shown frame.
-            # Preserve the browser's displayed frame when queuing its click.
-            with self.lock:
-                if click['epoch'] == self.epoch:
-                    with loop.lock:
-                        loop.commands[:] = [item for item in loop.commands if item[0] != 'place']
-                        loop.commands.append(command)
+            return events
+        with self.lock:
+            self.queue_placement(click)
         return events
+
+    def queue_placement(self, click):
+        # Called with self.lock held so a new controller cannot acquire an old click.
+        loop = self.loop
+        click = click if click is not None and click['epoch'] == self.epoch else None
+        if loop is None or (click is None and not self.resize_pending):
+            return
+        with loop.lock:
+            if click is not None:
+                command = ('place', min(WIDTH - 0.5, click['x'] * WIDTH), min(HEIGHT - 0.5, click['y'] * HEIGHT))
+                if loop.camera_track is not None:
+                    command += (click['source_frame'] % len(loop.camera_track),)
+                loop.commands[:] = [item for item in loop.commands if item[0] != 'place']
+                loop.commands.append(command)
+            # The compositor thread consumes the pending steps at a frame boundary.
+            resize = ('resize', self.epoch)
+            if self.resize_pending and resize not in loop.commands:
+                loop.commands.append(resize)
 
     def close(self):
         pass
@@ -216,7 +246,16 @@ def compositor(source_root, preset, device, controls, output, camera_socket=None
     if controls.quit.is_set():
         return
     pipeline = shared_heads.Pipeline(stream.HEAD_ROOT, device=device, enabled=preset['heads'])
-    loop = stream.Loop(bg, obj, controls, device=device, clean=clean, camera_track=track, pipeline=pipeline,
+
+    class BrowserLoop(stream.Loop):
+        def _command(self, state, command, frame=0):
+            if command[0] == 'resize':
+                apply = super()._command
+                controls.apply_resize(command[1], lambda direction: apply(state, (direction,), frame))
+            else:
+                super()._command(state, command, frame)
+
+    loop = BrowserLoop(bg, obj, controls, device=device, clean=clean, camera_track=track, pipeline=pipeline,
                        start=preset.get('start'), size=preset.get('size'), speed=preset['speed'], fov=preset.get('fov'),
                        factors=factors, relight=preset['relight'], cast_shadow=preset['cast_shadow'],
                        shadow_mode=preset['shadow_mode'], on_output=output.publish)
@@ -234,6 +273,8 @@ def fake(preset, controls, output):
     color = '#83caff' if preset.get('actor') == 'test-actor-alt' else '#fcba65'
     while not controls.quit.is_set():
         _, keys, click = controls.snapshot()
+        epoch, _ = controls.acknowledged()
+        radius = round(17 * 1.05 ** controls.apply_resize(epoch))
         shift = source_frame % 256 if moving else 0
         if click is not None:
             clicked_shift = click['source_frame'] % 256 if moving else 0
@@ -247,7 +288,7 @@ def fake(preset, controls, output):
         for height in range(0, HEIGHT, 90):
             draw.line([(0, height), (WIDTH, height)], fill='#335160', width=2)
         projected_x = x - shift
-        draw.ellipse((projected_x - 17, y - 17, projected_x + 17, y + 17), fill=color)
+        draw.ellipse((projected_x - radius, y - radius, projected_x + radius, y + radius), fill=color)
         draw.text((32, 32), f'{preset["label"]} | {source_frame}', fill='#e0eef6')
         output.publish({'frame': image, 'n_bg': source_frame})
         source_frame += 1
