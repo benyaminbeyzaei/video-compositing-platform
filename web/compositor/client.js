@@ -1,4 +1,5 @@
 import { imagePoint, readFrame } from './protocol.js';
+import { recordBrowserCamera, requestBrowserCamera, stopCameraTracks } from './browser-camera.js';
 
 const movement = new Map([
   ['KeyW', 'KeyW'], ['KeyA', 'KeyA'], ['KeyS', 'KeyS'], ['KeyD', 'KeyD'],
@@ -10,6 +11,7 @@ const choices = list => new Map(list.filter(item => typeof item?.id === 'string'
 
 export function createCompositorClient({ canvas, onStatus, onPresets, onActors, onPreset, onFrame, onHeld, onInputError }) {
   const context = canvas.getContext('2d', { alpha: false });
+  const externalCamera = new URL(location.href).searchParams.get('camera') === 'external';
   const held = new Map();
   let session = null;
   let preferredPreset = null;
@@ -62,6 +64,7 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
     const previous = session;
     session = null;
     if (previous) {
+      stopCamera(previous);
       clearInterval(previous.renewKeys);
       previous.pendingFrame = null;
       previous.socket.close();
@@ -70,17 +73,83 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
     status(state, message);
   }
 
+  function stopCamera(current, keepStream = false) {
+    const camera = current.camera;
+    if (!camera) return;
+    camera.id = null;
+    if (!keepStream) current.camera = null;
+    camera.stopRecording?.();
+    camera.stopRecording = null;
+    if (!keepStream && camera.capture) stopCameraTracks(camera.capture.stream);
+  }
+
+  function requestOpen(current, message) {
+    current.requested = current.selected;
+    current.opensWaiting++;
+    return send(current, message);
+  }
+
+  function cameraError(message) {
+    close('error', `${message} Reconnect to try the camera again.`);
+  }
+
+  function openCamera(current, message, label) {
+    const generation = current.generation;
+    if (!current.camera) {
+      const camera = { preset: message.preset, id: null, capture: null, stopRecording: null };
+      current.camera = camera;
+      camera.ready = requestBrowserCamera().then(capture => {
+        if (session !== current || current.camera !== camera) {
+          stopCameraTracks(capture.stream);
+          return;
+        }
+        camera.capture = capture;
+        for (const track of capture.stream.getTracks()) {
+          track.addEventListener('ended', () => {
+            if (session === current && current.camera === camera) cameraError('The camera stopped.');
+          }, { once: true });
+        }
+      });
+    }
+    const camera = current.camera;
+    const isCurrent = () => session === current && current.camera === camera && current.generation === generation;
+    status('loading', camera.capture ? `Opening ${label}…` : 'Waiting for camera permission…');
+    camera.ready.then(() => {
+      if (!isCurrent()) return;
+      camera.id = generation;
+      if (!requestOpen(current, { ...message, camera_id: camera.id })) {
+        cameraError('The camera connection closed.');
+        return;
+      }
+      status('loading', `Opening ${label}…`);
+    }).catch(error => {
+      if (!isCurrent()) return;
+      if (camera.id !== null) {
+        cameraError('The camera stream could not be opened.');
+        return;
+      }
+      stopCamera(current);
+      current.sceneConsent = null;
+      current.waitingForConsent = true;
+      status('ready', `${error.message} Choose Start live input to retry.`);
+    });
+  }
+
   function choose(current, { preset, actor }) {
     const scene = current.presets.get(preset);
     const foreground = current.actors?.get(actor);
+    const browserCamera = scene.browser_camera === true && !externalCamera;
     const wasWaiting = current.waitingForConsent;
     if (current.sceneConsent !== preset) current.sceneConsent = null;
     if (current.actorConsent !== actor) current.actorConsent = null;
-    const waiting = (scene.requires_selection === true && current.sceneConsent !== preset) ||
+    const waiting = ((scene.requires_selection === true || browserCamera) && current.sceneConsent !== preset) ||
       (foreground?.requires_selection === true && current.actorConsent !== actor);
-    if (!waiting && !wasWaiting && current.requested?.preset === preset && current.requested.actor === actor) return;
+    if (!waiting && !wasWaiting && current.requested?.preset === preset && current.requested.actor === actor &&
+        current.selected?.preset === preset && current.selected.actor === actor) return;
     releaseKeys();
+    stopCamera(current, browserCamera && !waiting && current.camera?.preset === preset);
     current.selected = { preset, actor };
+    current.requested = null;
     current.waitingForConsent = waiting;
     current.size = null;
     current.shownFrame = null;
@@ -89,15 +158,18 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
     current.fps = null;
     current.generation++;
     clearPicture();
-    if (!waiting) {
-      current.requested = current.selected;
-      current.opensWaiting++;
-      send(current, { type: 'open', preset, ...(foreground ? { actor } : {}) });
-    }
     onPreset?.(preset, scene.label, actor, foreground?.label);
     if (session !== current || current.selected.preset !== preset || current.selected.actor !== actor) return;
-    if (waiting) status('ready', 'Start live input to play this scene.');
-    else status('loading', `Opening ${scene.label}…`);
+    if (waiting) {
+      status('ready', 'Start live input to play this scene.');
+    } else {
+      const message = { type: 'open', preset, ...(foreground ? { actor } : {}) };
+      if (browserCamera) openCamera(current, message, scene.label);
+      else {
+        requestOpen(current, message);
+        status('loading', `Opening ${scene.label}…`);
+      }
+    }
   }
 
   function selectPreset(id) {
@@ -161,8 +233,26 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
         // Each accepted open emits loading after stopping the previous sender. Wait for the
         // newest boundary before trusting a hello, including when a scene is quickly reselected.
         if (current.opensWaiting) current.opensWaiting--;
-        if (!current.waitingForConsent && !current.opensWaiting && typeof message.message === 'string') {
+        if (current.requested && !current.waitingForConsent && !current.opensWaiting && typeof message.message === 'string') {
           status('loading', message.message);
+        }
+        break;
+      case 'camera_ready': {
+        const camera = current.camera;
+        const id = message.camera_id;
+        if (!camera?.id || camera.id !== id || camera.stopRecording) return;
+        try {
+          camera.stopRecording = recordBrowserCamera(camera.capture, current.socket,
+            () => session === current && current.camera === camera && camera.id === id, cameraError);
+          status('loading', 'Camera connected. Waiting for the first frame…');
+        } catch {
+          cameraError('The browser could not start recording the camera.');
+        }
+        break;
+      }
+      case 'camera_error':
+        if (current.camera?.id && current.camera.id === message.camera_id) {
+          cameraError(typeof message.message === 'string' ? message.message : 'The camera input stopped.');
         }
         break;
       case 'hello': {
@@ -177,7 +267,7 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
         break;
       }
       case 'status':
-        if (!current.waitingForConsent && typeof message.message === 'string') {
+        if (current.requested && !current.waitingForConsent && typeof message.message === 'string') {
           status(current.shownFrame === null ? 'loading' : 'live', message.message);
         }
         break;
@@ -253,7 +343,7 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
       close('error', 'Could not connect. Open Stage through the platform relay.');
       return;
     }
-    const current = { socket, presets: null, actors: null, actorResize: false, selected: null, requested: null,
+    const current = { socket, presets: null, actors: null, camera: null, actorResize: false, selected: null, requested: null,
       sceneConsent: null, actorConsent: null, waitingForConsent: false, size: null, seq: 0, generation: 0, opensWaiting: 0,
       shownFrame: null, receivedFrame: -1, pendingFrame: null, drawing: false };
     session = current;

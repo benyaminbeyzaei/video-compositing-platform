@@ -25,6 +25,7 @@ spec.loader.exec_module(live_server)
 QUEUE_EVERY_S = 30  # how often a queued or starting session's job is looked up on the cluster (one ssh call)
 ASSET_DIRS = ('app', 'web', 'data', 'configs', 'results')
 CONTROL_BYTES = 8 * 1024
+CAMERA_BYTES = 64 * 1024
 FRAME_BYTES = 4 * 1024 * 1024
 
 
@@ -131,9 +132,15 @@ async def bridge_compositor(browser, worker, attached):
     async def controls():
         async for msg in browser:
             if msg.type == aiohttp.WSMsgType.TEXT:
+                if len(msg.data.encode()) > CONTROL_BYTES:
+                    await browser.close(code=aiohttp.WSCloseCode.MESSAGE_TOO_BIG, message=b'Compositor control exceeds 8 KiB')
+                    return
                 await worker.send_str(msg.data)
             elif msg.type == aiohttp.WSMsgType.BINARY:
-                return
+                if len(msg.data) > CAMERA_BYTES:
+                    await browser.close(code=aiohttp.WSCloseCode.MESSAGE_TOO_BIG, message=b'Camera chunk exceeds 64 KiB')
+                    return
+                await worker.send_bytes(msg.data)
 
     async def frames():
         async for msg in worker:
@@ -154,7 +161,8 @@ async def bridge_compositor(browser, worker, attached):
 async def compositor_stream(request):
     if request.headers.get('Origin') != f'http://{request.host}':
         raise web.HTTPForbidden(text='the compositor is available to its local platform page')
-    browser = web.WebSocketResponse(heartbeat=15, max_msg_size=CONTROL_BYTES, compress=False)
+    # aiohttp rejects a message once its size reaches max_msg_size.
+    browser = web.WebSocketResponse(heartbeat=15, max_msg_size=CAMERA_BYTES + 1, compress=False)
     await browser.prepare(request)
     error = None
     try:

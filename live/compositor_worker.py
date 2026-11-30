@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import contextlib
+import errno
 import fcntl
 import hmac
 import ipaddress
@@ -29,6 +30,7 @@ from compositor_runtime import HEIGHT, KEYS, WIDTH, source_api
 LOG = logging.getLogger(__name__)
 PROTOCOL = 1
 CONTROL_LIMIT = 8192
+CAMERA_CHUNK_LIMIT = 64 * 1024
 FRAME_LIMIT = 4 * 1024 * 1024
 MAX_INT = 2**53 - 1  # exactly representable in the browser
 SENT_FRAMES = 120
@@ -206,8 +208,9 @@ async def timed(awaitable):
 class PresetProcess:
     """One renderer subprocess per active preset, including its decoder processes."""
 
-    def __init__(self, camera):
+    def __init__(self, camera, *, browser_camera=False):
         self.camera = camera
+        self.browser_camera = browser_camera
         self.proc = None
         self.transport = None
         self.start_task = None
@@ -330,13 +333,22 @@ class Session:
         self.seq = 0
         self.epoch = 0
         self.ready = False
+        self.camera_id = None
+        self.camera_task = None
+        self.camera_writer = None
 
     async def run(self):
         await timed(self.ws.send_json(self.worker.catalog()))
         try:
             async for request in self.ws:
+                if request.type == WSMsgType.BINARY:
+                    if not await self.receive_camera(request.data):
+                        break
+                    continue
                 if request.type != WSMsgType.TEXT:
-                    await self.ws.close(code=1003, message=b'Expected JSON text inputs')
+                    break
+                if len(request.data.encode('utf-8')) > CONTROL_LIMIT:
+                    await self.ws.close(code=1009, message=b'Control message exceeds 8 KiB')
                     break
                 try:
                     message = json.loads(request.data)
@@ -349,7 +361,7 @@ class Session:
                     break
         finally:
             try:
-                await self.stop_sender()
+                await self.stop_transport()
             finally:
                 await self.worker.release_controller()
 
@@ -357,16 +369,26 @@ class Session:
         kind = message.get('type')
         if kind == 'open':
             name = message.get('preset')
-            if message.keys() - {'type', 'preset', 'actor'} or not valid_id(name) or name not in self.worker.presets:
+            if message.keys() - {'type', 'preset', 'actor', 'camera_id'} or not valid_id(name) or name not in self.worker.presets:
                 raise ValueError('Select a configured compositor preset')
             if 'actor' in message and not valid_id(message['actor']):
                 raise ValueError('Select a configured compositor actor')
             preset = self.worker.resolve(name, message.get('actor'))
-            await self.stop_sender()
+            camera_id = None
+            if 'camera_id' in message:
+                camera_id = message['camera_id']
+                if type(camera_id) is not int or not 0 < camera_id <= MAX_INT:
+                    raise ValueError('Browser camera requires a positive camera_id')
+                if not self.worker.accepts_browser_camera(preset):
+                    raise ValueError('The selected scene does not accept a browser camera')
+            await self.stop_transport()
             await timed(self.ws.send_json({'type': 'loading', 'message': 'Starting compositor…'}))
-            self.renderer = await self.worker.select(preset)
+            self.renderer = await self.worker.select(preset, browser_camera=camera_id is not None)
             self.epoch = await self.worker.reset_input(self.renderer, self.seq)
-            self.sender = asyncio.create_task(self.send(preset, self.renderer))
+            if camera_id is not None:
+                self.camera_id = camera_id
+                self.camera_task = asyncio.create_task(self.connect_camera(camera_id, self.renderer))
+            self.sender = asyncio.create_task(self.send(preset, self.renderer, camera_id))
             return
         if kind == 'ping':
             t = message.get('t')
@@ -403,7 +425,82 @@ class Session:
         await self.renderer.control({**message, 'epoch': self.epoch})
         self.seq = seq
 
-    async def send(self, preset, renderer):
+    async def connect_camera(self, camera_id, renderer):
+        deadline = time.monotonic() + self.worker.start_timeout
+        try:
+            while not renderer.finished:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    info = renderer.camera.lstat()
+                    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.geteuid():
+                        raise ValueError('Invalid compositor camera socket')
+                    _, writer = await asyncio.wait_for(asyncio.open_unix_connection(renderer.camera), remaining)
+                except OSError as error:
+                    if error.errno not in (errno.ENOENT, errno.ECONNREFUSED):
+                        raise
+                    await asyncio.sleep(min(0.1, remaining))
+                    continue
+                if self.camera_id != camera_id or renderer.finished:
+                    writer.transport.abort()
+                    return
+                self.camera_writer = writer
+                writer.transport.set_write_buffer_limits(high=CAMERA_CHUNK_LIMIT)
+                await timed(self.ws.send_json({'type': 'camera_ready', 'camera_id': camera_id}))
+                return
+            raise TimeoutError('Compositor camera socket did not become ready')
+        except (OSError, ValueError, TimeoutError):
+            LOG.exception('Could not connect browser camera')
+            await self.camera_error(camera_id, 'The browser camera could not connect to the renderer.')
+
+    async def receive_camera(self, data):
+        if self.camera_id is None:
+            await self.ws.close(code=1008, message=b'Browser camera input is not active')
+            return False
+        camera_id, writer = self.camera_id, self.camera_writer
+        if not data or len(data) > CAMERA_CHUNK_LIMIT:
+            await self.camera_error(camera_id, 'Camera chunks must be between 1 byte and 64 KiB.')
+            return False
+        if writer is None or writer.is_closing():
+            await self.camera_error(camera_id, 'The browser camera is not ready for frames.')
+            return False
+        try:
+            writer.write(data)
+            await timed(writer.drain())
+        except (OSError, TimeoutError):
+            await self.camera_error(camera_id, 'The renderer stopped receiving browser camera frames.')
+            return False
+        return True
+
+    async def camera_error(self, camera_id, message):
+        if self.camera_id != camera_id:
+            return
+        self.camera_id = None
+        self.close_camera_writer()
+        with contextlib.suppress(OSError, TimeoutError):
+            await timed(self.ws.send_json({'type': 'camera_error', 'camera_id': camera_id, 'message': message}))
+
+    def close_camera_writer(self):
+        writer, self.camera_writer = self.camera_writer, None
+        if writer is not None:
+            writer.transport.abort()
+
+    async def stop_camera(self):
+        self.camera_id = None
+        self.close_camera_writer()
+        task, self.camera_task = self.camera_task, None
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def stop_transport(self):
+        try:
+            await self.stop_sender()
+        finally:
+            await self.stop_camera()
+
+    async def send(self, preset, renderer, camera_id=None):
         hello = {'type': 'hello', 'preset': preset['id'], 'width': WIDTH, 'height': HEIGHT}
         if 'actor' in preset:
             hello['actor'] = preset['actor']
@@ -429,8 +526,11 @@ class Session:
         except Exception:
             LOG.exception('Compositor preset %s ended', preset['id'])
             self.ready = False
-            with contextlib.suppress(ConnectionError, asyncio.TimeoutError):
-                await timed(self.ws.send_json({'type': 'error', 'message': 'The compositor stopped. See the worker log.'}))
+            if camera_id is not None:
+                await self.camera_error(camera_id, 'The compositor stopped receiving camera video. See the worker log.')
+            else:
+                with contextlib.suppress(ConnectionError, asyncio.TimeoutError):
+                    await timed(self.ws.send_json({'type': 'error', 'message': 'The compositor stopped. See the worker log.'}))
         finally:
             self.ready = False
             self.displayed.clear()
@@ -468,11 +568,17 @@ class Worker:
     def active_actor(self):
         return self.active.get('actor') if self.active_preset is not None else None
 
+    def accepts_browser_camera(self, preset):
+        return self.camera_socket is not None and preset.get('background') == PRESENTER_CAMERA
+
     def catalog(self):
         def descriptor(record):
             return {'id': record['id'], 'label': record['label'], 'requires_selection': requires_controller(record)}
 
         presets = [descriptor(preset) for preset in self.presets.values()]
+        for offered in presets:
+            if self.accepts_browser_camera(self.presets[offered['id']]):
+                offered['browser_camera'] = True
         ready = {'type': 'ready', 'protocol': PROTOCOL, 'actor_resize': True, 'default_preset': self.default,
                  'active_preset': self.active_preset, 'presets': presets}
         if self.actors is not None:
@@ -498,17 +604,19 @@ class Worker:
         if not requires_controller(preset):
             await self.select(preset)
 
-    async def select(self, preset):
+    async def select(self, preset, *, browser_camera=False):
         if self.done.is_set():
             raise ConnectionError('The compositor worker is stopping')
-        if (self.active_preset, self.active_actor) == (preset['id'], preset.get('actor')):
+        if ((self.active_preset, self.active_actor) == (preset['id'], preset.get('actor'))
+                and not browser_camera and not self.renderer.browser_camera):
             return self.renderer
         await self.stop_renderer()
         camera = self.camera_socket if preset.get('background') == PRESENTER_CAMERA else None
-        renderer = self.renderer = PresetProcess(camera)
+        renderer = self.renderer = PresetProcess(camera, browser_camera=browser_camera)
         self.active = preset
         renderer.start({'preset': preset, 'fake': self.fake, 'source_root': self.source_root,
-                        'device': self.device, 'camera_socket': str(camera) if camera is not None else None})
+                        'device': self.device, 'camera_socket': str(camera) if camera is not None else None,
+                        'browser_camera': browser_camera})
         self.supervisor = asyncio.create_task(self.supervise(preset['id'], renderer))
         return renderer
 
@@ -578,7 +686,7 @@ class Worker:
         self.authorize(request)
         if self.session is not None:
             raise web.HTTPConflict(text='A compositor controller is already connected')
-        ws = web.WebSocketResponse(heartbeat=10, max_msg_size=CONTROL_LIMIT, timeout=3)
+        ws = web.WebSocketResponse(heartbeat=10, compress=False, max_msg_size=CAMERA_CHUNK_LIMIT + 1, timeout=3)
         session = self.session = Session(ws, self)
         try:
             await ws.prepare(request)

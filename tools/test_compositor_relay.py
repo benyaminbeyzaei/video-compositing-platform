@@ -91,6 +91,7 @@ def test_relay_requires_local_origin_and_closes_when_detached(state):
     async def run():
         seen_controls = []
         worker_closed = asyncio.Event()
+        chunks = [b'\x1a\x45\xdf\xa3' + bytes(serve.CAMERA_BYTES - 4), b'next WebM chunk']
 
         async def health(request):
             assert request.headers['Authorization'] == f'Bearer {TOKEN}'
@@ -104,6 +105,9 @@ def test_relay_requires_local_origin_and_closes_when_detached(state):
             try:
                 await ws.send_json({'type': 'ready', 'presets': [{'id': 'demo', 'label': 'Demo'}]})
                 seen_controls.append(await ws.receive_json())
+                await ws.send_json({'type': 'camera_ready', 'camera_id': 1})
+                for _ in chunks:
+                    seen_controls.append(await ws.receive_bytes())
                 await ws.send_json({'type': 'hello', 'preset': 'demo', 'width': 1280, 'height': 720})
                 seen_controls.append(await ws.receive_json())
                 await ws.send_bytes(b'{"frame":3}\nframe-bytes')
@@ -132,15 +136,56 @@ def test_relay_requires_local_origin_and_closes_when_detached(state):
             await asyncio.to_thread(compositor_session.attach, record)
             async with platform.ws_connect(route, headers={'Origin': origin}) as ws:
                 assert (await ws.receive_json(timeout=3))['type'] == 'ready'
-                preset = {'type': 'open', 'preset': 'demo'}
+                preset = {'type': 'open', 'preset': 'demo', 'camera_id': 1}
                 await ws.send_json(preset)
+                assert await ws.receive_json(timeout=3) == {'type': 'camera_ready', 'camera_id': 1}
+                for chunk in chunks:
+                    await ws.send_bytes(chunk)
                 assert (await ws.receive_json(timeout=3))['type'] == 'hello'
                 control = {'type': 'keys', 'keys': ['KeyW'], 'seq': 1}
                 await ws.send_json(control)
                 assert await ws.receive_bytes(timeout=3) == b'{"frame":3}\nframe-bytes'
-                assert seen_controls == [preset, control]
+                assert seen_controls == [preset, *chunks, control]
                 compositor_session.detach(expected=record)
                 assert (await ws.receive(timeout=3)).type == aiohttp.WSMsgType.CLOSE
                 await asyncio.wait_for(worker_closed.wait(), timeout=3)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('send,payload', [('send_str', 'x' * (serve.CONTROL_BYTES + 1)),
+                                          ('send_bytes', bytes(serve.CAMERA_BYTES + 1))])
+def test_relay_rejects_oversize_control_and_camera_messages(state, send, payload):
+    async def run():
+        received = []
+        worker_closed = asyncio.Event()
+
+        async def health(request):
+            return web.json_response({'state': 'ready', 'protocol': 1})
+
+        async def stream(request):
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            try:
+                await ws.send_json({'type': 'ready'})
+                async for msg in ws:
+                    received.append(msg)
+            finally:
+                worker_closed.set()
+            return ws
+
+        worker_app = web.Application()
+        worker_app.router.add_get('/health', health)
+        worker_app.router.add_get('/stream', stream)
+        async with TestServer(worker_app) as worker, TestClient(TestServer(serve.make_app())) as platform:
+            await asyncio.to_thread(compositor_session.attach, compositor_session.Attachment(worker.port, TOKEN))
+            origin = str(platform.make_url('/')).rstrip('/')
+            async with platform.ws_connect('/api/compositor/stream', headers={'Origin': origin}) as ws:
+                assert (await ws.receive_json(timeout=3))['type'] == 'ready'
+                await getattr(ws, send)(payload)
+                assert (await ws.receive(timeout=3)).type == aiohttp.WSMsgType.CLOSE
+                assert ws.close_code == aiohttp.WSCloseCode.MESSAGE_TOO_BIG
+            await asyncio.wait_for(worker_closed.wait(), timeout=3)
+            assert not received
 
     asyncio.run(run())

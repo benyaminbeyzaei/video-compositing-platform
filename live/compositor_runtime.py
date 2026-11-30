@@ -206,7 +206,7 @@ def source_api(source_root):
     return stream, shared_heads
 
 
-def camera_listener(source):
+def camera_listener(source, *, browser_camera=False):
     command = source.command
 
     def listen(paced=True):
@@ -214,13 +214,22 @@ def camera_listener(source):
         index = args.index(source.url)
         if args[index - 1] != '-i':
             raise RuntimeError('The source decoder command changed its input interface')
-        args[index - 1:index - 1] = ['-listen', '1']
-        return args
+        transport = ['-listen', '1']
+        before_input = args[:index - 1]
+        if browser_camera:
+            transport += ['-f', 'matroska', '-c:v', 'vp8']
+            # Stream probing normally buffers the initial WebM keyframe. Keep
+            # it for decoding, even when MediaRecorder sends long GOPs.
+            if '-fflags' in before_input:
+                flag = before_input.index('-fflags')
+                if before_input[flag + 1] == 'nobuffer':
+                    del before_input[flag:flag + 2]
+        return before_input + transport + args[index - 1:]
 
     source.command = listen
 
 
-def compositor(source_root, preset, device, controls, output, camera_socket=None):
+def compositor(source_root, preset, device, controls, output, camera_socket=None, *, browser_camera=False):
     """Run the source loop with its own weights, geometry, and input sources."""
     stream, shared_heads = source_api(source_root)
     if controls.quit.is_set():
@@ -229,7 +238,7 @@ def compositor(source_root, preset, device, controls, output, camera_socket=None
     bg, obj, clean = stream.open_sources(background, preset['object'], preset.get('alpha'), preset.get('object_key'),
                                          background_size=(WIDTH, HEIGHT))
     if camera_socket:
-        camera_listener(bg)
+        camera_listener(bg, browser_camera=browser_camera)
     factors = obj.own_size_factors()[0] if preset['rescale'] else None
     track = None
     if 'camera_track' in preset:
@@ -315,7 +324,7 @@ def main(fd):
                 fake(config['preset'], controls, output)
             else:
                 compositor(config['source_root'], config['preset'], config['device'], controls, output,
-                           config['camera_socket'])
+                           config['camera_socket'], browser_camera=config.get('browser_camera', False))
         finally:
             output.close()
 

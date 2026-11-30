@@ -3,22 +3,25 @@
 import asyncio
 import io
 import json
+import select
+import shutil
 import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from unittest.mock import Mock, sentinel
+from unittest.mock import AsyncMock, Mock, sentinel
 
-from aiohttp import ClientSession, WSMsgType
+from aiohttp import ClientSession, WSMsgType, web
 from PIL import Image
 import pytest
 
-from compositor_runtime import Controls, HEIGHT, KEY_TIMEOUT, MAX_RESIZE_LEVEL, Output, WIDTH, compositor
-from compositor_worker import Worker, check_camera_path, load_presets, remove_camera_socket
+from compositor_runtime import Controls, HEIGHT, KEY_TIMEOUT, MAX_RESIZE_LEVEL, Output, WIDTH, camera_listener, compositor
+from compositor_worker import CAMERA_CHUNK_LIMIT, PresetProcess, Session, Worker, check_camera_path, load_presets, remove_camera_socket
 
 WORKER = Path(__file__).with_name('compositor_worker.py')
 
@@ -343,6 +346,62 @@ def test_camera_socket_removal_preserves_unrelated_files(tmp_path):
         check_camera_path(path)
 
 
+def test_browser_camera_connect_error_reports_pending_id(tmp_path):
+    async def run():
+        ws = SimpleNamespace(send_json=AsyncMock())
+        session = Session(ws, SimpleNamespace(start_timeout=0.01))
+        session.camera_id = 17
+        renderer = SimpleNamespace(camera=tmp_path / 'missing.sock', finished=False)
+        await session.connect_camera(17, renderer)
+        assert session.camera_writer is None and session.camera_id is None
+        ws.send_json.assert_awaited_once_with({
+            'type': 'camera_error', 'camera_id': 17, 'message': 'The browser camera could not connect to the renderer.',
+        })
+
+    asyncio.run(run())
+
+
+def test_browser_camera_decoder_retains_initial_webm_keyframe():
+    ffmpeg = shutil.which('ffmpeg')
+    if not ffmpeg or b' libvpx ' not in subprocess.check_output([ffmpeg, '-hide_banner', '-encoders']):
+        pytest.skip('FFmpeg with the libvpx encoder is needed for the synthetic clip')
+    encoded = subprocess.check_output([
+        ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=30',
+        '-frames:v', '7', '-c:v', 'libvpx', '-g', '120', '-deadline', 'realtime', '-f', 'webm', 'pipe:1',
+    ], timeout=5)
+    with tempfile.TemporaryDirectory(prefix='vc-webm.') as directory:
+        path = Path(directory) / 'camera.sock'
+        url = f'unix://{path}'
+
+        def command(paced=True):
+            return [ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-fflags', 'nobuffer', '-flags', 'low_delay',
+                    '-probesize', '32768', '-analyzeduration', '0', '-use_wallclock_as_timestamps', '1', '-i', url,
+                    '-copyts', '-vsync', '0', '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']
+
+        source = SimpleNamespace(url=url, command=command)
+        camera_listener(source)
+        assert '-listen' in source.command() and 'nobuffer' in source.command() and 'vp8' not in source.command()
+        source = SimpleNamespace(url=url, command=command)
+        camera_listener(source, browser_camera=True)
+        receiver = subprocess.Popen(source.command(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 3
+            while not path.is_socket() and receiver.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.025)
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as feed:
+                feed.settimeout(3)
+                feed.connect(str(path))
+                feed.sendall(encoded)
+                # A browser continues recording. Its first frame must arrive
+                # while the upload socket remains open and has sent one keyframe.
+                readable, _, _ = select.select([receiver.stdout], [], [], 3)
+                assert readable and len(receiver.stdout.read(64 * 64 * 3)) == 64 * 64 * 3
+        finally:
+            if receiver.poll() is None:
+                receiver.terminate()
+            receiver.communicate(timeout=5)
+
+
 async def message(ws, kind):
     async with asyncio.timeout(4):
         while True:
@@ -364,6 +423,107 @@ async def picture(ws, predicate=lambda header: True):
                     image = Image.open(io.BytesIO(body))
                     assert image.size == (1280, 720)
                     return header, image
+
+
+def test_browser_camera_forwarding_and_same_scene_reopens(monkeypatch):
+    async def run(path):
+        profiles = asyncio.Queue()
+        connections = asyncio.Queue()
+        accepted = []
+        original_launch, original_cleanup = PresetProcess.launch, PresetProcess.cleanup
+
+        async def launch(process, config):
+            if process.camera is None:
+                return await original_launch(process, config)
+            process.peers = []
+
+            def connected(reader, writer):
+                accepted.append(writer)
+                process.peers.append(writer)
+                connections.put_nowait(reader)
+
+            process.listener = await asyncio.start_unix_server(connected, path)
+            profiles.put_nowait(config['browser_camera'])
+
+        async def cleanup(process):
+            await asyncio.gather(process.start_task, return_exceptions=True)
+            if hasattr(process, 'listener'):
+                process.listener.close()
+                for writer in process.peers:
+                    writer.close()
+                await process.listener.wait_closed()
+            await original_cleanup(process)
+
+        monkeypatch.setattr(PresetProcess, 'launch', launch)
+        monkeypatch.setattr(PresetProcess, 'cleanup', cleanup)
+        args = SimpleNamespace(source_root=None, camera_socket=path, fake=True, device='cpu', start_timeout=5, limit=30)
+        presets = {'test': {'id': 'test', 'label': 'Synthetic scene'},
+                   'camera': {'id': 'camera', 'label': 'Presenter camera', 'background': 'presenter-camera'}}
+        worker = Worker(args, presets, 'test', 'test-token')
+        app = web.Application()
+        app.router.add_get('/stream', worker.stream)
+        app.on_shutdown.append(worker.shutdown)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        try:
+            await web.TCPSite(runner, '127.0.0.1', 0).start()
+            host, port = runner.addresses[0]
+            async with asyncio.timeout(12), ClientSession() as client:
+                async with client.ws_connect(f'http://{host}:{port}/stream',
+                                             headers={'Authorization': 'Bearer test-token'}) as ws:
+                    ready = await message(ws, 'ready')
+                    assert 'browser_camera' not in ready['presets'][0]
+                    assert ready['presets'][1]['browser_camera'] is True
+                    for scene, camera_id in [('test', 1), ('camera', True), ('camera', 0), ('camera', 2**53)]:
+                        await ws.send_json({'type': 'open', 'preset': scene, 'camera_id': camera_id})
+                        await message(ws, 'input_error')
+                    assert profiles.empty()
+
+                    async def browser_open(camera_id):
+                        await ws.send_json({'type': 'open', 'preset': 'camera', 'camera_id': camera_id})
+                        await message(ws, 'loading')
+                        assert (await message(ws, 'camera_ready'))['camera_id'] == camera_id
+                        assert await profiles.get() is True
+                        return await connections.get()
+
+                    first = await browser_open(1)
+                    payload = b'a' * CAMERA_CHUNK_LIMIT
+                    await ws.send_bytes(payload)
+                    await ws.send_bytes(b'last')
+                    assert await first.readexactly(CAMERA_CHUNK_LIMIT + 4) == payload + b'last'
+                    second = await browser_open(2)
+                    assert await first.read() == b''
+                    await ws.send_bytes(b'webm-new')
+                    assert await second.readexactly(8) == b'webm-new'
+                    await ws.send_json({'type': 'open', 'preset': 'camera'})
+                    await message(ws, 'loading')
+                    assert await profiles.get() is False
+                    assert await second.read() == b''
+                    _, writer = await asyncio.open_unix_connection(path)
+                    peer = await connections.get()
+                    writer.write(b'mpegts')
+                    await writer.drain()
+                    assert await peer.readexactly(6) == b'mpegts'
+                    writer.close()
+                    await writer.wait_closed()
+                    assert await peer.read() == b''
+                    third = await browser_open(3)
+                    await ws.send_json({'type': 'open', 'preset': 'test'})
+                    await message(ws, 'loading')
+                    await message(ws, 'hello')
+                    assert await third.read() == b''
+                    await ws.send_bytes(b'outside-camera')
+                    response = await ws.receive()
+                    while response.type == WSMsgType.BINARY:
+                        response = await ws.receive()
+                    assert response.type == WSMsgType.CLOSE and response.data == 1008
+        finally:
+            for writer in accepted:
+                writer.close()
+            await runner.cleanup()
+
+    with tempfile.TemporaryDirectory(prefix='vc-camera-test.') as directory:
+        asyncio.run(run(Path(directory) / 'camera.sock'))
 
 
 def dot(image, x, y):

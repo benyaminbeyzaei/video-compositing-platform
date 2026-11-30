@@ -8,8 +8,9 @@ const actors = [{ id: 'walker', label: 'Walker' }, { id: 'statue', label: 'Statu
   { id: 'live-actor', label: 'Live actor', requires_selection: true }];
 const scenes = presets.map((preset, index) => ({ ...preset, default_actor: actors[index % 2].id,
   requires_selection: preset.id === 'camera' }));
+const cameraScenes = scenes.map(scene => scene.id === 'camera' ? { ...scene, browser_camera: true } : scene);
 
-function setup(t) {
+function setup(t, { href = 'http://localhost/app/', camera } = {}) {
   const sockets = [], painted = [], decoded = [], frames = [], statuses = [], notices = [], actorLists = [], timers = new Set();
   const canvas = { width: 1280, height: 720, dataset: {},
     getContext: () => ({ drawImage: bitmap => painted.push(bitmap.frame), clearRect() {} }),
@@ -17,9 +18,10 @@ function setup(t) {
   class Socket extends EventTarget {
     static OPEN = 1;
     readyState = 1;
+    bufferedAmount = 0;
     sent = [];
     constructor() { super(); sockets.push(this); }
-    send(message) { this.sent.push(JSON.parse(message)); }
+    send(message) { this.sent.push(typeof message === 'string' ? JSON.parse(message) : message); }
     receive(message) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) })); }
     packet(frame) {
       const bytes = Buffer.concat([Buffer.from(`${JSON.stringify({ frame, placed: true })}\n`), Uint8Array.of(frame)]);
@@ -36,9 +38,10 @@ function setup(t) {
     const [frame] = new Uint8Array(await blob.arrayBuffer());
     return new Promise(resolve => decoded.push({ frame, finish: () => resolve({ frame, width: 1280, height: 720, close() {} }) }));
   };
-  for (const [key, value] of Object.entries({ WebSocket: Socket, location: { href: 'http://localhost/app/' },
+  for (const [key, value] of Object.entries({ WebSocket: Socket, location: { href },
     createImageBitmap: bitmap, setInterval: callback => { timers.add(callback); return callback; },
-    clearInterval: callback => timers.delete(callback) })) {
+    clearInterval: callback => timers.delete(callback),
+    ...(camera && { navigator: { mediaDevices: { getUserMedia: camera.getUserMedia } }, MediaRecorder: camera.Recorder }) })) {
     const before = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { configurable: true, value });
     t.after(() => before ? Object.defineProperty(globalThis, key, before) : delete globalThis[key]);
@@ -47,6 +50,39 @@ function setup(t) {
     onStatus: status => statuses.push(status), onInputError: message => notices.push(message),
     onActors: (offered, selected) => actorLists.push({ offered, selected }) });
   return { client, sockets, canvas, painted, decoded, frames, statuses, notices, actorLists, timers };
+}
+
+function fakeCamera() {
+  const requests = [], recordings = [];
+  class Recorder extends EventTarget {
+    static isTypeSupported(format) { return format === 'video/webm;codecs=vp8'; }
+    state = 'inactive';
+    constructor(stream, settings) {
+      super();
+      this.stream = stream;
+      this.settings = settings;
+      recordings.push(this);
+    }
+    start() { this.state = 'recording'; }
+    stop() { this.state = 'inactive'; this.dispatchEvent(new Event('stop')); }
+    emit(bytes) {
+      const event = new Event('dataavailable');
+      event.data = new Blob([bytes]);
+      this.dispatchEvent(event);
+    }
+  }
+  function getUserMedia(constraints) {
+    return new Promise((resolve, reject) => {
+      requests.push({ constraints, reject, grant: () => {
+        const track = new EventTarget();
+        track.stopped = false;
+        track.stop = () => { track.stopped = true; };
+        resolve({ getTracks: () => [track] });
+        return track;
+      } });
+    });
+  }
+  return { requests, recordings, getUserMedia, Recorder };
 }
 
 test('implicit connections follow the active scene and legacy workers offer a default actor', t => {
@@ -153,6 +189,167 @@ test('live input requires explicit selection after opening a deep link or reconn
   assert.deepEqual(sockets[1].sent, []);
   client.selectPreset('fixed');
   assert.deepEqual(sockets[1].sent, [{ type: 'open', preset: 'fixed' }]);
+  client.destroy();
+});
+
+test('browser camera waits for explicit selection, permission, and matching readiness', async t => {
+  const camera = fakeCamera();
+  const { client, sockets, statuses } = setup(t, { camera });
+  client.connect('camera');
+  const [socket] = sockets;
+  socket.ready('fixed', cameraScenes, { actors });
+  assert.equal(statuses.at(-1).state, 'ready');
+  assert.equal(camera.requests.length, 0);
+  client.startLiveInput();
+  assert.deepEqual(camera.requests[0].constraints, {
+    audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+  });
+  assert.deepEqual(socket.sent, []);
+  const track = camera.requests[0].grant();
+  await settle();
+  const [{ camera_id }] = socket.sent;
+  assert.ok(Number.isSafeInteger(camera_id) && camera_id > 0);
+  assert.deepEqual(socket.sent, [{ type: 'open', preset: 'camera', actor: 'walker', camera_id }]);
+  socket.loading();
+  socket.receive({ type: 'camera_ready', camera_id: camera_id + 1 });
+  assert.equal(camera.recordings.length, 0);
+  socket.receive({ type: 'camera_ready', camera_id });
+  assert.equal(camera.recordings.length, 1);
+  assert.equal(camera.recordings[0].settings.mimeType, 'video/webm;codecs=vp8');
+  const bytes = Uint8Array.from({ length: 65_536 * 2 + 9 }, (_, i) => i % 251);
+  camera.recordings[0].emit(bytes);
+  const chunks = socket.sent.slice(1);
+  assert.deepEqual(chunks.map(chunk => chunk.size), [65_536, 65_536, 9]);
+  assert.deepEqual(new Uint8Array(await new Blob(chunks).arrayBuffer()), bytes);
+  socket.receive({ type: 'camera_error', camera_id: camera_id + 1, message: 'Old error.' });
+  assert.equal(track.stopped, false);
+  socket.receive({ type: 'camera_error', camera_id, message: 'Input closed.' });
+  assert.equal(track.stopped, true);
+  assert.equal(statuses.at(-1).state, 'error');
+  assert.match(statuses.at(-1).message, /Input closed/);
+});
+
+test('returning to the previous scene discards a pending browser camera grant and old hello', async t => {
+  const camera = fakeCamera();
+  const { client, sockets, decoded, statuses } = setup(t, { camera });
+  client.connect();
+  const [socket] = sockets;
+  socket.ready('fixed', cameraScenes, { actors });
+  client.selectPreset('camera');
+  socket.loading();
+  socket.hello('fixed', 'walker');
+  socket.packet(1);
+  await settle();
+  assert.equal(decoded.length, 0);
+  assert.match(statuses.at(-1).message, /camera permission/);
+  client.selectPreset('fixed');
+  const track = camera.requests[0].grant();
+  await settle();
+  assert.equal(track.stopped, true);
+  assert.deepEqual(socket.sent, [
+    { type: 'open', preset: 'fixed', actor: 'walker' },
+    { type: 'open', preset: 'fixed', actor: 'walker' },
+  ]);
+  client.destroy();
+});
+
+test('actor swaps reuse browser permission and invalidate the previous recorder', async t => {
+  const camera = fakeCamera();
+  const { client, sockets } = setup(t, { camera });
+  client.connect('camera');
+  const [socket] = sockets;
+  socket.ready('fixed', cameraScenes, { actors });
+  client.startLiveInput();
+  client.selectActor('statue');
+  assert.equal(camera.requests.length, 1);
+  const track = camera.requests[0].grant();
+  await settle();
+  const first = socket.sent[0];
+  assert.equal(first.actor, 'statue');
+  socket.loading();
+  socket.receive({ type: 'camera_ready', camera_id: first.camera_id });
+  client.selectActor('walker');
+  await settle();
+  const second = socket.sent[1];
+  assert.equal(second.actor, 'walker');
+  assert.ok(second.camera_id > first.camera_id);
+  assert.equal(camera.requests.length, 1);
+  assert.equal(track.stopped, false);
+  assert.equal(camera.recordings[0].state, 'inactive');
+  camera.recordings[0].emit(Uint8Array.of(7, 8));
+  assert.equal(socket.sent.length, 2);
+  socket.loading();
+  socket.receive({ type: 'camera_ready', camera_id: first.camera_id });
+  socket.receive({ type: 'camera_ready', camera_id: second.camera_id });
+  assert.equal(camera.recordings.length, 2);
+  assert.equal(camera.recordings[1].stream, camera.recordings[0].stream);
+  client.disconnect();
+  assert.equal(track.stopped, true);
+  assert.equal(camera.recordings[1].state, 'inactive');
+});
+
+test('browser camera permission denial supports retry and a late grant is stopped on disconnect', async t => {
+  const camera = fakeCamera();
+  const { client, sockets, statuses } = setup(t, { camera });
+  client.connect('camera');
+  const [socket] = sockets;
+  socket.ready('fixed', cameraScenes, { actors });
+  client.startLiveInput();
+  camera.requests[0].reject(new DOMException('Denied', 'NotAllowedError'));
+  await settle();
+  assert.equal(statuses.at(-1).state, 'ready');
+  assert.match(statuses.at(-1).message, /Camera permission was denied.*Start live input/);
+  client.startLiveInput();
+  client.disconnect();
+  const track = camera.requests[1].grant();
+  await settle();
+  assert.equal(track.stopped, true);
+  assert.deepEqual(socket.sent, []);
+});
+
+test('unavailable camera recording explains the limitation without opening the presenter scene', async t => {
+  const camera = fakeCamera();
+  camera.Recorder = undefined;
+  const { client, sockets, statuses } = setup(t, { camera });
+  client.connect('camera');
+  sockets[0].ready('fixed', cameraScenes, { actors });
+  client.startLiveInput();
+  await settle();
+  assert.equal(statuses.at(-1).state, 'ready');
+  assert.match(statuses.at(-1).message, /cannot record a VP8 WebM camera stream/);
+  assert.equal(camera.requests.length, 0);
+  assert.deepEqual(sockets[0].sent, []);
+  client.destroy();
+});
+
+test('browser camera overload stops the stream before any bytes from the queued blob are forwarded', async t => {
+  const camera = fakeCamera();
+  const { client, sockets, statuses } = setup(t, { camera });
+  client.connect('camera');
+  const [socket] = sockets;
+  socket.ready('fixed', cameraScenes, { actors });
+  client.startLiveInput();
+  const track = camera.requests[0].grant();
+  await settle();
+  socket.loading();
+  socket.receive({ type: 'camera_ready', camera_id: socket.sent[0].camera_id });
+  socket.bufferedAmount = 1024 * 1024 - 8;
+  camera.recordings[0].emit(new Uint8Array(16));
+  assert.equal(socket.sent.length, 1);
+  assert.equal(track.stopped, true);
+  assert.equal(camera.recordings[0].state, 'inactive');
+  assert.equal(statuses.at(-1).state, 'error');
+  assert.match(statuses.at(-1).message, /could not keep up.*Reconnect/);
+});
+
+test('external camera opt-out keeps the existing open without browser capture', t => {
+  const camera = fakeCamera();
+  const { client, sockets } = setup(t, { camera, href: 'http://localhost/app/?camera=external#stage/icf/camera' });
+  client.connect('camera');
+  sockets[0].ready('fixed', cameraScenes, { actors });
+  client.startLiveInput();
+  assert.equal(camera.requests.length, 0);
+  assert.deepEqual(sockets[0].sent, [{ type: 'open', preset: 'camera', actor: 'walker' }]);
   client.destroy();
 });
 
