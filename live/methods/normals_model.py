@@ -28,22 +28,25 @@ def open(request):
     global theta, frames, gpu, half, history
     import _normals_gpu as gpu
     info = given_mask.open(request)
-    frames, theta, half = gpu.upload(given_mask.frames), tilt(request), bool(request.get('half', HALF))
-    for _ in range(3):  # warm-up on a plain grey picture, so the first frame does not pay for it
-        gpu.disparity(frames[0] * 0 + 128, half)
+    with gpu.LOCK:
+        frames, theta, half = gpu.upload(given_mask.frames), tilt(request), bool(request.get('half', HALF))
+        for _ in range(3):  # warm-up on a plain grey picture, so the first frame does not pay for it
+            gpu.disparity(frames[0] * 0 + 128, half)
+        gpu.warm(frames, lambda rgba: gpu.pack(rgba, gpu.to_world(gpu.from_depth(gpu.disparity(rgba, half), rgba[..., 3]), theta)))
     history = deque(maxlen=int(request.get('window', WINDOW)))
     return {**info, 'panels': ['colour', 'alpha', 'normals'], 'half': half}
 
 
 def step(t, keys):
     rgba = frames[int(t * FPS) % len(frames)]
-    a = time.perf_counter()
-    disp = gpu.disparity(rgba, half)
-    gpu.sync()
-    b = time.perf_counter()
-    n = gpu.to_world(gpu.running_mean(history, gpu.from_depth(disp, rgba[..., 3]), rgba[..., 3]), theta)
-    gpu.sync()
-    c = time.perf_counter()
-    picture = gpu.pack(rgba, n)
+    with gpu.LOCK:
+        a = time.perf_counter()
+        disp = gpu.disparity(rgba, half)
+        gpu.sync()
+        b = time.perf_counter()
+        n = gpu.to_world(gpu.running_mean(history, gpu.from_depth(disp, rgba[..., 3]), rgba[..., 3]), theta)
+        gpu.sync()
+        c = time.perf_counter()
+        picture = gpu.pack(rgba, n)
     ms = lambda x, y: round((y - x) * 1000, 2)
     return picture, {'model_ms': ms(a, b), 'normals_ms': ms(b, c), 'pack_ms': ms(c, time.perf_counter())}

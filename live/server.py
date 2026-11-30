@@ -17,7 +17,7 @@ serves, with the token as "Authorization: Bearer <token>":
                 {"frame", "sent", "key_t", "timings"}, a newline, then a JPEG (encode()).
 It exits after --idle seconds without a client and after --limit seconds in all.
 """
-import argparse, asyncio, hmac, importlib.util, inspect, io, json, os, re, secrets, socket, subprocess, sys, time
+import argparse, asyncio, hmac, importlib.util, inspect, io, json, os, platform, re, secrets, socket, subprocess, sys, time
 from pathlib import Path
 
 import numpy as np
@@ -85,6 +85,8 @@ def gpu_name():
             return out.stdout.strip().splitlines()[0]
     except (OSError, subprocess.TimeoutExpired):
         pass
+    if sys.platform == 'darwin' and platform.machine() == 'arm64':  # the normals methods use it (methods/_normals_gpu.py)
+        return f'Apple GPU ({socket.gethostname()})'
     return f'CPU ({socket.gethostname()})'
 
 
