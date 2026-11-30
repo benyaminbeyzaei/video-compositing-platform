@@ -261,7 +261,7 @@ def camera_figures():
     jpeg(walk, 'eval-walk.jpg')
 
 
-HARDER = {'park-movers-v1': 100, 'park-dolly-v1': 140, 'park-pullback-v1': 140}  # each clip and the frame shown
+HARDER = {'park-movers-v1': 100}  # each clip and the frame shown (the moving-camera clips are not in the story)
 
 
 def harder_figures(config='camera-moge2'):
@@ -321,7 +321,7 @@ def movers_figure():
     both.paste(tiles[1], (tiles[0].width + 12, 0))
     jpeg(both, 'movers-compare.jpg')
     article = (ROOT / 'app' / 'article.html').read_text()
-    for clip in ('park-movers-v1', 'park-dolly-v1', 'park-pullback-v1'):  # the share of moving pixels the text quotes
+    for clip in ('park-movers-v1',):  # the share of moving pixels the text quotes
         share = result('depthpro-dav2')['cases'][f'{clip} from videos']['movers']['measured']['pixel_share']
         same(json.loads((DATA / 'runs' / 'depthpro-dav2' / clip / 'movers' / 'movers.json').read_text())['measured']['pixel_share'],
              share, f'{clip}, moving pixels share')

@@ -120,9 +120,13 @@ button:hover, .button:hover { border-color: var(--muted); }
 button:active:not(:disabled), .button:active { transform: scale(0.97); }  /* feedback on press, not on release */
 .primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .primary:hover { border-color: var(--accent); }
-.primary[aria-disabled="true"] { background: var(--surface); border-color: var(--line); color: var(--muted); font-weight: 400; pointer-events: none; }
 button[aria-pressed="true"], .versions [aria-current="page"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
-button:disabled { color: var(--muted); cursor: default; border-color: var(--line); }
+/* An unavailable control looks the same whatever kind it is: quiet text on the page's surface, never on the accent */
+button:disabled, button:disabled:hover, .button[aria-disabled="true"], .primary[aria-disabled="true"] {
+  background: var(--surface); border-color: var(--line); color: var(--muted); font-weight: 400; cursor: default;
+}
+.button[aria-disabled="true"], .primary[aria-disabled="true"] { pointer-events: none; }
+button.link:disabled { background: none; color: var(--muted); text-decoration: none; }
 .buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .versions { display: inline-flex; border: var(--rule); border-radius: var(--radius); overflow: hidden; }
 .versions > * { border: 0; border-radius: 0; padding-inline: var(--space-2); }
