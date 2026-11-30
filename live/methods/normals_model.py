@@ -7,6 +7,7 @@ from collections import deque
 import given_mask  # live/server.py puts live/methods/ and prep/ on the path
 from normals_inflate import tilt
 
+TITLE = 'Surface directions from a depth model'
 VERSION = 2
 KIND = 'object_layer'
 FPS = 30

@@ -1,26 +1,33 @@
-"""A live GPU session (live/README.md): one batch job runs live/server.py on a cluster GPU, reached through an SSH port forward.
+"""A live session (live/README.md): live/server.py runs in an environment, the cluster (one batch job on a GPU, reached
+through an SSH port forward) or this machine, and the website's back end (tools/serve.py) talks to it.
 
-    .venv/bin/python tools/live_session.py start [--minutes 30] [--local] [--bg <name>]
+    .venv/bin/python tools/live_session.py start [--env cluster|local] [--minutes 30] [--bg <name>]
     .venv/bin/python tools/live_session.py status
     .venv/bin/python tools/live_session.py stop
+    .venv/bin/python tools/live_session.py environments
 
-start submits the job (live/session.sbatch) with the helper and ssh host from runtimes.local.json ("cluster": {"helper",
-"ssh_host", "live_tier"}: "paid", the default, or "free"), waits until it runs and connects; --local runs live/server.py on this machine's CPU instead, the same in every
-other way. --bg <name> (a background as in the page's bg= address) copies its files for the methods (copy_background).
-The session's facts go to data/live/session.json, its token to data/live/token (readable only by you).
+The cluster is described in runtimes.local.json (runtimes.example.json): "cluster": {"ssh_host", "dir", "run", "setup",
+"live_tier": "paid" or "free", "sbatch": {"paid": [sbatch options], "free": [...]}}. Everyone uses their own login: the
+ssh host is an alias in their own ~/.ssh/config, and nothing here ever sees a password. --env local runs the same
+program on this machine ("local": {"python"} names the Python with torch, default prep/.venv/bin/python). --bg <name>
+(a background as in the page's bg= address) copies its files for the methods (copy_background). The session's facts go
+to data/live/session.json, its token to data/live/token (readable only by you); VC_LIVE_DIR moves both.
 """
 import argparse, json, os, shutil, signal, socket, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LIVE = ROOT / 'data' / 'live'
-SESSION, TOKEN = LIVE / 'session.json', LIVE / 'token'
+LIVE = Path(os.environ.get('VC_LIVE_DIR', ROOT / 'data' / 'live'))
+SESSION, TOKEN, START_LOG = LIVE / 'session.json', LIVE / 'token', LIVE / 'start.log'
 IDLE_S = 600
-RUN = 'live'  # the run's name on the cluster: ~/vc/runs/live
-STATES = ('none', 'queued', 'running', 'connected', 'ended')
-# The free tier: any lab member's GPUs, lent while idle. A higher-priority job can bump a session there at any time; the job
-# is never requeued (live/session.sbatch: --no-requeue), so it ends and status says why.
+STATES = ('none', 'starting', 'queued', 'running', 'connected', 'ended')
+# sbatch options per tier, unless runtimes.local.json's "sbatch" gives its own. The free tier: any lab member's GPUs, lent
+# while idle. A higher-priority job can bump a session there at any time; the job is never requeued
+# (live/session.sbatch: --no-requeue), so it ends and status says why.
 TIERS = {'paid': [], 'free': ['--partition=ICF-Free', '--account=research', '--qos=research']}
+# One connection carries every call (ControlMaster): a login host may lock out an address that opens many in a row.
+SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ControlMaster=auto', '-o', 'ControlPersist=10m',
+       '-o', f"ControlPath={Path.home() / '.ssh' / 'vc-%C'}"]
 
 
 def read():
@@ -39,21 +46,88 @@ def write_token(token):
         f.write(token)
 
 
+def settings():
+    f = ROOT / 'runtimes.local.json'
+    return json.loads(f.read_text()) if f.exists() else {}
+
+
 def runtime():
-    conf = json.loads((ROOT / 'runtimes.local.json').read_text())['cluster']
-    if 'ssh_host' not in conf:
-        sys.exit('runtimes.local.json: "cluster" has no "ssh_host" (see runtimes.example.json)')
-    tier = conf.get('live_tier', 'paid')
-    if tier not in TIERS:
-        sys.exit(f'runtimes.local.json: "live_tier" is "paid" or "free", not "{tier}"')
-    return ROOT / conf['helper'], conf['ssh_host'], tier
+    """The cluster's settings from runtimes.local.json, with the defaults filled in."""
+    conf = settings().get('cluster')
+    if not conf or 'ssh_host' not in conf:
+        raise RuntimeError('runtimes.local.json has no "cluster" with an "ssh_host" (copy runtimes.example.json and fill it in)')
+    conf = {'dir': 'vc', 'run': 'live', 'live_tier': 'paid', 'setup': 'source ~/vc/envs/prep/bin/activate', **conf}
+    conf['sbatch'] = {**TIERS, **conf.get('sbatch', {})}
+    if conf['live_tier'] not in conf['sbatch']:
+        raise RuntimeError(f'runtimes.local.json: "live_tier" is one of {", ".join(conf["sbatch"])}, not "{conf["live_tier"]}"')
+    return conf
 
 
-def helper(*args):
-    out = subprocess.run([str(runtime()[0]), *args], capture_output=True, text=True, cwd=ROOT)
+def helper(cmd, *args):
+    """The three things done on the cluster, over the user's own ssh login: run <shell command> on the login host;
+    sync <folder> to the run's folder there; submit <script> [sbatch options] from the run's folder. Returns the output."""
+    c = runtime()
+    host, run = c['ssh_host'], f"{c['dir']}/runs/{c['run']}"
+    if cmd == 'run':
+        argv = [*SSH, host, ' '.join(args)]
+    elif cmd == 'sync':  # what the job made (its logs, the linked models) is excluded, so --delete leaves it alone
+        subprocess.run([*SSH, host, f'mkdir -p {run}'], check=True, capture_output=True)
+        argv = ['rsync', '-az', '--delete', '--exclude=__pycache__', '--exclude=*.out', '--exclude=/data/models',
+                '-e', ' '.join(SSH), f'{args[0]}/', f'{host}:{run}/']
+    elif cmd == 'submit':
+        script = Path(args[0])
+        argv = [*SSH, host, f"cd {run}/{script.parent} && sbatch --parsable {' '.join(args[1:])} {script.name}"]
+    out = subprocess.run(argv, capture_output=True, text=True, cwd=ROOT)
     if out.returncode:
-        raise RuntimeError(f'{runtime()[0].name} {args[0]} failed: {out.stderr.strip()[-500:]}')
+        raise RuntimeError(f'{cmd} on the cluster failed: {out.stderr.strip()[-500:]}')
     return out.stdout.strip()
+
+
+def local_python():
+    """The Python that runs live/server.py on this machine: the one with torch when there is one."""
+    named = settings().get('local', {}).get('python')
+    prep = ROOT / 'prep' / '.venv' / 'bin' / 'python'
+    return str(ROOT / named) if named else str(prep) if prep.exists() else sys.executable
+
+
+listed = {}  # local_methods' last answer: {"at", "methods"}
+
+
+def local_methods(max_age=30):
+    """live/server.py's list_methods as the Python of a local session sees it (its packages count, not this one's)."""
+    if time.time() - listed.get('at', 0) > max_age:
+        out = subprocess.run([local_python(), 'live/server.py', '--list'], capture_output=True, text=True, cwd=ROOT)
+        listed.update(at=time.time(), methods=json.loads(out.stdout) if out.returncode == 0 else [])
+    return [dict(m) for m in listed['methods']]
+
+
+checked = {}  # the cluster login's last check: {"at", "ok", "detail"}
+
+
+def environments(fresh=False):
+    """Where a session can run: [{"id", "title", "ready", "detail", "fix"}]. The cluster is ready when its settings are
+    there and its ssh login answers; this machine always is. The login is asked at most once a minute while it answers
+    and once in ten minutes while it does not (a login host may lock out an address that keeps failing), or now with
+    `fresh` (the page's "check again")."""
+    try:
+        gpu = subprocess.run(['nvidia-smi', '--query-gpu=name', '--format=csv,noheader'], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        gpu = ''
+    local = {'id': 'local', 'title': 'This machine', 'ready': True, 'fix': '',
+             'detail': gpu.splitlines()[0] if gpu else 'No NVIDIA GPU: the models run on the CPU, slowly.'}
+    cluster = {'id': 'cluster', 'title': 'Cluster', 'ready': False, 'detail': '', 'fix': ''}
+    try:
+        c = runtime()
+    except RuntimeError as e:
+        return [{**cluster, 'detail': str(e), 'fix': 'cp runtimes.example.json runtimes.local.json'}, local]
+    if fresh or time.time() - checked.get('at', 0) > (60 if checked.get('ok') else 600):
+        out = subprocess.run([*SSH, c['ssh_host'], 'hostname'], capture_output=True, text=True)
+        checked.update(at=time.time(), ok=out.returncode == 0, detail=(out.stdout if out.returncode == 0 else out.stderr).strip().splitlines()[-1:])
+    cluster['title'] = f"Cluster ({c['ssh_host']}, {c['live_tier']} tier)"
+    if checked['ok']:
+        return [{**cluster, 'ready': True, 'detail': f"Logged in: {' '.join(checked['detail'])}"}, local]
+    return [{**cluster, 'detail': f"The login does not answer: {' '.join(checked['detail']) or 'no reason given'}",
+             'fix': c.get('login', f"ssh {c['ssh_host']}")}, local]
 
 
 def health(s, timeout=2):
@@ -106,6 +180,11 @@ def status(s=None, max_age=0):
     if s['mode'] == 'local':
         gone = not alive(s.get('pid'))
         state = 'running'
+    elif not s.get('job'):  # start is still copying the files and submitting
+        if alive(s.get('starter_pid')):
+            return {**s, 'state': 'starting'}
+        log = START_LOG.read_text().strip().splitlines() if START_LOG.exists() else []
+        return {**end(s, f"the start failed: {log[-1] if log else 'no reason given'}"), 'state': 'ended'}
     else:
         js = job_state(s['job'], max_age)
         if js is None:  # no answer: keep what was last known, never call it ended
@@ -187,6 +266,19 @@ def start(minutes, local, bg=None):
     if not 1 <= minutes <= 120:
         sys.exit('--minutes: 1 to 120')
     TOKEN.unlink(missing_ok=True)
+    try:
+        connect(minutes, local, bg)
+    except (RuntimeError, OSError, subprocess.CalledProcessError) as e:  # the website shows the reason
+        if (s := read()) and not s.get('ended'):
+            if s.get('job'):
+                helper('run', f"scancel {s['job']}")
+            elif alive(s.get('pid')):
+                os.kill(s['pid'], signal.SIGTERM)
+            end(s, f'the start failed: {e}')
+        sys.exit(f'the start failed: {e}')
+
+
+def connect(minutes, local, bg):
     if local:
         info_dir = LIVE / 'local'
         shutil.rmtree(info_dir, ignore_errors=True)
@@ -194,11 +286,11 @@ def start(minutes, local, bg=None):
         if bg:
             copy_background(bg, info_dir / 'background')
         log = (info_dir / 'server.log').open('w')
-        p = subprocess.Popen([sys.executable, 'live/server.py', '--info-dir', str(info_dir), '--idle', str(IDLE_S),
+        p = subprocess.Popen([local_python(), 'live/server.py', '--info-dir', str(info_dir), '--idle', str(IDLE_S),
                               '--limit', str(minutes * 60), '--background', str(info_dir / 'background')], cwd=ROOT, stdout=log, stderr=log, start_new_session=True)
         s = {'mode': 'local', 'pid': p.pid, 'minutes': minutes, 'submitted': time.time()}
         write(s)
-        info = json.loads(wait_for(lambda: (info_dir / 'info.json').exists() and (info_dir / 'info.json').read_text(), 30, 'the program'))
+        info = json.loads(wait_for(lambda: (info_dir / 'info.json').exists() and (info_dir / 'info.json').read_text(), 60, 'the program'))
         write_token((info_dir / 'token').read_text())
         s.update(node=info['host'], port=info['port'], local_port=info['port'])
     else:
@@ -212,10 +304,14 @@ def start(minutes, local, bg=None):
 
 
 def start_cluster(minutes, bg=None):
-    _, ssh_host, tier = runtime()
+    c = runtime()
+    ssh_host, tier = c['ssh_host'], c['live_tier']
+    write({'mode': 'cluster', 'tier': tier, 'minutes': minutes, 'submitted': time.time(), 'starter_pid': os.getpid()})
     copy = LIVE / 'run'  # the job's copy: the program, the normals stage's code and the clips' object frames
     shutil.rmtree(copy, ignore_errors=True)
-    shutil.copytree(ROOT / 'live', copy / 'live', ignore=shutil.ignore_patterns('__pycache__'))
+    # symlinks stay links: live/compositor/source/data points at the models, which are on the cluster already (tools/setup.py)
+    shutil.copytree(ROOT / 'live', copy / 'live', symlinks=True, ignore=shutil.ignore_patterns('__pycache__'))
+    (copy / 'live' / 'env.sh').write_text(c['setup'] + '\n')  # live/session.sbatch sources it
     shutil.copytree(ROOT / 'prep' / 'normals', copy / 'prep' / 'normals', ignore=shutil.ignore_patterns('__pycache__'))
     for f in ('prep/models.py', 'prep/contract.py', 'tools/make_sheet.py'):  # what prep/normals imports (the normals_* methods)
         (copy / f).parent.mkdir(exist_ok=True)
@@ -225,25 +321,24 @@ def start_cluster(minutes, bg=None):
         shutil.copy(folder.parent / 'clip.json', copy / folder.parent.relative_to(ROOT))
     if bg:  # live/session.sbatch passes data/live/background, from the copy's root
         copy_background(bg, copy / 'data' / 'live' / 'background')
-    helper('sync', RUN, str(copy))
-    job = helper('submit', RUN, 'live/session.sbatch', f'--time={minutes}', *TIERS[tier]).splitlines()[-1]
+    helper('sync', str(copy))
+    job = helper('submit', 'live/session.sbatch', f'--time={minutes}', *c['sbatch'][tier]).splitlines()[-1]
     s = {'mode': 'cluster', 'tier': tier, 'job': job, 'minutes': minutes, 'submitted': time.time(), 'state': 'queued'}
     write(s)
     print(f'job {job} submitted ({tier} tier); waiting for a GPU (Ctrl+C leaves it queued: status, stop)')
     last = None
     while (js := job_state(job)) != 'RUNNING':
         if js not in (None, 'PENDING'):
-            end(s, f'the job ended before it ran ({js})')
-            sys.exit(f'job {job} ended before it ran ({js}): see ~/vc/runs/{RUN}/live/live-{job}.out')
+            raise RuntimeError(f"job {job} ended before it ran ({js}): see ~/{c['dir']}/runs/{c['run']}/live/live-{job}.out")
         if js and js != last:
             print(f'{time.strftime("%H:%M:%S")} {js}', flush=True)
             last = js
         time.sleep(15)
-    info_dir = f'~/vc/live/{job}'
-    info = json.loads(wait_for(lambda: helper('run', f'cat {info_dir}/info.json 2>/dev/null || true'), 120, 'the program on the node'))
+    info_dir = f"~/{c['dir']}/live/{job}"
+    info = json.loads(wait_for(lambda: helper('run', f'cat {info_dir}/info.json 2>/dev/null || true'), 300, 'the program on the node'))
     write_token(helper('run', f'cat {info_dir}/token'))
     local_port = free_port()
-    tunnel = subprocess.Popen(['ssh', '-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes',
+    tunnel = subprocess.Popen(['ssh', '-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-o', 'ControlPath=none',
                                '-L', f"127.0.0.1:{local_port}:{info['host']}:{info['port']}", ssh_host],
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     s.update(node=info['host'], port=info['port'], local_port=local_port, tunnel_pid=tunnel.pid, state='running')
@@ -259,8 +354,10 @@ def stop():
     if s['mode'] == 'local':
         if alive(s.get('pid')):
             os.kill(s['pid'], signal.SIGTERM)
-    else:
+    elif s.get('job'):
         helper('run', f"scancel {s['job']}")
+    elif alive(s.get('starter_pid')):  # still starting: nothing is submitted yet
+        os.kill(s['starter_pid'], signal.SIGTERM)
     end(s, 'stopped')
     print(f"stopped {s.get('job') or 'the local program'}")
 
@@ -270,13 +367,18 @@ def main():
     sub = p.add_subparsers(dest='cmd', required=True)
     a = sub.add_parser('start')
     a.add_argument('--minutes', type=int, default=30, help='time limit, 1 to 120 (default 30)')
-    a.add_argument('--local', action='store_true', help="run the program on this machine's CPU")
+    a.add_argument('--env', choices=('cluster', 'local'), default='cluster', help='where the program runs (default cluster)')
+    a.add_argument('--local', action='store_true', help='the same as --env local')
     a.add_argument('--bg', help="copy this background's files for the methods (a name as in the page's bg= address)")
     sub.add_parser('status')
     sub.add_parser('stop')
+    sub.add_parser('environments')
     args = p.parse_args()
     if args.cmd == 'start':
-        start(args.minutes, args.local, args.bg)
+        start(args.minutes, args.local or args.env == 'local', args.bg)
+    elif args.cmd == 'environments':
+        for e in environments():
+            print(f"{e['id']}: {'ready' if e['ready'] else 'not ready'}. {e['detail']}" + (f" Try: {e['fix']}" if e['fix'] else ''))
     elif args.cmd == 'stop':
         stop()
     else:

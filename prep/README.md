@@ -5,7 +5,7 @@
 | Side | Stage | What it makes | Methods |
 |---|---|---|---|
 | background | `plate` | clean plate, atlas video with frame code, size, frame rate, frame count, camera motion | `median` |
-| background | `camera` | focal length, principal point, height, tilt, confidence, the single estimates, warnings | `sky_and_depth`; `moge2`, `geocalib`, `depthpro2` (cluster only: Cluster methods, below) |
+| background | `camera` | focal length, principal point, height, tilt, confidence, the single estimates, warnings | `sky_and_depth`; `moge2`, `geocalib`, `depthpro2`, `vjepa_head` (cluster only: Cluster methods, below) |
 | background | `light` | gain per frame and channel | `ground_ratio` |
 | background | `movers` | things that move, per frame, with the ground row where each touches the ground; or "none" | `auto` (default), `none`, `frame_diff` |
 | background | `rows` | ground row per pixel, for going behind things without a camera | `depth_models`; `depthpro2` (cluster only: Cluster methods, below) |
@@ -112,23 +112,25 @@ These methods cannot be installed on the development laptop (installing from sou
 |---|---|---|---|---|
 | `camera-moge2` | camera `moge2`: `sky_and_depth` with MoGe-2's metric depth and focal length (`intrinsics[0, 0]` is in image widths) in DepthPro's place | Microsoft MoGe-2, `Ruicheng/moge-2-vitl` (param `model`; also `-vitl-normal`, `-vitb-normal`, `-vits-normal`), `github.com/microsoft/MoGe` at commit `74fbce05` | code MIT (DINOv2 part Apache 2.0); weights MIT (model cards) | 1.31 GB (`model.pt`) |
 | `camera-geocalib` | camera `geocalib`: focal length and gravity from one picture; tilt and roll from gravity, height not measured, so a stated 1.6 m (`scale_source`: `default 1.6 m (GeoCalib gives no height)`), the only constant any camera method uses; a horizon below the picture (no ground in view) is kept with a warning (VERSION 3; VERSION 2 of plan 034 put a level camera there); confidence high when the gravity uncertainty is at most 1 deg and the focal length's at most 10 % (guessed limits) | GeoCalib `pinhole` weights (param `weights`: `pinhole` or `distorted`), `github.com/cvg/GeoCalib` tag v1.0 | code Apache-2.0; weights CC-BY-4.0 | 110 MB (`geocalib-pinhole.tar` in `$TORCH_HOME/hub/geocalib/`) |
+| `camera-vjepa` | camera `vjepa_head` (plan 050): a frozen V-JEPA 2.1 video model reads every 8th frame of the plate's `atlas.mp4` (two clips of 16 such frames, the first and the last), a small head turns its features into the horizon, roll, focal length and camera height, averaged over the two clips; adapted from a teammate's standalone compositor; the head was trained on rendered street scenes only; roll is kept in `estimates` and warned about above 2 deg, not used; a picture that is not 16:9 is seen as its centre 16:9 crop; confidence high when the two clips' horizons are within 10 px, h in 0.3 to 7 m and the tilt in -5 to 40 deg (the head's training range; guessed limits). Also runs on the laptop's CPU with the weights in `data/weights/torch/` | V-JEPA 2.1 ViT-B/16 (86.8 M parameters, frozen) plus a 0.93 M-parameter head, `github.com/facebookresearch/vjepa2` at commit `204698b` | code MIT; weights listed in that repository (Meta's V-JEPA 2 model cards say MIT); the head (`prep/camera/vjepa/head.pt`) has no stated licence | 1.66 GB checkpoint (`vjepa2_1_vitb_dist_vitG_384.pt` in `$TORCH_HOME/hub/checkpoints/`, code in `$TORCH_HOME/vjepa2`), plus the 3.9 MB `head.pt` in the repository |
 | `depthpro2` | camera, rows and depth `depthpro2`: `sky_and_depth`, `depth_models` and `agree` with Depth Pro 2 in DepthPro's place (shadow and gbuffer keep DepthPro) | Apple Depth Pro 2, size `depthpro2-l` (param `size`; also `-s`, `-b`, `-h`), `github.com/apple-aiml-research/ml-depth-pro-2` at commit `aa389cbb` | code: the repository's `LICENSE` (Apple); weights: Apple Machine Learning Research Model licence, research only, non-commercial (fits this university project) | 1.34 GB + 94 MB field-of-view estimator, from Apple's CDN into `$TORCH_HOME/hub/checkpoints/` (the presets do not load the Hub repos `apple/DepthPro2-L` and `-focal`) |
 
-**Against depthpro-dav2** (`tools/evaluate.py --compare depthpro-dav2 <config>`, bench v3, plan 036: every method's own camera, all model stages on one NVIDIA L40S; lower is better except the order score; plan 047 removed the other scores from the table and the result files; bold: the best of the three configs scored on every background):
+**Against depthpro-dav2** (`tools/evaluate.py --compare depthpro-dav2 <config>`, bench v3, plan 036: every method's own camera, all model stages on one NVIDIA L40S; lower is better except the order score; plan 047 removed the other scores from the table and the result files; bold: the best of the configs scored on every background; camera-vjepa from plan 050, on the free tier's L40S):
 
-| score | default | camera-moge2 | camera-geocalib | depthpro2 |
-|---|---|---|---|---|
-| camera.horizon_px | **13.14** | 13.67 | 8.47 \* | 23.04 |
-| camera.tilt_deg | 2.54 | **1.35** | 1.89 \* | 2.12 |
-| camera.f_pct | 38.14 | **11.19** | 25.76 \* | 43.15 |
-| camera.walk_px | 146.6 | **55.7** | 88.2 \* | 150.3 |
-| end_to_end.box | **7.49** | 7.65 | 7.75 | 8.19 |
-| rows.order_pct (stills) | 94.4 | same | same | not scored |
+| score | default | camera-moge2 | camera-geocalib | depthpro2 | camera-vjepa |
+|---|---|---|---|---|---|
+| camera.horizon_px | **13.14** | 13.67 | 8.47 \* | 23.04 | 34.92 |
+| camera.tilt_deg | 2.54 | **1.35** | 1.89 \* | 2.12 | 1.99 |
+| camera.f_pct | 38.14 | 11.19 | 25.76 \* | 43.15 | **7.74** |
+| camera.walk_px | 146.6 | 55.7 | 88.2 \* | 150.3 | **55.1** |
+| end_to_end.box | 7.49 | 7.65 | 7.75 | 8.19 | **6.71** |
+| rows.order_pct (stills) | 94.4 | same | same | not scored | same |
 
 - **depth-fit** (not in the table) equals depthpro-dav2 in every camera and hiding score; it differs in the depth on the stills (order 90.5 % against 94.1, edge 23.5 px against 4.4) and in the final picture of park-dolly-v1 (box 5.95 against 6.82).
 - **The default's own camera** is worse than the standard camera it used to fall back to: on park its focal length is 2174 (true 1244, 75 % off), where the old 55 deg start happened to give 1229. Its height on the three lawns is 0.01 to 0.07 m (true 1.6 m): the plane fit sees the lawn as a floor just below the lens. The lawn cases have no object, so the final picture does not show it.
 - **Depth Pro 2**'s 1.5 % of plan 034 came from the field-of-view clamp: on the lawns it estimates a focal length of about 2200 (a 32 deg view, outside 35 to 80), which the clamp replaced by 55 deg, close to the truth. Without it the focal length is 43 % off and the height on the lawns 0.3 m. The final picture is about even with the default's (box 8.19 against 7.49, steadier). Its depth on the stills is not scored: the stills' model outputs live in `data/prepared/`.
 - **MoGe-2** now gives the best camera over all eight backgrounds (focal length 11.2 %, walk 56 px), a slightly worse horizon, and two extra visibility flips on park; box 7.65.
+- **V-JEPA head** (plan 050): the best focal length (7.7 % off) and walk (55 px) of all configs, a slightly better tilt than the default, and the worst horizon: on every background it puts the horizon too high, by 5 to 67 px. Its height is 1.5 to 1.9 times the truth on the parks and meadow and 0.25 to 0.36 times on the lawns (`h_ratio`; the walk score does not see absolute height). Roll is under 0.4 deg everywhere, so no roll warning. Every camera came out `high` (the guessed limits separate nothing here). Every background was made, the lawns too (unlike GeoCalib, the horizon stays in the picture); box 6.71. The head was trained on rendered street scenes only, and nothing was tuned. On the laptop's CPU (FP32) its numbers match the GPU's (FP16 autocast) within 0.3 px of focal length and 0.01 m of height on park-v1.
 - **GeoCalib** (\* its camera scores are over park, meadow and the three clips where things move, the others' over eight backgrounds): on the three lawns its own camera looks about 33 deg up (no vertical lines to find gravity from), so the horizon is below the picture and there is no ground; the shadow stage then fails (`np.interp`: empty sample points), the lawn runs cannot be made, and its result file records the three cases as failed. On park and meadow its pictures are made: park f 1640, tilt 7.6 deg (true 1244, 10 deg); box 7.75, the steadiest of the four with MoGe-2 and Depth Pro 2.
 
 **GPU costs** (from the records, NVIDIA L40S; seconds are the stage process's wall time, so the first stage of a kind on a fresh node includes about 1 minute of loading torch and the weights from the network home, the second number):
@@ -139,6 +141,7 @@ These methods cannot be installed on the development laptop (installing from sou
 | camera `moge2` | 20 to 58 | | 2910, 3756 | not installable |
 | camera `geocalib` | 5 to 34 | | 501, 626 to 1170 | not installable |
 | camera `depthpro2` | 10 to 41 | | 2952, 4630 | not installable |
+| camera `vjepa_head` (V-JEPA 2.1 ViT-B and head, two clips) | 84 to 445 | | 549, 1260 | 45 to 70 (14 cores, FP32) |
 | rows `depthpro2` (with DAV2 Large) | 7 to 50 | | 1846, 2946 | not installable |
 | rows `depth_models` (models from the job's cache) | 1 to 3 | | none | 1.6 to 18 |
 | matte `birefnet` (30 frames) | 17 to 61 | 0.55 to 2.04 | none (ONNX), 15812 | 533 s, 17.8 per frame |

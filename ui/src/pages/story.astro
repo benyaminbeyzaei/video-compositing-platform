@@ -1,0 +1,49 @@
+---
+// The story article, shown in this front end's look. Its text and pictures stay where they are (app/article.html,
+// app/article/): the build reads the article's <main> and points its pictures and links at the back end's addresses.
+import { readFileSync } from "node:fs"
+import Layout from "@/layouts/main.astro"
+import "@/styles/story.css"
+
+const base = import.meta.env.BASE_URL
+const page = readFileSync("../app/article.html", "utf8") // the build runs in ui/
+const article = page
+  .slice(
+    page.indexOf('<main class="story">') + '<main class="story">'.length,
+    page.indexOf("</main>")
+  )
+  .replaceAll('="article/', '="/app/article/')
+  .replace(/href="index\.html#stage[^"]*"/g, `href="${base}/#prepared"`)
+  .replaceAll('href="index.html#', 'href="/app/index.html#')
+const views = [
+  ["truth", "Ground truth"],
+  ["prepared", "Prepared"],
+  ["object", "Live object"],
+  ["frames", "Live frames"],
+  ["connections", "Connections"],
+]
+---
+
+<Layout>
+  <div class="mx-auto flex min-h-svh max-w-6xl flex-col gap-6 p-4 md:p-6">
+    <nav class="flex flex-wrap items-center gap-1 border-b pb-3 text-sm">
+      <span class="mr-3 font-semibold">Compositing studio</span>
+      {views.map(([id, title]) => (
+        <a
+          href={`${base}/#${id}`}
+          class="rounded-full px-3 py-1 text-muted-foreground hover:text-foreground"
+        >
+          {title}
+        </a>
+      ))}
+      <a
+        href={`${base}/story/`}
+        aria-current="page"
+        class="rounded-full bg-secondary px-3 py-1 text-foreground"
+      >
+        Story
+      </a>
+    </nav>
+    <main class="story" set:html={article} />
+  </div>
+</Layout>

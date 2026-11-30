@@ -5,6 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 
+TITLE = 'The true mask (no model)'
 VERSION = 1
 KIND = 'object_layer'
 FPS = 30

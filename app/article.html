@@ -10,11 +10,17 @@
 </head>
 <body>
 <header class="bar">
-  <a class="brand" href="index.html#library">Compositing studio</a>
-  <nav aria-label="Views">
+  <a class="brand" href="index.html#truth">Compositing studio</a>
+  <nav aria-label="Stages">
+    <a href="index.html#truth">Ground truth</a>
+    <a href="index.html#prepared">Prepared</a>
+    <a href="index.html#object">Live object</a>
+    <a href="index.html#frames">Live frames</a>
+    <a href="index.html#connections">Connections</a>
+  </nav>
+  <nav class="more" aria-label="More">
     <a href="index.html#library">Library</a>
     <a href="index.html#configs">Configs</a>
-    <a href="index.html#stage">Stage</a>
     <a href="article.html" aria-current="page">Story</a>
   </nav>
 </header>
@@ -23,8 +29,14 @@
 <!-- Every number below comes from a result file (results/*.v3.json), a run's files in data/runs/, live/README.md (the live GPU runtime), or a plan's Result section. The pictures are made by tools/build_article.py, which checks every number it draws against the result files. -->
 <h1>How we put a fox into a park video</h1>
 <p class="lead muted">A walk through this project with one example: two plain videos go in, a fox walks around a park in the
-browser, live, with its shadow and behind the tree. What each step does, why it is there, how we measure it, and how a GPU
-can compute part of it live, frame by frame.</p>
+browser, live, with its shadow and behind the tree. What each step does, why it is there, how we measure it, how a GPU
+can compute part of it live, frame by frame, and how a second real-time approach, built on V-JEPA, now runs in the same
+website.</p>
+
+<p class="callout"><b>New: a second real-time approach.</b> A teammate's V-JEPA compositor, which makes every finished frame
+live from one video model and small trained heads, now runs in the same website beside ours. The platform was reshaped into
+four stages, one back end and one session so that it fits as a single method file.
+<a href="#vjepa">Read section 9</a></p>
 
 <nav class="toc card-box" aria-label="Contents">
   <h2>Contents</h2>
@@ -37,6 +49,7 @@ can compute part of it live, frame by frame.</p>
     <li><a href="#evaluation">How the evaluation works, in pictures</a></li>
     <li><a href="#moving">When things move: three harder clips</a></li>
     <li><a href="#realtime">Real time on a GPU</a></li>
+    <li><a href="#vjepa">A second real-time approach: V-JEPA makes the whole frame</a></li>
   </ol>
 </nav>
 
@@ -104,6 +117,25 @@ in order:</p>
       <li><a href="#s-final">The page</a> puts them together, live</li>
     </ol>
 </div>
+<h3>What each stage gives, and what it is used for</h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Stage</th><th scope="col">What it gives</th><th scope="col">Used for</th><th scope="col">Ways to do it</th></tr></thead>
+<tbody>
+<tr><th scope="row">Clean plate</th><td>a still picture of the empty scene</td><td>the input of the other stages</td><td>1</td></tr>
+<tr><th scope="row">Camera</th><td>focal length, tilt, height</td><td>the object's size and position; where the ground is, for the shadow</td><td>5: sky and Depth Pro, GeoCalib, MoGe-2, a V-JEPA head, Depth Pro 2</td></tr>
+<tr><th scope="row">Light</th><td>brightness per frame</td><td>the object follows the scene's light over time</td><td>1</td></tr>
+<tr><th scope="row">Moving things</th><td>what moves, frame by frame</td><td>hiding behind things that move</td><td>1 (or off)</td></tr>
+<tr><th scope="row">Ground rows</th><td>for every pixel, how far along the ground it is</td><td>hiding behind things</td><td>2: Depth Pro with Depth Anything V2, Depth Pro 2</td></tr>
+<tr><th scope="row">Depth</th><td>distance in metres per pixel</td><td>hiding, where the ground rows cannot be used</td><td>3: two models agreeing, one model fitted to the ground, Depth Pro 2</td></tr>
+<tr><th scope="row">Shadow</th><td>the sun's direction, the shadow's darkness</td><td>the object's cast shadow</td><td>1</td></tr>
+<tr><th scope="row">Surface directions (background)</th><td>depth and surface directions</td><td>relighting the background when the light is turned</td><td>1</td></tr>
+<tr><th scope="row">Cut-out (object)</th><td>the object without its backdrop</td><td>everything drawn of the object</td><td>1</td></tr>
+<tr><th scope="row">Surface directions (object)</th><td>which way each bit of the object faces</td><td>shading the object by the light</td><td>2: from the mask, from a depth model</td></tr>
+</tbody></table></div>
+<p>The shadow needs the camera and the shadow stage, not the depth picture; depth and ground rows are only for hiding. A
+<b>config</b> is a recipe that names one way for every stage. Most configs change a single stage of the first one: three change
+only the camera, one only the depth, and one (Depth Pro 2) the camera, the ground rows and the depth.</p>
+
 <p>Below, each stage with what it produced on the park. All of it is the output of the config <a href="index.html#configs/depthpro-dav2">Depth Pro + Depth Anything V2</a>,
 the one the other configs build on; the same pictures, for every background and object, are in the website's
 <a href="index.html#process/bg/depthpro-dav2.park-v1">Library</a>.</p>
@@ -509,8 +541,115 @@ message takes 4.3 ms there and back from the laptop to the GPU node (median).</p
 <h3>What is not built</h3>
 <ul>
   <li><b>The background, computed live.</b> Every background stage still runs ahead (assumption 1).</li>
-  <li><b>A teammate's approach as a "frame" method.</b> The path for methods that send finished frames exists and is tested,
-  but no real method uses it yet.</li>
+  <li><b>A teammate's approach as a "frame" method</b> was not built when this section was written. It is now:
+  <a href="#vjepa">section 9</a>.</li>
+</ul>
+</section>
+
+<section id="vjepa">
+<h2>9. A second real-time approach: V-JEPA makes the whole frame</h2>
+<p><b>The contribution in one sentence:</b> the website now runs two different real-time approaches side by side, ours, where
+the browser composes prepared layers, and a teammate's, where one video model and small trained heads make every finished
+frame live, and the second one was added as a single method file, without changing the first.</p>
+
+<h3>What the V-JEPA approach does</h3>
+<p>Guolong built it as a program of its own; here it runs unchanged inside our live program. Nothing about the background is
+prepared ahead. For every frame:</p>
+<ol>
+  <li>A frozen video model, <b>V-JEPA 2.1</b> (the small ViT-B version), reads the background frame once.</li>
+  <li>Small trained <b>heads</b> turn its features into what our preparation stages work out ahead: the camera, what hides
+  the object, and the scene's light (the sun and the sky).</li>
+  <li>The object is placed, and <b>DINOv3-B</b>, a second frozen model, reads that rough picture; a shared head gives depth,
+  surface directions and materials.</li>
+  <li>The renderer relights the object, casts its shadow on the ground and blends the final picture, 1280 × 720.</li>
+</ol>
+<figure><img src="article/vjepa-frame.jpg" alt="A street with trees and houses; a small walking figure stands on the road with its shadow" loading="lazy" width="1280" height="720">
+<figcaption><b>One frame made this way</b>, on the laptop: the walker is placed by the estimated camera, relit by the
+estimated light, and casts a shadow. The street scene and the walker are the approach's own demo clips; its heads were
+trained on rendered street scenes.</figcaption></figure>
+
+<p>So the stages of <a href="#stages">section 3</a> have no files here. Camera, hiding, light, shadow, and the depth and surface
+directions used for relighting are all estimated by the models while the video plays, once per frame, and nothing is saved.
+Only the cut-out is not: the object still comes with its mask.</p>
+
+<h3>The two approaches, side by side</h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"></th><th scope="col">Ours (sections 1 to 8)</th><th scope="col">V-JEPA (this section)</th></tr></thead>
+<tbody>
+<tr><th scope="row">The background</th><td>prepared once, ahead, by a config</td><td>read live, every frame</td></tr>
+<tr><th scope="row">Who makes the final picture</th><td>the browser's shader</td><td>the program on the GPU</td></tr>
+<tr><th scope="row">A key press</th><td>acts at once in the browser</td><td>travels to the GPU; the next frame shows it</td></tr>
+<tr><th scope="row">What travels down</th><td>nothing, or the object's layers</td><td>the finished frame</td></tr>
+<tr><th scope="row">Models at run time</th><td>none, or one small one for the object</td><td>two frozen encoders and several heads</td></tr>
+</tbody></table></div>
+
+<h3>How the platform was shaped to hold both</h3>
+<p>The two approaches differ in one thing only: <b>where the layers of the picture come from, and who composes them</b>. So the
+website became four stages that answer exactly that, and the client got two modes.</p>
+<figure class="diagram">
+<svg viewBox="0 0 360 430" role="img" aria-labelledby="plat-title">
+  <title id="plat-title">The stages of the website use one of two client modes, compose or frame. Both talk to one back end on
+  the laptop, which owns one session. The session runs the live program on a cluster GPU or on this machine, and the program
+  runs object methods and frame methods.</title>
+  <g><rect x="20" y="8" width="320" height="58" rx="8"/>
+    <text x="180" y="31">The website: four stages and Connections</text>
+    <text class="sub" x="180" y="51">shows what the back end says; decides nothing</text></g>
+  <line x1="100" y1="68" x2="100" y2="96" marker-end="url(#tip)"/>
+  <line x1="260" y1="68" x2="260" y2="96" marker-end="url(#tip)"/>
+  <g><rect x="20" y="100" width="155" height="58" rx="8"/>
+    <text x="97" y="123">Compose mode</text>
+    <text class="sub" x="97" y="143">the shader: stages 1 to 3</text></g>
+  <g><rect x="185" y="100" width="155" height="58" rx="8"/>
+    <text x="262" y="123">Frame mode</text>
+    <text class="sub" x="262" y="143">shows frames: stage 4</text></g>
+  <line x1="100" y1="160" x2="100" y2="188" marker-end="url(#tip)"/>
+  <line x1="260" y1="160" x2="260" y2="188" marker-end="url(#tip)"/>
+  <g><rect x="20" y="192" width="320" height="58" rx="8"/>
+    <text x="180" y="215">The back end: tools/serve.py</text>
+    <text class="sub" x="180" y="235">catalogue, environments, the session, the relay</text></g>
+  <line x1="180" y1="252" x2="180" y2="280" marker-end="url(#tip)"/>
+  <g><rect x="20" y="284" width="320" height="58" rx="8"/>
+    <text x="180" y="307">One session: live/server.py</text>
+    <text class="sub" x="180" y="327">on a cluster GPU, or on this machine</text></g>
+  <line x1="100" y1="344" x2="100" y2="364" marker-end="url(#tip)"/>
+  <line x1="260" y1="344" x2="260" y2="364" marker-end="url(#tip)"/>
+  <g><rect x="20" y="368" width="155" height="54" rx="8"/>
+    <text x="97" y="390">Object methods</text>
+    <text class="sub" x="97" y="409">send the object's layers</text></g>
+  <g><rect x="185" y="368" width="155" height="54" rx="8"/>
+    <text x="262" y="390">Frame methods</text>
+    <text class="sub" x="262" y="409">V-JEPA: send whole frames</text></g>
+</svg>
+<figcaption>One back end, one session and one channel serve both approaches; only the client's mode and the method's kind differ.</figcaption></figure>
+<ul class="spaced">
+  <li><b>Four stages.</b> Ground truth (Blender's exact data), Prepared (a config's run; the background's config and the
+  object's may differ), Live object (a method streams the object, the browser composes) and Live frames (a method makes the
+  whole frame). The first three use the shader of section 3; the fourth only shows pictures.</li>
+  <li><b>A back end the client depends on.</b> It answers what is on the disk, where a session can run, and what state the
+  session and each method are in. The page never guesses: a method whose model files are missing is listed as such, with
+  the file names.</li>
+  <li><b>A session started from the website</b>, on the cluster with each person's own login or on the machine itself. The
+  command of section 8 still works; a Connections page now does the same with a button.</li>
+  <li><b>One method contract with four small additions.</b> A method may say what it is missing (<code>check</code>), what
+  the user may pick (<code>choices</code>: here the scene and the foreground actor), take events besides keys
+  (<code>event</code>: a click to place the object, a size step), and be told when the stream ends (<code>close</code>).
+  With these, the V-JEPA approach is one file, <code>live/methods/vjepa_compositor.py</code>, that starts the teammate's
+  renderer and passes input down and frames up.</li>
+  <li><b>One set-up command.</b> <code>tools/setup.py</code> fetches a starter set (four backgrounds, three objects, every
+  config's run of them, and the V-JEPA approach's models), checks every file against its checksum and reports what is ready.</li>
+</ul>
+
+<h3>What we know and what we do not</h3>
+<ul>
+  <li><b>It runs end to end from the website</b>: picking the scene and the actor, walking with the keys, placing with a
+  click. This was checked in a clean copy of the project set up only from the starter set.</li>
+  <li><b>Its speed on a GPU is not measured by us yet.</b> On the laptop's processor a frame takes a few seconds, so there it
+  shows that the path works, not that it is live. The approach is built for a GPU; the cluster run is still to be done.</li>
+  <li><b>It plays its own scenes.</b> Our park and lawn are not offered in this stage yet: its heads were trained on street
+  scenes, and used as a preparation method on our clips its camera head put the horizon too high (5 to 67 px), although
+  its focal length was the best of our configs.</li>
+  <li><b>The object's place belongs to the method here</b>, not to the browser as in our approach, so a key press is only
+  seen in the next frame that arrives.</li>
 </ul>
 </section>
 
@@ -521,7 +660,8 @@ message takes 4.3 ms there and back from the laptop to the GPU node (median).</p
 <a href="https://github.com/apple-aiml-research/ml-depth-pro-2">Apple Depth Pro 2</a>,
 <a href="https://github.com/DepthAnything/Depth-Anything-V2">Depth Anything V2</a> (<a href="https://arxiv.org/abs/2406.09414">paper</a>),
 <a href="https://github.com/microsoft/MoGe">MoGe-2</a> (<a href="https://arxiv.org/abs/2507.02546">paper</a>),
-<a href="https://github.com/cvg/GeoCalib">GeoCalib</a> (<a href="https://arxiv.org/abs/2409.06704">paper</a>).
+<a href="https://github.com/cvg/GeoCalib">GeoCalib</a> (<a href="https://arxiv.org/abs/2409.06704">paper</a>),
+<a href="https://github.com/facebookresearch/vjepa2">V-JEPA 2</a>, <a href="https://github.com/facebookresearch/dinov3">DINOv3</a>.
 Tools: <a href="https://www.blender.org/">Blender</a>, <a href="https://www.khronos.org/webgl/">WebGL 2</a>,
 <a href="https://onnxruntime.ai/">ONNX Runtime</a> (runs BiRefNet), <a href="https://pytorch.org/">PyTorch</a> (runs the depth
 models), <a href="https://ffmpeg.org/">FFmpeg</a>. Some of the model weights are for non-commercial or research use only; the licences are

@@ -14,6 +14,14 @@ export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}" TORCH_HOME="${TORCH_HOME:-
 # prep/requirements.txt pins the CPU builds of torch from PyTorch's CPU index. Here the same versions come from PyPI,
 # whose Linux wheels carry CUDA, and onnxruntime is left out for onnxruntime-gpu (prep/requirements-cluster.txt).
 sed -e '/^--/d' -e 's/+cpu//' -e '/^onnxruntime==/d' prep/requirements.txt > "$ENV/requirements-gpu.txt"
+# LIVE_ONLY=1 (tools/setup.py --cluster): only what the live methods need, not the cluster-only preparation methods.
+if [ -n "${LIVE_ONLY:-}" ]; then
+    "$ENV/bin/pip" install -r "$ENV/requirements-gpu.txt"
+    "$ENV/bin/python" -c "import torch, cv2; print('torch', torch.__version__, 'cuda', torch.version.cuda, 'opencv', cv2.__version__)"
+    "$ENV/bin/hf" download depth-anything/Depth-Anything-V2-Small-hf > /dev/null  # live/methods/normals_model.py
+    echo "environment $ENV ready for the live methods"
+    exit 0
+fi
 "$ENV/bin/pip" install -r "$ENV/requirements-gpu.txt" -r prep/requirements-cluster.txt
 "$ENV/bin/python" -c "import torch; print('torch', torch.__version__, 'cuda', torch.version.cuda)"
 
@@ -36,4 +44,10 @@ done
 mkdir -p "$TORCH_HOME/hub/geocalib"
 [ -e "$TORCH_HOME/hub/geocalib/pinhole.tar" ] || curl -fL -o "$TORCH_HOME/hub/geocalib/pinhole.tar" \
     https://github.com/cvg/GeoCalib/releases/download/v1.0/geocalib-pinhole.tar
+# The V-JEPA camera head (prep/camera/vjepa_head.py): the official code at a pinned commit and the ViT-B checkpoint (1.66 GB)
+V="$TORCH_HOME/vjepa2" CK="$TORCH_HOME/hub/checkpoints/vjepa2_1_vitb_dist_vitG_384.pt"
+[ -d "$V" ] || git clone https://github.com/facebookresearch/vjepa2 "$V"
+git -C "$V" checkout -q 204698b45b3712590f06245fbfba32d3be539812
+[ -e "$CK" ] || curl -fL -o "$CK" https://dl.fbaipublicfiles.com/vjepa2/vjepa2_1_vitb_dist_vitG_384.pt
+echo "848a77c33cc9e6649ed2119c9bea1e2c569bcdab9539ff3e7c02ccc2959ddf4d  $CK" | sha256sum -c -
 echo "environment $ENV ready; weights in $HF_HOME and $TORCH_HOME"

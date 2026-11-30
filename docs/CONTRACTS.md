@@ -42,7 +42,11 @@ Check: every key, `plate.png` of `width` x `height`, `atlas.mp4` of `atlas.width
 Methods: `sky_and_depth`; `moge2`, `depthpro2` (the same with MoGe-2 or Depth Pro 2 in DepthPro's place: their
 estimates are keyed `moge2_plane`, `moge2_line` or `depthpro2_plane`, `depthpro2_line`; params `model` or `size`) and
 `geocalib` (estimates: `geocalib` `{f, up, gravity_uncertainty, focal_uncertainty, theta_deg, roll_deg, horizon_v}`;
-param `weights`), the last three cluster only. Inputs: `plate`. Params: `cache` (default `<out>/cache`).
+param `weights`) and `vjepa_head` (a frozen V-JEPA video model and a trained head read the plate's `atlas.mp4`, with
+`plate.json`; estimates: `vjepa_head` `{y, y_per_clip, roll_deg, horizon_v, model_view, step, clip_starts}`: the head's
+four numbers `[(v0 - H/2) / H, roll in rad, log(f / H), log h]` averaged and per clip, `model_view` `[x0, y0, w, h]` the
+plate's part the model saw, `step` the frame step, `clip_starts` in kept frames; no params; `cache` ignored), the last
+four cluster only. Inputs: `plate`. Params: `cache` (default `<out>/cache`).
 
 | Output | Format |
 |---|---|

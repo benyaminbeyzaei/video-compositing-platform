@@ -6,6 +6,7 @@ from pathlib import Path
 
 import given_mask  # live/server.py puts live/methods/ and prep/ on the path
 
+TITLE = 'Surface directions from the mask'
 VERSION = 2
 KIND = 'object_layer'
 FPS = 30

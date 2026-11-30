@@ -1,10 +1,21 @@
-// The Stage: the existing live page (web/, ?embed=1) in a frame, with labelled controls. The controls send the page's
-// own keys into the frame (same origin) and read back the `state` messages the page posts. An object streamed from a GPU
-// method (live/README.md) loads the frame with ?live=gpu:<method>.
-import { esc, url, find, selection, choose, chooseConfig, configOf, configOptions, visible, runName, versionLabel, missingText,
-  getCatalog, gpuTitle, intro, commandBox } from './app.js';
-import { live as liveStatus, START } from './live.js';
+// The three composing stages (the browser's shader composes, web/): Ground truth, Prepared and Live object. They are one
+// view with different pickers: the existing live page (web/, ?embed=1) in a frame, with labelled controls. The controls
+// send the page's own keys into the frame (same origin) and read back the `state` messages the page posts. An object
+// streamed from a live method (live/README.md) loads the frame with ?live=gpu:<method>. Live frames is app/frames.js.
+import { esc, url, find, selection, choose, configOf, getCatalog, intro, BASE } from './app.js';
+import { live as liveStatus } from './live.js';
 import { verdict } from './configs.js';
+
+// What each stage offers: which versions of a background and of an object, or (obj: null) a live method as the object.
+export const MODES = {
+  truth: { title: 'Ground truth', lead: 'Blender’s own data for a rendered scene: the exact camera, depth, light and cut-out. Nothing here is estimated, so this is what every method is compared with.',
+           bg: v => v.kind === 'exact', obj: v => v.kind === 'exact' },
+  prepared: { title: 'Prepared', lead: 'A config prepared each background and each object once, from a plain video. Pick a background and an object, each with the config that made it; the two configs may differ.',
+              bg: v => v.kind === 'estimated', obj: v => v.kind === 'estimated' },
+  object: { title: 'Live object', lead: 'A method running in the session makes the object picture by picture and streams it; the browser composes it on a background, so moving it stays instant.',
+            bg: () => true, obj: null },
+};
+let mode = 'prepared';
 
 let frame = null, state = {}, beforePlain = { shadow: null, mask: null, occlusion: null, light: null };  // beforePlain: the four switches as they were before Plain composite
 let loadedKey = null, keepPlace = null;  // what the frame was loaded with; the place to restore after a reload
@@ -21,39 +32,50 @@ function key(type, code, shiftKey = false) {
 const press = code => { key('keydown', code); key('keyup', code); };
 const held = (code, on) => document.querySelector(`.pad [data-hold="${code}"]`)?.classList.toggle('held', on);  // the key looks pressed
 
-const isGpu = name => !!name?.startsWith('gpu:');  // a live method on a GPU (live/README.md), streamed through tools/serve.py
+const isGpu = name => !!name?.startsWith('gpu:');  // a live method (live/README.md), streamed through tools/serve.py
 const frameObj = () => isGpu(selection.obj) ? 'live' : selection.obj;
 const frameKey = () => isGpu(selection.obj) ? selection.obj : 'prepared';
+const SHELF = { bg: 'backgrounds', obj: 'objects' };
+const opt = (value, label, chosen, disabled = false) =>
+  `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}${disabled ? ' disabled' : ''}>${esc(label)}</option>`;
+const madeBy = v => v.kind === 'exact' ? 'Blender (ground truth)' : v.config ? configOf(v.config).title : 'An earlier preparation';
 
-// Options for a config: rendered and older versions, and the config's run of each video (or a note that it is missing).
-function options(shelf, chosen) {
-  const catalog = getCatalog();
-  const opt = (value, label) => `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}>${esc(label)}</option>`;
-  const html = catalog[shelf === 'bg' ? 'backgrounds' : 'objects'].flatMap(item => {
-    const list = visible(item), several = list.length > 1 || item.video;
-    const rows = list.map(v => opt(v.name, `${item.title}${several ? ` (${versionLabel(v)})` : ''}`));
-    if (item.video && !list.some(v => v.config)) rows.push(opt(runName(item), `${item.title} (from video, not prepared yet)`));
-    return rows;
-  }).join('');
-  if (shelf === 'bg') return html;
-  return html + gpuGroup(chosen);
-}
-// The GPU methods, enabled only while a session is connected (app/live.js).
-function gpuGroup(chosen) {
-  const on = liveStatus.state === 'connected', methods = liveStatus.methods ?? [];
-  const rows = methods.map(m => `<option value="gpu:${esc(m.name)}"${on ? '' : ' disabled'}${'gpu:' + m.name === chosen ? ' selected' : ''}>${
-    esc(gpuTitle('gpu:' + m.name))}${m.kind === 'frame' ? ', whole frames' : ''}</option>`).join('');
-  return `<optgroup label="Online (GPU)${on ? '' : ': no session connected'}">${rows || '<option disabled>No GPU session</option>'}</optgroup>`;
-}
+// The items of a shelf this stage offers, each with the versions it offers: only what is on the disk (/api/catalog).
+const offered = shelf => getCatalog()[SHELF[shelf]].map(item => ({ item, versions: item.versions.filter(MODES[mode][shelf]) }))
+  .filter(o => o.versions.length);
+// The live methods that make an object, and why one cannot be picked now ('' when it can).
+const methods = () => (liveStatus.methods ?? []).filter(m => m.kind === 'object_layer');
+const blocked = m => liveStatus.state !== 'connected' ? 'no session is connected' : m.state === 'ready' ? '' : m.detail || m.state;
 
-// A background and an object are always chosen: the first of each until something else is picked.
+// A background and an object are always chosen: what was chosen if this stage offers it, else the same item's version
+// by the base config, else the first.
 function normalize() {
-  const catalog = getCatalog();
-  selection.bg ??= catalog.backgrounds[0].versions[0].name;
-  if (!isGpu(selection.obj) && !find('obj', selection.obj)) selection.obj = catalog.objects[0].versions[0].name;
-  choose('obj', selection.obj);
+  for (const shelf of ['bg', 'obj']) {
+    if (shelf === 'obj' && !MODES[mode].obj) {
+      if (!methods().some(m => 'gpu:' + m.name === selection.obj)) selection.obj = methods().length ? 'gpu:' + methods()[0].name : null;
+      continue;
+    }
+    const list = offered(shelf);
+    if (!list.length) { selection[shelf] = null; continue; }
+    if (list.some(o => o.versions.some(v => v.name === selection[shelf]))) continue;
+    const same = list.find(o => o.item === find(shelf, selection[shelf])?.item) ?? list[0];
+    selection[shelf] = (same.versions.find(v => v.config === BASE) ?? same.versions[0]).name;
+  }
+  choose('bg', selection.bg);
 }
-const writeHash = () => history.replaceState(null, '', `#stage/${selection.bg}/${selection.obj}/${selection.config}`);
+// The two lists of a shelf: the item, and (when it has several versions here) the config that made it.
+function pickers(shelf) {
+  const list = offered(shelf), mine = list.find(o => o.versions.some(v => v.name === selection[shelf]));
+  document.getElementById(`pick-${shelf}`).innerHTML = list.map(o => opt(o.item.id, o.item.title, mine?.item.id)).join('');
+  const by = document.getElementById(`by-${shelf}`);
+  by.innerHTML = (mine?.versions ?? []).map(v => opt(v.name, madeBy(v), selection[shelf])).join('');
+  by.closest('label').hidden = mode === 'truth';
+}
+function methodPicker() {
+  document.getElementById('pick-method').innerHTML = methods().map(m =>
+    opt('gpu:' + m.name, m.title + (blocked(m) ? ` (${blocked(m)})` : ''), selection.obj)).join('') || '<option disabled selected>No live method</option>';
+}
+const writeHash = () => history.replaceState(null, '', `#${mode}/${selection.bg}/${selection.obj}`);
 const SWITCHES = [  // [id, label, hint, hint when the switch cannot act on this pair]; Light shows the first three, Show the rest
   ['shadow', 'Shadow', '', ''],
   ['light', 'Light changes from the video', 'Off: the first frame’s light throughout.', 'The light in this clip is steady.'],
@@ -75,20 +97,22 @@ function referenceFor(bgName, objName) {
   return b?.v?.reference && b.item.reference_object === objName ? b.v.reference : null;
 }
 
-export function renderStage(main) {
+export function renderStage(main, stage) {
+  mode = stage;
+  const live = !MODES[mode].obj;
   normalize();
-  choose('bg', selection.bg);
   writeHash();
   state = {};
   loadedKey = null;
   want = onScreen = phase = null;
   awaitLoad = loaded = false;
-  main.innerHTML = `${intro('Stage', 'One config’s background and object together, live: walk the object, turn the light and switch what is shown.')}
+  main.innerHTML = `${intro(MODES[mode].title, MODES[mode].lead)}
   <div class="stage"><div>
   <div class="pickers">
-    <label class="field">Config<select id="pick-config">${configOptions(selection.config)}</select></label>
-    <label class="field">Background<select id="pick-bg">${options('bg', selection.bg)}</select></label>
-    <label class="field">Object<select id="pick-obj">${options('obj', selection.obj)}</select></label>
+    <label class="field">Background<select id="pick-bg"></select></label>
+    <label class="field">Background made by<select id="by-bg"></select></label>
+    ${live ? '<label class="field">Object made live by<select id="pick-method"></select></label>'
+      : '<label class="field">Object<select id="pick-obj"></select></label><label class="field">Object made by<select id="by-obj"></select></label>'}
   </div>
   <p class="onscreen" id="onscreen" role="status"></p>
   <div class="screens" id="screens">
@@ -98,7 +122,6 @@ export function renderStage(main) {
       <figcaption>Reference: Blender’s render, on its own walk</figcaption></figure>
   </div>
   <div class="status" aria-live="polite"><p class="alert" id="error" hidden></p><p class="pos" id="pos">Loading the scene…</p><p class="small" id="gpu-stats" hidden></p><p class="small" id="gpu-steps" hidden></p><p class="muted" id="estimated"></p></div>
-  <div class="small muted" id="gpu-start" hidden><p>Objects streamed from a GPU need a session. Start one from the repository root:</p>${commandBox(START)}</div>
   <p class="small cost" id="cost"></p>
 </div>
 <div class="panel">
@@ -136,9 +159,15 @@ export function renderStage(main) {
   frame.addEventListener('load', () => { loaded = true; });
   apply();
 
-  main.querySelector('#pick-config').addEventListener('change', e => { chooseConfig(e.target.value); apply(); });
-  main.querySelector('#pick-bg').addEventListener('change', e => { choose('bg', e.target.value); apply(); });
-  main.querySelector('#pick-obj').addEventListener('change', e => { choose('obj', e.target.value); apply(); });
+  for (const shelf of live ? ['bg'] : ['bg', 'obj']) {  // a new item: its version by the config chosen before, else its first
+    main.querySelector(`#pick-${shelf}`).addEventListener('change', e => {
+      const o = offered(shelf).find(x => x.item.id === e.target.value), before = find(shelf, selection[shelf])?.v?.config;
+      choose(shelf, (o.versions.find(v => v.config === before) ?? o.versions[0]).name);
+      apply();
+    });
+    main.querySelector(`#by-${shelf}`).addEventListener('change', e => { choose(shelf, e.target.value); apply(); });
+  }
+  main.querySelector('#pick-method')?.addEventListener('change', e => { choose('obj', e.target.value); apply(); });
   main.querySelectorAll('[data-press]').forEach(b => b.addEventListener('click', () => press(b.dataset.press)));
   main.querySelectorAll('[data-hold]').forEach(b => {  // held: keydown until the pointer lets go; a keyboard click moves a short step
     const up = () => { key('keyup', b.dataset.hold); held(b.dataset.hold, false); };
@@ -166,25 +195,29 @@ export function renderStage(main) {
 }
 
 // After any pick: the lists and the cost line follow; the frame switches in place, or reloads (keeping the object's place)
-// when a GPU source comes or goes; a missing run shows a notice instead.
+// when a live source comes or goes; a stage that cannot show anything says why instead.
 function apply() {
   normalize();
   writeHash();
   document.getElementById('saved').hidden = true;
-  for (const shelf of ['bg', 'obj']) document.getElementById(`pick-${shelf}`).innerHTML = options(shelf, selection[shelf]);
-  document.getElementById('pick-config').value = selection.config;
-  const c = configOf(selection.config);
-  document.getElementById('cost').innerHTML = `<b>${esc(c.title)}</b>: ${verdict(c, true)} <a href="#configs/${esc(c.name)}">Details</a>`;
+  pickers('bg');
+  if (MODES[mode].obj) pickers('obj'); else methodPicker();
+  const c = find('bg', selection.bg)?.v?.config;
+  document.getElementById('cost').innerHTML = c ? `<b>${esc(configOf(c).title)}</b>: ${verdict(configOf(c), true)} <a href="#configs/${esc(c)}">Details</a>` : '';
   showReference();
-  const b = find('bg', selection.bg), o = isGpu(selection.obj) ? null : find('obj', selection.obj);
-  const notice = document.getElementById('notice');
-  notice.hidden = false;
+  const notice = document.getElementById('notice'), m = methods().find(x => 'gpu:' + x.name === selection.obj);
+  const why = !selection.bg ? `Nothing to show here yet: no ${mode === 'truth' ? 'rendered scene' : 'prepared background'} is on this machine. <code>tools/setup.py</code> fetches the starter set.`
+    : MODES[mode].obj && !selection.obj ? 'No object for this stage is on this machine yet.'
+    : !MODES[mode].obj && (!m || blocked(m)) ? `This stage needs a running session${m && liveStatus.state === 'connected' ? `, and “${esc(m.title)}” cannot run in it: ${esc(blocked(m))}` : ''}. <a href="#connections">Open Connections</a>` : '';
+  notice.hidden = !why;
+  notice.innerHTML = why ? `<p>${why}</p>` : '';
   const n = ++switchNo;
   want = phase = null;
   showOnScreen();
-  if (b && !b.v) return void (notice.innerHTML = missingText('bg', b.item));
-  if (o && !o.v) return void (notice.innerHTML = missingText('obj', o.item));
-  notice.hidden = true;
+  if (why) {
+    if (loadedKey) { frame.src = 'about:blank'; loadedKey = null; }  // a stream that cannot run is closed
+    return;
+  }
   want = { bg: selection.bg, obj: frameObj() };
   phase = 'loading';
   showOnScreen();
@@ -209,9 +242,9 @@ function settle(pair) {  // the frame finished the switch: it shows `pair` (null
 }
 
 function describe(shelf, name) {  // a clip in plain words, with the config that made it
-  if (name === 'live') return `${gpuTitle(selection.obj)}, streamed from the GPU`;
+  if (name === 'live') return `the object made live by “${methods().find(m => 'gpu:' + m.name === selection.obj)?.title ?? selection.obj}”`;
   const f = find(shelf, name);
-  return f?.v ? `${f.item.title} (${f.v.config ? `made by “${configOf(f.v.config).title}”` : versionLabel(f.v)})` : name;
+  return f?.v ? `${f.item.title} (${madeBy(f.v)})` : name;
 }
 const pairText = p => `${describe('obj', p.obj)} on ${describe('bg', p.bg)}`;
 
@@ -323,14 +356,12 @@ function update(s) {
   }
 }
 
-// The session came or went: the Online entries follow; a GPU source without a session shows the start command.
+// The session came or went, or a method finished loading: the Live object stage follows.
 let lastGpu = null;
 addEventListener('livestatus', () => {
-  const pick = document.getElementById('pick-obj');
-  if (!pick) return;
-  const key = `${liveStatus.state === 'connected'}|${(liveStatus.methods ?? []).map(m => m.name)}`;
-  if (key !== lastGpu) { lastGpu = key; pick.innerHTML = options('obj', selection.obj); }
-  document.getElementById('gpu-start').hidden = !['none', 'ended'].includes(liveStatus.state);
+  if (!document.getElementById('pick-method')) return;
+  const key = `${liveStatus.state}|${methods().map(m => m.name + m.state)}`;
+  if (key !== lastGpu) { lastGpu = key; apply(); }
 });
 
 // A key held while the window loses focus never sends its keyup here; the page clears held keys on blur.

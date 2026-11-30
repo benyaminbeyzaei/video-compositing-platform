@@ -2,6 +2,13 @@
 
 One command gets a GPU on the cluster that stays connected for a while (plan 042). A program on it, `live/server.py`, runs one **live method** and sends its pictures frame by frame; the website's back end `tools/serve.py` relays them to the page, which composes them live. The first method needs no model: it measures the path itself. Plan 043 adds the first two that compute something per frame: the object's surface directions (normals), so the page lights the streamed object per surface.
 
+**The platform around it** (the four stages, the back end's API, the Connections page that starts and stops a session on the cluster or on this machine, and the V-JEPA compositor that makes whole frames): [`../docs/PLATFORM.md`](../docs/PLATFORM.md). This file keeps the details of the program, the method contract and the measurements. What changed with the platform:
+
+- A session is started from the website's Connections page (`POST /api/session`) or, as before, by `tools/live_session.py start`; `--env local` is the older `--local`. The cluster is reached with the settings in `runtimes.local.json` alone (`ssh_host`, `dir`, `run`, `setup`, `live_tier`, `sbatch`): no helper script.
+- A method may also offer `TITLE`, `check()` (what is missing on this machine), `choices()` (what the page may pick), `event(message)` (a click or size step from frame mode) and `close()`. `step` may return `None` (nothing new), ready JPEG `bytes`, and `timings['meta']`, a dict that goes into the picture's header.
+- `/health` lists every method with its state; frame mode has its own page, `web/frame/`, which the Live frames stage embeds.
+- `vjepa_compositor` (frame): Guolong's renderer in `live/compositor/`, described in `docs/PLATFORM.md`.
+
 ```
 browser (app/, web/live/remote.js)
    │  WebSocket /api/live/stream, same origin
