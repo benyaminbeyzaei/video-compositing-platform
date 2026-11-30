@@ -1,7 +1,7 @@
 # The normals stage's calculation (prep/normals/) in torch, for the live methods normals_model and normals_inflate: the
 # same steps on the GPU, so a frame goes up once (when the method opens) and its picture comes down once, packed for the
 # JPEG. Checked against the CPU versions on the same frames in prep/test_live_normals.py. Not a method (the leading _).
-import math
+import contextlib, math, threading
 from functools import cache
 
 import torch
@@ -10,7 +10,11 @@ import torch.nn.functional as F
 from normals import INSIDE, INTERIOR
 from normals.model import DAV2_SMALL
 
-DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
+# An NVIDIA GPU first (the cluster), else Apple's (a Mac, torch's "mps"), else the CPU.
+DEVICE = 'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
+# Held by a method's open and step. Apple's GPU crashes when two threads use it at once, and live/server.py does not wait
+# for the step in flight when the page opens another method; an NVIDIA GPU takes both, so nothing is held there.
+LOCK = threading.Lock() if DEVICE == 'mps' else contextlib.nullcontext()
 SIZE = 518  # the model's input: Depth Anything's processor makes a 512 px square 518 px (a multiple of 14)
 MEAN = torch.tensor([0.485, 0.456, 0.406], device=DEVICE)[:, None, None]
 STD = torch.tensor([0.229, 0.224, 0.225], device=DEVICE)[:, None, None]
@@ -135,3 +139,15 @@ def sync():
     """Waits for the GPU, so a timing covers its work (kernels run asynchronously)."""
     if DEVICE == 'cuda':
         torch.cuda.synchronize()
+    elif DEVICE == 'mps':
+        torch.mps.synchronize()
+
+
+def warm(frames, step):
+    """Apple's GPU only: step(frame) once for every frame, when the method opens. It compiles its work again for each new
+    tensor size, and the size here follows the number of pixels in the mask, so the first pass through a clip is three
+    to four times slower than the later ones (park-v1's fox: 157 then 45 ms a picture for inflate). Nothing elsewhere."""
+    if DEVICE == 'mps':
+        for frame in frames:
+            step(frame)
+        sync()

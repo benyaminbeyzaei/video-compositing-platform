@@ -1,5 +1,5 @@
 # Self-check of the live normals methods (live/methods/normals_*.py and their torch code _normals_gpu.py, plan 043)
-# without a GPU (torch runs the same code on the CPU): the packed picture comes back out of the JPEG; the running mean
+# without the cluster (torch runs the same code on the CPU, or on a Mac's GPU): the packed picture comes back out of the JPEG; the running mean
 # looks only back and only inside the mask; the torch versions match the normals stage's CPU functions on park-v1's fox;
 # both methods stream two frames. It lives here because it needs this venv (torch, scipy).
 # Run: prep/.venv/bin/python prep/test_live_normals.py
@@ -57,7 +57,7 @@ def test_torch_matches_cpu():
         assert angle(g.inflate(T(al)).numpy(), inflate(al), mask) < 0.05
         d = depth(on_grey(f))
         assert angle(g.from_depth(T(d).float(), T(al)).numpy(), from_depth(d, al), mask) < 1  # 0.39 deg (nearest-pixel ties)
-        assert angle(g.from_depth(g.disparity(T(f)), T(al)).numpy(), from_depth(d, al), mask) < 2  # 0.85 deg (the resize)
+        assert angle(g.from_depth(g.disparity(T(f).to(g.DEVICE)).cpu(), T(al)).numpy(), from_depth(d, al), mask) < 2  # 0.85 deg (the resize)
     assert np.array_equal(g.interior(T(DISC)).numpy(), distance_transform_edt(DISC > INSIDE) > 3)
 
 

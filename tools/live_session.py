@@ -13,13 +13,14 @@ program on this machine ("local": {"python"} names the Python with torch, defaul
 (a background as in the page's bg= address) copies its files for the methods (copy_background). The session's facts go
 to data/live/session.json, its token to data/live/token (readable only by you); VC_LIVE_DIR moves both.
 """
-import argparse, json, os, shutil, signal, socket, subprocess, sys, time, urllib.request
+import argparse, json, os, platform, shutil, signal, socket, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE = Path(os.environ.get('VC_LIVE_DIR', ROOT / 'data' / 'live'))
 SESSION, TOKEN, START_LOG = LIVE / 'session.json', LIVE / 'token', LIVE / 'start.log'
 IDLE_S = 600
+APPLE = "Apple GPU: the normals methods run on it, slower than the cluster's; the V-JEPA compositor runs on the CPU, slowly."
 STATES = ('none', 'starting', 'queued', 'running', 'connected', 'ended')
 # sbatch options per tier, unless runtimes.local.json's "sbatch" gives its own. The free tier: any lab member's GPUs, lent
 # while idle. A higher-priority job can bump a session there at any time; the job is never requeued
@@ -114,7 +115,8 @@ def environments(fresh=False):
     except (OSError, subprocess.TimeoutExpired):
         gpu = ''
     local = {'id': 'local', 'title': 'This machine', 'ready': True, 'fix': '',
-             'detail': gpu.splitlines()[0] if gpu else 'No NVIDIA GPU: the models run on the CPU, slowly.'}
+             'detail': gpu.splitlines()[0] if gpu else APPLE if sys.platform == 'darwin' and platform.machine() == 'arm64'
+             else 'No NVIDIA GPU: the models run on the CPU, slowly.'}
     cluster = {'id': 'cluster', 'title': 'Cluster', 'ready': False, 'detail': '', 'fix': ''}
     try:
         c = runtime()

@@ -37,7 +37,7 @@ One session at a time. Only this site's own pages may start, stop or use it (the
 ## Environments
 
 - **Cluster**: `runtimes.local.json` (copy `runtimes.example.json`; not in git) names your ssh alias (`ssh_host`), the folder on the cluster (`dir`, default `vc`), the line that activates the Python environment there (`setup`), the tier and its `sbatch` options (your account and QOS), and optionally `login`, the command shown when the login does not answer. Everyone uses their own login; nothing here stores or asks for a password. A start copies `live/` and the clips' object frames to `<dir>/runs/<run>`, submits `live/session.sbatch` and forwards a port to the node.
-- **This machine**: the same program started with `prep/.venv/bin/python` (or `"local": {"python"}`). With an NVIDIA GPU the models run on it; without, on the CPU, slowly.
+- **This machine**: the same program started with `prep/.venv/bin/python` (or `"local": {"python"}`). With an NVIDIA GPU the models run on it. On a Mac with Apple silicon the two normals methods run on its GPU (slower than the cluster, `live/README.md`, Measurements) and the V-JEPA compositor on the CPU; on any other machine everything runs on the CPU, slowly.
 
 `tools/live_session.py start --env cluster|local`, `status`, `stop` and `environments` do the same from a terminal.
 
