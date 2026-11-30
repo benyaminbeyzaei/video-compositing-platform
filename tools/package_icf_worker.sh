@@ -33,7 +33,10 @@ cp -- "$root/live/compositor.sbatch" "$stage/compositor.sbatch"
 
 head_checkpoints=(camera/checkpoints/camera.pt occlusion/checkpoints/expanded_occlusion.pt
     depth_normals/checkpoints/union_8_plus_8_plus_1_720p.pt gbuffer_bc/checkpoints/rgb_jepa_720p.pt
-    lighting/checkpoints/lighting.pt)
+    lighting/checkpoints/lighting.pt camera/checkpoints/fresh_192x2_720p.pt
+    occlusion/checkpoints/single_frame_visibility_calibration_720p.pt
+    lighting/checkpoints/jepa_sun_hdr_720p.pt shared/checkpoints/separate_compositor_720p_1x1_icf_e15.pt
+    shared/checkpoints/shared_geometry_bc_dinov3_b_feature_only_720p.pt)
 for checkpoint in "${head_checkpoints[@]}"; do
     target=$worker/source/data/heads/$checkpoint
     mkdir -p -- "${target%/*}"
@@ -48,7 +51,7 @@ git -C "$root" ls-files -z -- icf_demo/media \
     | tar -C "$root" -cf - --null -T - \
     | tar -C "$worker/media" --strip-components=2 -xf -
 
-required=(source/compositor/shared_heads.py source/compositor/stream.py source/collect/common.py
+required=(source/compositor/shared_heads.py source/compositor/joint_demo.py source/compositor/stream.py source/collect/common.py
     source/diffuse/__init__.py
     media/bg_unseen_town02.mp4 media/moving-background.mp4 media/camera_track.json
     media/fg_walker.mp4 media/fg_walker_mask.mkv media/fg_bin.mp4 media/fg_bin_mask.mkv)

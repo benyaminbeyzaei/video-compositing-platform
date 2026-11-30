@@ -22,14 +22,21 @@ def test_worker_archive_contains_the_demo_runtime_and_configured_media(tmp_path)
         required = {
             'live/compositor_worker.py', 'live/compositor_forward.py', 'live/compositor_bootstrap.sh',
             'source/compositor/stream.py', 'source/compositor/vjepa/vj_load.py', 'source/collect/common.py',
-            'source/diffuse/__init__.py', 'source/data/heads/camera/checkpoints/camera.pt',
-            'source/data/heads/occlusion/checkpoints/expanded_occlusion.pt',
+            'source/compositor/joint_demo.py', 'source/compositor/lighting_sun.py',
+            'source/diffuse/__init__.py',
         }
         with archive.extractfile(prefix + 'presets.json') as file:
             presets = json.load(file)
-        assert all(scene['relight'] is True for scene in presets['presets'])
-        for relative in ('depth_normals/checkpoints/union_8_plus_8_plus_1_720p.pt',
-                         'gbuffer_bc/checkpoints/rgb_jepa_720p.pt', 'lighting/checkpoints/lighting.pt'):
+        assert all(scene['relight'] is True and scene['pipeline'] == 'joint' for scene in presets['presets'])
+        for relative in ('camera/checkpoints/camera.pt',
+                         'occlusion/checkpoints/expanded_occlusion.pt',
+                         'depth_normals/checkpoints/union_8_plus_8_plus_1_720p.pt',
+                         'gbuffer_bc/checkpoints/rgb_jepa_720p.pt', 'lighting/checkpoints/lighting.pt',
+                         'camera/checkpoints/fresh_192x2_720p.pt',
+                         'occlusion/checkpoints/single_frame_visibility_calibration_720p.pt',
+                         'lighting/checkpoints/jepa_sun_hdr_720p.pt',
+                         'shared/checkpoints/separate_compositor_720p_1x1_icf_e15.pt',
+                         'shared/checkpoints/shared_geometry_bc_dinov3_b_feature_only_720p.pt'):
             archived = archive.getmember(prefix + 'source/data/heads/' + relative)
             assert archived.isfile()
             with archive.extractfile(archived) as file, (ROOT / 'icf_demo/assets' / Path(relative).name).open('rb') as source:
@@ -40,7 +47,8 @@ def test_worker_archive_contains_the_demo_runtime_and_configured_media(tmp_path)
         required.update(scene['camera_track'] for scene in presets['presets'] if 'camera_track' in scene)
         assert required <= {name.removeprefix(prefix) for name in names}
         assert prefix + 'live/compositor.sbatch' not in names
-        assert not any('/vjepa21_probe/' in name or name.endswith('/.git') for name in names)
+        assert not any('/vjepa21_probe/' in name or '/dinov3_20261127/' in name or name.endswith('/.git')
+                       for name in names)
 
 
 def test_batch_exits_when_compute_node_scratch_is_full(tmp_path):

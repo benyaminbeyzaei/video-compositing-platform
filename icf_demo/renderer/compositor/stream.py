@@ -908,10 +908,15 @@ class Loop:
                         for c in commands:
                             self._command(state, c, frame_index)
                         state.advance(held["d"] - held["a"], held["w"] - held["s"], self.speed, y_range=self.y_range)
-                        rgba = torch.from_numpy(obj_item[2].copy()).to(self.device)
                         grow = 1.0 if self.factors is None else float(self.factors[obj_item[0] % len(self.factors)])
-                        canvas = O.make_canvas(rgba[..., :3], rgba[..., 3] > 127, soft=self.soft, clean=self.clean if self.soft else 0,
-                                               size_factor=grow)
+                        edge_clean = self.clean if self.soft else 0
+                        if self.pipeline is not None and torch.device(self.device).type == "cuda":
+                            canvas = O.stream_canvas(obj_item[2], self.device, soft=self.soft, clean=edge_clean,
+                                                     size_factor=grow)
+                        else:
+                            rgba = torch.from_numpy(obj_item[2].copy()).to(self.device)
+                            canvas = O.make_canvas(rgba[..., :3], rgba[..., 3] > 127, soft=self.soft, clean=edge_clean,
+                                                   size_factor=grow)
                         if self.camera_track is None:
                             C = self.path_b.matrix(state.X, state.Y)
                         else:

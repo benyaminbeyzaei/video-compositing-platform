@@ -48,7 +48,7 @@ class Shader:
         maps = torch.cat((maps[..., -1:], maps, maps[..., :1]), dim=-1)
         return maps[:, :, -1].contiguous(), maps
 
-    def _shade(self, normals, materials, base, view, diffuse_map, glossy_maps):
+    def _shade(self, normals, materials, base, view, diffuse_map, glossy_maps, *, source=None):
         # Geometry normals are OpenCV optical (right/down/forward).
         normal = F.normalize(normals * normals.new_tensor([1., -1., -1.]), dim=-1)
         metallic, specular, roughness = materials.split(1, dim=-1)
@@ -65,8 +65,27 @@ class Shader:
         glossy = F.grid_sample(glossy_maps, glossy_uv[None, None], padding_mode='border', align_corners=False)
         glossy = glossy[0, :, 0].permute(1, 2, 0)
         f0 = torch.lerp(.08 * specular, base, metallic)
-        fresnel = f0 + (1 - f0) * (1 - cosine.clamp(0, 1)).pow(5)
-        return diffuse * base * (1 - metallic) * (1 - f0) + glossy * fresnel * (cosine > 0)
+        # Regularize estimated foreground rough lobes at grazing angles. Keep
+        # the HDR head's existing scene radiance convention for exposure fitting.
+        grazing = 1 if source is None else torch.maximum(1 - roughness, f0)
+        fresnel = f0 + (grazing - f0) * (1 - cosine.clamp(0, 1)).pow(5)
+        reflection = glossy * fresnel * (cosine > 0)
+        diffuse = diffuse * base * (1 - metallic) * (1 - f0)
+        if source is not None:
+            # A coarse material prediction can assign almost all the light on
+            # coloured paint to a neutral lobe. Reassign that energy using the
+            # observed hue, while retaining the destination light's colour.
+            lo, hi = torch.aminmax(source, dim=-1, keepdim=True)
+            saturation = (hi - lo) / (hi + .0015)
+            confidence = ((saturation - .04) / .45).clamp(0, 1) * .9
+            luma = base.new_tensor(lighting_head.LUMA)
+            tinted = reflection * (source + .0006)
+            energy = reflection @ luma
+            scale = energy / (tinted @ luma).clamp_min(1e-8)
+            share = energy / ((diffuse + reflection) @ luma).clamp_min(1e-6)
+            blend = confidence * (1.7 * share[..., None]).clamp_max(1)
+            reflection = torch.lerp(reflection, tinted * scale[..., None], blend)
+        return diffuse + reflection
 
     @staticmethod
     def _foreground_base(base, colour, alpha, protection=1.):
@@ -95,6 +114,11 @@ class Shader:
         headroom = 1 + (8 * (base_luma - .015)).clamp(0, 1)
         limit = base_luma * detail * headroom
         attenuation = (limit / (tinted @ luma).clamp_min(1e-6)).clamp_max(1)
+        # If the source is bright on a predicted black material, strengthen the
+        # bound only when surrounding surfaces also support a dim placement.
+        conflict = ((source_luma - .04) / .1).clamp(0, 1) * ((.04 - base_luma) / .035).clamp(0, 1)
+        protection = torch.as_tensor(protection, device=base.device)
+        protection = protection + (1 - protection) * conflict * (8 * protection).clamp_max(1)
         return tinted * (1 - protection * (1 - attenuation))[..., None]
 
     @staticmethod
@@ -128,6 +152,16 @@ class Shader:
         scene_level = torch.nanmedian(torch.where(local, display_luma, torch.nan))
         protection = (1 - (scene_level - .09) / .15).clamp(0, 1)
         protection = torch.where(torch.isfinite(protection), protection, 1.)
+        # An HDR sky fit can overlight a local receiver in shade. Use its
+        # clean surround to attenuate the gain when enough surfaces agree.
+        if nearby is not None:
+            near = nearby & valid
+            local_ratio = torch.nanmedian(torch.where(near, ratio, torch.nan))
+            strength = ((near.sum() - 12) / 52).clamp(0, 1)
+            shadow_weight = ((.5 - scene_level) / .3).nan_to_num(nan=0.).clamp(0, 1)
+            factor = (local_ratio / gain).nan_to_num(nan=1.).clamp(.5, 1.) ** (.7 * strength * shadow_weight)
+            gain = gain * factor
+            dark_gain = dark_gain * factor
         return gain, dark_gain, protection
 
     @staticmethod
@@ -137,6 +171,36 @@ class Shader:
         weight = ((display_luma - .025) / .075).clamp(0, 1)
         weight = weight.square() * (3 - 2 * weight)
         return lit * torch.lerp(dark_gain, gain, weight)[..., None]
+
+    @staticmethod
+    def _restore_detail(foreground, source, alpha, protection):
+        # Reconstruct the illumination change at a coarser scale than the source
+        # image so logos, spokes and panel seams survive the dense head's grid.
+        # Use a smaller support on small objects to keep their broad baked
+        # lighting out of the detail band. Opaque samples guide both averages.
+        luma = foreground.new_tensor(lighting_head.LUMA)
+        log_source = (source @ luma + .0015).log()
+        log_gain = (foreground @ luma + .0015).log() - log_source
+        weight = alpha.square()
+        moments = torch.stack((log_gain * weight, log_source * weight, weight))[None]
+        scale = max(3, min(24, min(alpha.shape) // 9))
+        size = tuple(max(1, round(n / scale)) for n in alpha.shape)
+        low = F.adaptive_avg_pool2d(moments, size)
+        gain_sum, source_sum, support = F.interpolate(low, size=alpha.shape, mode='bilinear',
+                                                    align_corners=False)[0]
+        support = support.clamp_min(1e-8)
+        local_gain = gain_sum / support
+        local_source = source_sum / support
+        source_detail = (log_source - local_source).abs()
+        detail = (local_gain - log_gain).clamp(-source_detail, source_detail)
+        # Preserve directional lighting on large surfaces and limit transferred
+        # source shadows and quantization noise to less than one stop.
+        correction = detail.clamp(-.8, .8)
+        dark_source = (1 - local_source.exp() / .12).clamp(0, 1)
+        excess = protection * dark_source * local_gain.clamp(0, 1.)
+        # Apply the gain before the Reinhard shoulder to preserve highlights.
+        gain = (.8 * correction - .65 * excess).exp()[..., None]
+        return foreground * gain / (1 + foreground * (gain - 1))
 
     @torch.inference_mode()
     def render(self, background, rough, info, estimates, intrinsics, *, shadow=None, foreground_gbuffer=None):
@@ -183,14 +247,19 @@ class Shader:
         gain, dark_gain, protection = self._exposure(lowres, background[sample], depth[sample], outside, nearby)
 
         region = (slice(y0, y1), slice(x0, x1))
+        source = None
         if foreground_gbuffer is None:
             normal, material = normals[region], params[region]
+            source = info['colour'].permute(1, 2, 0) / alpha[..., None].clamp_min(1e-6)
             base = self._foreground_base(overlay.srgb_to_linear(rgb[region]), info['colour'], alpha, protection)
         else:
             normal, material, base = foreground_gbuffer
-        lit = self._shade(normal, material, base, _camera_vectors(rows[y0:y1], cols[x0:x1], intrinsics), *maps)
+        lit = self._shade(normal, material, base, _camera_vectors(rows[y0:y1], cols[x0:x1], intrinsics),
+                          *maps, source=source)
         lit = self._apply_exposure(lit, gain, dark_gain)
         foreground = lit / (1 + lit)
+        if source is not None:
+            foreground = self._restore_detail(foreground, source, alpha, protection).clamp(0, 1)
         blended = overlay.to_linear(backdrop[region]).lerp(foreground, alpha[..., None])
         out[region] = torch.where((alpha > 0)[..., None], overlay.to_u8(blended), out[region])
         return out, gain

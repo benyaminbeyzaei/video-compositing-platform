@@ -1009,7 +1009,41 @@ def head_file(which, map_name, where, folder=None):
     return os.path.join(folder, names[which]) if which in names else which
 
 
-def placed_visibility(head, scene, frame_u8, alpha, region, box, foot):
+def _screen_edges(visibility, firm):
+    """Keep confident interiors and reconstruct a short ramp on opposing mask edges."""
+    import torch
+    from torch.nn.functional import max_pool2d
+
+    # The 192-pixel window can span hundreds of screen pixels. Normalize the
+    # interpolated ramp by its local two-pixel range around the same 0.5 contour.
+    field = visibility[None, None]
+    width = max_pool2d(field, 3, stride=1, padding=1) + max_pool2d(-field, 3, stride=1, padding=1)
+    width = width[0, 0]
+    sharp = (.5 + (visibility - .5) / width.clamp_min(.12)).clamp(0, 1)
+    # A flat or entirely one-sided prediction carries confidence, with no
+    # opposing edge to sharpen. Fade the correction in as a boundary appears.
+    low, high = torch.aminmax(firm)
+    boundary = (8 * torch.minimum(.5 - low, high - .5)).clamp(0, 1)
+    return visibility.lerp(sharp, boundary * (16 * width).clamp(0, 1))
+
+
+def screen_visibility(probability, win, hw, region=None, *, calibration=None, alpha=None, rgb=None):
+    """Reconstruct the visibility on screen and optionally calibrate it against the plate."""
+    if calibration is not None:
+        y0, y1, x0, x1 = region
+        source = OH.paste(probability, win, hw)[y0:y1, x0:x1]
+        corrected = calibration.correct(source, alpha, rgb)
+        firm = ((corrected - SURE[0]) / (SURE[1] - SURE[0])).clamp(0, 1)
+        return _screen_edges(firm, firm)
+    firm = ((probability.float() - SURE[0]) / (SURE[1] - SURE[0])).clamp(0, 1)
+    visibility = OH.paste(firm, win, hw)
+    if region is not None:
+        y0, y1, x0, x1 = region
+        visibility = visibility[y0:y1, x0:x1]
+    return _screen_edges(visibility, firm)
+
+
+def placed_visibility(head, scene, frame_u8, alpha, region, box, foot, calibration=None):
     """Run the occlusion crop and return its logits and visibility over the object region."""
     import torch
     y0, y1, x0, x1 = region
@@ -1026,9 +1060,14 @@ def placed_visibility(head, scene, frame_u8, alpha, region, box, foot):
     where = torch.from_numpy(OH.window_in_picture(win, hw))[None].to(device)
     with torch.no_grad(), torch.autocast(device.type, dtype=torch.float16, enabled=device.type == 'cuda'):
         logits = head(scene, rgb, matte, geom, where)
-    # Keep fully visible objects opaque and retain a short ramp at occlusion edges.
-    vis = ((logits[0, 0].float().sigmoid() - SURE[0]) / (SURE[1] - SURE[0])).clamp(0.0, 1.0)
-    out = OH.paste(vis, win, hw)[y0:y1, x0:x1].to(device=alpha.device, dtype=alpha.dtype)
+    probability = logits[0, 0].float().sigmoid()
+    if calibration is None:
+        visibility = screen_visibility(probability, win, hw, region)
+    else:
+        with torch.no_grad():
+            visibility = screen_visibility(probability, win, hw, region, calibration=calibration,
+                                           alpha=alpha.to(device), rgb=frame_u8[y0:y1, x0:x1].to(device))
+    out = visibility.to(device=alpha.device, dtype=alpha.dtype)
     return logits, out
 
 

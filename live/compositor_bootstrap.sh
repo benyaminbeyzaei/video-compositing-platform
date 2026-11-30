@@ -50,21 +50,35 @@ if ! "$python" -c 'import sys, venv; sys.exit(sys.version_info < (3, 12))'; then
     exit 1
 fi
 
-"$python" - "$worker" <<'PY'
+use_joint=$("$python" - "$worker" <<'PY'
 import json
 import sys
 from pathlib import Path
 
 worker = Path(sys.argv[1])
 presets = json.loads((worker / 'presets.json').read_text())['presets']
-if any(preset.get('relight') is True for preset in presets):
-    heads = worker / 'source/data/heads'
-    for relative in ('depth_normals/checkpoints/union_8_plus_8_plus_1_720p.pt',
-                     'gbuffer_bc/checkpoints/rgb_jepa_720p.pt', 'lighting/checkpoints/lighting.pt'):
-        path = heads / relative
-        if not path.is_file() or not path.stat().st_size:
-            sys.exit(f'Missing {path}. Relighting needs the geometry, materials, and HDR checkpoints.')
+source = worker / 'source'
+joint = any(preset.get('pipeline') == 'joint' for preset in presets)
+required = []
+if any(preset.get('relight') is True and preset.get('pipeline', 'shared') == 'shared' for preset in presets):
+    required += ['data/heads/depth_normals/checkpoints/union_8_plus_8_plus_1_720p.pt',
+                 'data/heads/gbuffer_bc/checkpoints/rgb_jepa_720p.pt', 'data/heads/lighting/checkpoints/lighting.pt']
+if joint:
+    required += [
+        'compositor/joint_demo.py',
+        'data/heads/camera/checkpoints/fresh_192x2_720p.pt',
+        'data/heads/occlusion/checkpoints/single_frame_visibility_calibration_720p.pt',
+        'data/heads/lighting/checkpoints/jepa_sun_hdr_720p.pt',
+        'data/heads/shared/checkpoints/separate_compositor_720p_1x1_icf_e15.pt',
+        'data/heads/shared/checkpoints/shared_geometry_bc_dinov3_b_feature_only_720p.pt',
+    ]
+for relative in required:
+    path = source / relative
+    if not path.is_file() or not path.stat().st_size:
+        sys.exit(f'Missing {path}. Use the required renderer and checkpoints for the selected presets.')
+print(int(joint))
 PY
+)
 
 exec 9>"$worker/.bootstrap.lock"
 flock 9
@@ -122,6 +136,59 @@ fi
 "${pip[@]}" install --no-compile --only-binary=:all: --index-url "https://download.pytorch.org/whl/$wheel" "torch==2.10.0+$wheel"
 "${pip[@]}" install --no-compile --only-binary=:all: --index-url https://pypi.org/simple -r "$requirements"
 "${pip[@]}" check
+
+if [[ $use_joint == 1 ]]; then
+    "$venv/bin/python" -P - "$source/data/heads/shared/runs/dinov3_20261127/assets/vitb" <<'PY'
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+
+from huggingface_hub import hf_hub_download
+from huggingface_hub.errors import GatedRepoError, LocalTokenNotFoundError
+
+repo = 'facebook/dinov3-vitb16-pretrain-lvd1689m'
+revision = '5931719e67bbdb9737e363e781fb0c67687896bc'
+hashes = {
+    'config.json': '3c9cc418f4622fd6d5587fd142b6f3cba0ba6a69f67ced907d8b7f26118451ec',
+    'model.safetensors': '9a21ac3df0c63839d62612dda6f454d816c25611cc7a52966ed5a5a94921dc8b',
+}
+destination = Path(sys.argv[1])
+override = os.environ.get('VC_COMPOSITOR_DINO_MODEL_DIR')
+
+
+def valid(path, expected):
+    if not path.is_file():
+        return False
+    with path.open('rb') as handle:
+        return hashlib.file_digest(handle, 'sha256').hexdigest() == expected
+
+
+missing = {name: digest for name, digest in hashes.items() if not valid(destination / name, digest)}
+if missing:
+    destination.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='.bootstrap-', dir=destination) as temp:
+        for name, digest in missing.items():
+            if override:
+                source = Path(override) / name
+                if not source.is_file():
+                    sys.exit(f'Missing {source}. Supply both DINOv3 snapshot files.')
+            else:
+                try:
+                    source = Path(hf_hub_download(repo, name, revision=revision, token=True))
+                except (GatedRepoError, LocalTokenNotFoundError):
+                    sys.exit(f'DINOv3 access is required for {repo}. Use an authorized Hugging Face login '
+                             'or set VC_COMPOSITOR_DINO_MODEL_DIR to the pinned local snapshot.')
+            staged = Path(temp) / name
+            shutil.copyfile(source, staged)
+            if not valid(staged, digest):
+                sys.exit(f'DINOv3 SHA-256 mismatch for {source}. Expected {digest}.')
+        for name in missing:
+            (Path(temp) / name).replace(destination / name)
+PY
+fi
 
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$source:$encoder_code:$source/compositor/vjepa/shims" \
     "$venv/bin/python" -P - <<'PY'

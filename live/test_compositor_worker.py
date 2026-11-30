@@ -10,13 +10,14 @@ import sys
 import threading
 import time
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
+from unittest.mock import Mock, sentinel
 
 from aiohttp import ClientSession, WSMsgType
 from PIL import Image
 import pytest
 
-from compositor_runtime import Controls, HEIGHT, KEY_TIMEOUT, MAX_RESIZE_LEVEL, Output, WIDTH
+from compositor_runtime import Controls, HEIGHT, KEY_TIMEOUT, MAX_RESIZE_LEVEL, Output, WIDTH, compositor
 from compositor_worker import Worker, check_camera_path, load_presets, remove_camera_socket
 
 WORKER = Path(__file__).with_name('compositor_worker.py')
@@ -161,10 +162,108 @@ def test_preset_paths_are_operator_relative(tmp_path):
     assert presets[selected]['object'] == 'take:example/cam1'
     assert presets[selected]['heads'] == ['camera', 'occlusion']
     assert presets[selected]['relight'] is False
+    assert presets[selected]['pipeline'] == 'shared'
     preset['extra'] = 'invalid'
     path.write_text(json.dumps({'default_preset': 'example', 'presets': [preset]}))
     with pytest.raises(ValueError, match='documented options'):
         load_presets(path)
+
+
+@pytest.mark.parametrize('pipeline', ['unknown', None, ['joint']])
+def test_preset_rejects_invalid_pipeline(tmp_path, pipeline):
+    path = tmp_path / 'presets.json'
+    preset = {'id': 'road', 'label': 'Road', 'background': 'road.mp4', 'object': 'take:walker/cam1',
+              'pipeline': pipeline}
+    path.write_text(json.dumps({'default_preset': 'road', 'presets': [preset]}))
+    with pytest.raises(ValueError, match='pipeline'):
+        load_presets(path)
+
+
+@pytest.mark.parametrize('incompatible', [
+    {'relight': False}, {'heads': ['camera']}, {'heads': ['camera', 'occlusion', 'camera']},
+])
+def test_joint_preset_requires_relight_and_standard_heads(tmp_path, incompatible):
+    path = tmp_path / 'presets.json'
+    preset = {'id': 'road', 'label': 'Road', 'background': 'road.mp4', 'object': 'take:walker/cam1',
+              'pipeline': 'joint', 'relight': True, **incompatible}
+    path.write_text(json.dumps({'default_preset': 'road', 'presets': [preset]}))
+    with pytest.raises(ValueError, match='joint'):
+        load_presets(path)
+
+
+@pytest.mark.parametrize('pipeline_name', [None, 'shared', 'joint'])
+def test_preset_runtime_selects_pipeline_and_preserves_camera_track(tmp_path, monkeypatch, pipeline_name):
+    path = tmp_path / 'presets.json'
+    preset = {'id': 'road', 'label': 'Road', 'background': 'road.mp4', 'camera_track': 'track.json',
+              'object': 'take:walker/cam1', 'relight': True, 'cast_shadow': False}
+    if pipeline_name is not None:
+        preset['pipeline'] = pipeline_name
+    if pipeline_name == 'joint':
+        preset['heads'] = ['occlusion', 'camera']
+    path.write_text(json.dumps({'default_preset': 'road', 'presets': [preset]}))
+    presets, selected, _ = load_presets(path)
+    resolved = presets[selected]
+    assert resolved['pipeline'] == (pipeline_name or 'shared')
+    if pipeline_name is None:
+        del resolved['pipeline']
+
+    root = tmp_path / 'engine'
+    monkeypatch.syspath_prepend(str(root))
+    package = ModuleType('compositor')
+    package.__path__ = [str(root / 'compositor')]
+    monkeypatch.setitem(sys.modules, 'compositor', package)
+
+    def install_module(name):
+        module = ModuleType(f'compositor.{name}')
+        module.__file__ = str(root / 'compositor' / f'{name}.py')
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+        setattr(package, name, module)
+        return module
+
+    class Track(list):
+        width, height = 1920, 1080
+
+    track = Track([sentinel.pose])
+    track.resized = Mock(return_value=sentinel.resized_track)
+    stream = install_module('stream')
+    stream.HEAD_ROOT = root / 'weights'
+    stream.G = SimpleNamespace(CameraTrack=SimpleNamespace(load=Mock(return_value=track)))
+    stream.open_sources = Mock(return_value=(SimpleNamespace(live=False, crop=None, url='road.mp4'),
+                                             sentinel.object, sentinel.clean))
+    stream.probe = Mock(return_value={'width': 1920, 'height': 1080, 'nb_frames': '1'})
+    loop_options = Mock()
+
+    class Loop:
+        def __init__(self, bg, obj, controls, *, camera_track, pipeline, on_output, relight, cast_shadow,
+                     shadow_mode, **kwargs):
+            loop_options(camera_track=camera_track, pipeline=pipeline, relight=relight, cast_shadow=cast_shadow)
+
+        run = Mock()
+
+    stream.Loop = Loop
+    shared_heads = install_module('shared_heads')
+    shared_heads.Pipeline = Mock(return_value=sentinel.shared_pipeline)
+    if pipeline_name == 'joint':
+        joint_demo = install_module('joint_demo')
+        joint_demo.build_pipeline = Mock(return_value=sentinel.joint_pipeline)
+    else:
+        monkeypatch.delitem(sys.modules, 'compositor.joint_demo', raising=False)
+
+    controls = Controls()
+    compositor(root, resolved, 'cpu', controls, SimpleNamespace(publish=Mock()))
+
+    if pipeline_name == 'joint':
+        joint_demo.build_pipeline.assert_called_once_with(stream.HEAD_ROOT, device='cpu')
+        shared_heads.Pipeline.assert_not_called()
+    else:
+        shared_heads.Pipeline.assert_called_once_with(stream.HEAD_ROOT, device='cpu', enabled=['camera', 'occlusion'])
+    stream.G.CameraTrack.load.assert_called_once_with(str(tmp_path / 'track.json'))
+    track.resized.assert_called_once_with(WIDTH, HEIGHT, None)
+    loop_options.assert_called_once_with(camera_track=sentinel.resized_track,
+                                         pipeline=getattr(sentinel, f'{pipeline_name or "shared"}_pipeline'),
+                                         relight=True, cast_shadow=False)
+    assert isinstance(controls.loop, Loop)
+    controls.loop.run.assert_called_once()
 
 
 def test_modern_preset_paths_and_live_capture_belong_to_scene_or_actor(tmp_path):

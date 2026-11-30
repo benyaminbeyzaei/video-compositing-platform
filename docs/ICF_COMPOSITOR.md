@@ -35,7 +35,7 @@ With Chrome and `npm ci`, run `node tools/check_compositor.mjs --presets test,te
 
 ## Package the worker
 
-The bundled demo includes the renderer, trained camera, occlusion, geometry, materials, and HDR lighting heads, prerecorded fixed and tracked scenes, and two foreground actors with their masks. Relighting and fast ground shadows are enabled in the fixed, moving, and presenter-camera presets. The ICF bootstrap downloads and verifies the V-JEPA encoder and provisions the worker's Python environment. The release lives in your own ICF directory. [Demo assets and provenance](../icf_demo/README.md)
+The bundled fixed, tracked and presenter-camera presets use the joint 720p compositor with the fresh 192×2 camera head. The first V-JEPA pass estimates camera calibration, occlusion context and joint sun/HDR on the clean background. After foreground placement and visibility, DINOv3-B reads the rough composite and predicts depth, normals and materials. The renderer uses these estimates for fast ground shadows, foreground relighting and the final RGB blend. The renderer, trained heads, media and masks ship in the worker archive. Bootstrap provisions the frozen encoders and Python environment. [Demo assets and provenance](../icf_demo/README.md)
 
 Use Chrome and Python with `venv` on the laptop, an ICF SSH account with access to a Slurm GPU allocation, and shared storage visible from the login and compute nodes. The worker setup targets Linux x86-64. Use Python 3.12 with `venv`, Git, `curl`, `sha256sum`, `flock`, `ffmpeg`, and `ffprobe` on the login host. Use a compute-node NVIDIA driver compatible with the CUDA 12.8 PyTorch wheels and make `ffmpeg` and `ffprobe` available to the job. Run the bootstrap on a host with internet access. The compute job uses the staged files and runs offline.
 
@@ -62,7 +62,7 @@ scp -o ControlPath="$ICF_CONTROL_PATH" "$ARTIFACTS/compositor-worker.tar.gz" "$A
 
 ## Bootstrap on ICF
 
-On the ICF login host, unpack the release and run its bootstrap. It installs the pinned worker dependencies and PyTorch 2.10.0 with CUDA 12.8 wheels, stages the pinned V-JEPA source and verified encoder checkpoint, and checks the runtime imports. [Bootstrap versions and encoder hash](../live/compositor_bootstrap.sh)
+On the ICF login host, unpack the release and run its bootstrap. It installs the pinned worker dependencies and PyTorch 2.10.0 with CUDA 12.8 wheels, provisions the pinned V-JEPA and DINOv3-B snapshots, and checks the runtime imports. [Bootstrap versions and encoder hashes](../live/compositor_bootstrap.sh)
 
 ```bash
 RELEASE="$HOME/vc/releases/compositor-demo"
@@ -72,7 +72,7 @@ tar -xzf "$RELEASE/compositor-worker.tar.gz" -C "$RELEASE"
 bash "$WORKER/live/compositor_bootstrap.sh" "$WORKER"
 ```
 
-The bootstrap writes the environment to `$WORKER/python`. Use `--python /absolute/path/to/python3.12` to select a Python installation. Set `VC_COMPOSITOR_PIP_CACHE_DIR` to reuse a package cache. The encoder download is 1.66 GB. If you already have that checkpoint on shared storage, set `VC_COMPOSITOR_ENCODER_CHECKPOINT` to its path. The bootstrap verifies its SHA-256 in either case. Keep the release directory available for the lifetime of the job.
+The bootstrap writes the environment to `$WORKER/python`. Use `--python /absolute/path/to/python3.12` to select a Python installation. Set `VC_COMPOSITOR_PIP_CACHE_DIR` to reuse a package cache. The V-JEPA checkpoint is 1.66 GB. Set `VC_COMPOSITOR_ENCODER_CHECKPOINT` to reuse it from shared storage. For DINOv3-B, set `VC_COMPOSITOR_DINO_MODEL_DIR` to a snapshot directory containing `config.json` and `model.safetensors`. Bootstrap verifies both files against revision `5931719e67bbdb9737e363e781fb0c67687896bc`. With the override unset, bootstrap downloads the pinned files using an authenticated Hugging Face session with access to Meta's model. Keep the release directory available for the lifetime of the job. [DINOv3-B model card](https://huggingface.co/facebook/dinov3-vitb16-pretrain-lvd1689m)
 
 ## Run the worker and web service separately
 
@@ -112,7 +112,7 @@ The same Slurm template accepts your own renderer checkout, preset file and abso
 
 Define foreground media in the top-level `actors` array. Give each actor an `id`, `label` and `object`, with `alpha` for a mask video or `object_key` for an RGB chroma key. Give each scene an `actor` ID for its default foreground. Relative media paths resolve from the preset file. Existing preset files with foreground media inside each scene use that scene's default actor. A recorded moving-camera scene takes an `opencv_c2w` track with one set of `K` and `c2w` matrices per frame.
 
-The bundled demo runs camera estimation and occlusion in every preset. With `relight: true` the renderer also runs the geometry, materials, and HDR lighting heads. Set `relight: false` in a preset for the placement and occlusion pipeline. To use additional heads such as `segmentation` or `sun`, supply a renderer release with the matching checkpoints. Release-specific options include `cast_shadow`, `shadow_mode`, `start`, `size`, `speed`, `rescale`, and `fov`.
+The bundled presets select `"pipeline": "joint"` for the fresh camera, calibrated occlusion, joint lighting and DINOv3-B decoder. The untracked fixed and presenter-camera presets hold the first camera estimate for placement. The tracked preset projects a stored foreground world anchor using the supplied recorded pose and intrinsics for each frame. External presets default to `"pipeline": "shared"`, where the `heads` list selects camera, occlusion or other supported outputs and `relight` enables the shared relighting path. Release-specific options include `cast_shadow`, `shadow_mode`, `start`, `size`, `speed`, `rescale`, and `fov`.
 
 ## Send a presenter camera feed
 

@@ -10,13 +10,25 @@ import torch
 
 from . import camhead, dino_features, geometry_head, jepa_history, lighting_head
 from . import mounted_gbuffer_bc, occhead, occlusion, semantic_targets, semantic_train, sun_head
+from .encoder_replay import EncoderReplay
 
 
 SINGLE_FRAME_PLACEMENT = 'shared/checkpoints/separate_compositor_720p_1x1_icf_e15.pt'
+SINGLE_FRAME_VISIBILITY = 'occlusion/checkpoints/single_frame_visibility_calibration_720p.pt'
 SINGLE_FRAME_GEOMETRY = 'shared/checkpoints/shared_geometry_bc_1x1_720p.pt'
 DINOV3_B_GEOMETRY = 'shared/checkpoints/shared_geometry_bc_dinov3_b_feature_only_720p.pt'
 DINO_ASSETS = 'shared/runs/dino_geometry_bc_20261126/assets'
 DINO_V3_ASSETS = 'shared/runs/dinov3_20261127/assets'
+
+
+def _prepare_frozen_encoder(model, device):
+    # These live encoders always run under FP16 autocast on CUDA. Linear uses
+    # the same rounded weights on every frame, so store them once at startup.
+    # The patch embedding's weight dtype also selects DINOv3's RoPE precision.
+    if device.type == 'cuda':
+        for module in model.modules():
+            if isinstance(module, torch.nn.Linear):
+                module.half()
 
 
 @dataclass
@@ -90,8 +102,9 @@ def hdr_output(model, frame, outputs):
 
 
 class Occlusion:
-    def __init__(self, model):
+    def __init__(self, model, calibration=None):
         self.model = model
+        self.calibration = calibration
 
     def __call__(self, frame, outputs):
         features = frame.concatenated if self.model.proj.in_features == 2304 else frame.pooled
@@ -101,7 +114,8 @@ class Occlusion:
         scene = outputs.get('occlusion_context')
         if scene is None or box is None or foot is None:
             return torch.ones_like(alpha)
-        logits, visibility = occlusion.placed_visibility(self.model, scene, image, alpha, region, box, foot)
+        logits, visibility = occlusion.placed_visibility(self.model, scene, image, alpha, region, box, foot,
+                                                         calibration=self.calibration)
         outputs.update(occlusion_logits=logits, occlusion_visibility=visibility, occlusion_region=region)
         return visibility
 
@@ -235,6 +249,7 @@ class Pipeline:
                            segmentation_checkpoint=segmentation_checkpoint)
         self.history = None
         self.composite_encoder = None
+        self.composite_forward = None
 
     @classmethod
     def single_frame_relight(cls, root, device='cuda', *, dino_size=None, dino_generation=2, clean_dino_checkpoint=None,
@@ -266,6 +281,10 @@ class Pipeline:
         if dino_size is not None and dino_generation == 3:
             model = dino_features.v3_path(root / DINO_V3_ASSETS, dino_size)
             pipeline.composite_encoder = dino_features.DinoV3Encoder(model, model / 'model.safetensors', dino_size, device)
+            _prepare_frozen_encoder(pipeline.composite_encoder.model, pipeline.device)
+            if pipeline.device.type == 'cuda' and dino_size == 'b':
+                dino = pipeline.composite_encoder
+                pipeline.composite_forward = EncoderReplay(dino.model, dino.forward, (1, 3, *dino.input_hw))
         elif dino_size is not None:
             assets = root / DINO_ASSETS
             weights = dino_features.weights_path(assets / 'weights', dino_size)
@@ -279,16 +298,29 @@ class Pipeline:
             placement = clean.placement
             lighting = clean.lighting
             pipeline.heads.add('hdr', lambda frame, outputs: hdr_output(lighting, frame, outputs))
-            pipeline.history = dino_features.ImageHistory(pipeline.composite_encoder)
+            pipeline.history = dino_features.ImageHistory(pipeline.composite_encoder, pipeline.composite_forward)
         camera = placement.camera.to(device)
         pipeline.heads.add('camera', lambda frame, outputs: camera_output(camera, frame, outputs))
-        pipeline.heads.add('occlusion', Occlusion(placement.occlusion.to(device)))
+        calibration = None
+        # Earlier head bundles and the clean-DINO placement model have their own
+        # learned probability distributions. This calibration was fit to 1x1 JEPA.
+        if clean_dino_checkpoint is None and (root / SINGLE_FRAME_VISIBILITY).is_file():
+            from .visibility_refinement import VisibilityRefiner
+            calibration = VisibilityRefiner()
+            calibration.load_state_dict(torch.load(root / SINGLE_FRAME_VISIBILITY, map_location='cpu', weights_only=True))
+            calibration = calibration.to(device).eval()
+        pipeline.heads.add('occlusion', Occlusion(placement.occlusion.to(device), calibration))
         pipeline.heads.add('geometry_materials', geometry.predict_frame)
         return pipeline
 
     def _history(self):
         if self.history is None:
             encoder, grid = semantic_targets.load_encoder(device=str(self.device))
+            if self.history_mode == '1x1':
+                _prepare_frozen_encoder(encoder, self.device)
+                if self.device.type == 'cuda':
+                    shape = (1, 3, 1, *jepa_history.FEATURES.INPUT)
+                    encoder = EncoderReplay(encoder, encoder, shape)
             self.history = self._make_history(encoder, grid)
         return self.history
 
@@ -300,7 +332,7 @@ class Pipeline:
     def new_history(self):
         """Encode the rough-composite stream with its own features and history."""
         if self.composite_encoder is not None:
-            return dino_features.ImageHistory(self.composite_encoder)
+            return dino_features.ImageHistory(self.composite_encoder, self.composite_forward)
         history = self._history()
         return self._make_history(history.encoder, history.grid)
 

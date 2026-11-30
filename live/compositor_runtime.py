@@ -246,7 +246,14 @@ def compositor(source_root, preset, device, controls, output, camera_socket=None
         track = track.resized(WIDTH, HEIGHT, crop)
     if controls.quit.is_set():
         return
-    pipeline = shared_heads.Pipeline(stream.HEAD_ROOT, device=device, enabled=preset['heads'])
+    if preset.get('pipeline', 'shared') == 'joint':
+        from compositor import joint_demo
+
+        if not Path(joint_demo.__file__).resolve().is_relative_to(Path(source_root).resolve()):
+            raise RuntimeError('The joint renderer was not imported from the configured source checkout')
+        pipeline = joint_demo.build_pipeline(stream.HEAD_ROOT, device=device)
+    else:
+        pipeline = shared_heads.Pipeline(stream.HEAD_ROOT, device=device, enabled=preset['heads'])
 
     class BrowserLoop(stream.Loop):
         def _command(self, state, command, frame=0):

@@ -172,6 +172,30 @@ def foot_anchor(mask, centre="centroid"):
     return ax, float(y1), (x0, y0, x1, y1)
 
 
+def _canvas_bounds(box, hw, margin):
+    x0, y0, x1, y1 = box
+    h, w = hw
+    return max(0, x0 - margin), max(0, y0 - margin), min(w, x1 + margin), min(h, y1 + margin)
+
+
+def stream_canvas(rgba, device, *, soft=True, clean=1, size_factor=1.0):
+    """Find the decoded cutout on the host and transfer just its padded crop."""
+    import cv2
+
+    binary = (rgba[..., 3] > 127).view(np.uint8)
+    x, y, w, h = cv2.boundingRect(binary)
+    if w == 0:
+        return None
+    box = (x, y, x + w, y + h)
+    moments = cv2.moments(binary[y:y+h, x:x+w], binaryImage=True)
+    # The centroid uses original image coordinates, including the half-pixel offset.
+    ax = (moments["m10"] + x * moments["m00"]) / moments["m00"] + .5
+    left, top, right, bottom = _canvas_bounds(box, binary.shape, 3)
+    crop = torch.from_numpy(rgba[top:bottom, left:right].copy()).to(device)
+    layer = _canvas_rgba(crop[..., :3], crop[..., 3] > 127, soft, clean, None)
+    return Canvas(layer, (ax - left, float(y+h-top)), (left, top), box, size_factor)
+
+
 def make_canvas(rgb_u8, mask, soft=True, clean=1, margin=3, centre="centroid", size_factor=1.0, reach=None):
     """Object canvas from one frame of the object video and its mask.
 
@@ -198,12 +222,16 @@ def make_canvas(rgb_u8, mask, soft=True, clean=1, margin=3, centre="centroid", s
     found = foot_anchor(mask, centre)
     if found is None:
         return None
-    ax, ay, (x0, y0, x1, y1) = found
-    H, W = mask.shape
-    X0, Y0 = max(0, x0 - margin), max(0, y0 - margin)
-    X1, Y1 = min(W, x1 + margin), min(H, y1 + margin)
-    m = mask[Y0:Y1, X0:X1].to(torch.float32)
-    lin = to_linear(rgb_u8[Y0:Y1, X0:X1]).permute(2, 0, 1)
+    ax, ay, box = found
+    left, top, right, bottom = _canvas_bounds(box, mask.shape, margin)
+    crop = (slice(top, bottom), slice(left, right))
+    layer = _canvas_rgba(rgb_u8[crop], mask[crop], soft, clean, reach)
+    return Canvas(layer, (ax - left, ay - top), (left, top), box, size_factor)
+
+
+def _canvas_rgba(rgb, mask, soft, clean, reach):
+    m = mask.to(torch.float32)
+    lin = to_linear(rgb).permute(2, 0, 1)
     side = SOFT_EDGE if soft is True else float(soft)
     if not 0.0 <= side <= 0.25:
         raise ValueError("the soft-edge side weight must lie between 0 and 0.25")
@@ -239,8 +267,7 @@ def make_canvas(rgb_u8, mask, soft=True, clean=1, margin=3, centre="centroid", s
         alpha = alpha * valid
     else:
         colour = lin
-    rgba = torch.cat([colour * alpha, alpha[None]], dim=0)
-    return Canvas(rgba, (ax - X0, ay - Y0), (X0, Y0), (x0, y0, x1, y1), size_factor)
+    return torch.cat([colour * alpha, alpha[None]], dim=0)
 
 
 # ---------------------------------------------------------------- resampling

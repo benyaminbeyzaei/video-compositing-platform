@@ -20,7 +20,7 @@
       "label": "Fixed camera",
       "background": "media/bg_unseen_town02.mp4",
       "actor": "walker",
-      "heads": ["camera", "occlusion"],
+      "pipeline": "joint",
       "relight": true
     },
     {
@@ -29,7 +29,7 @@
       "background": "media/moving-background.mp4",
       "camera_track": "media/camera_track.json",
       "actor": "walker",
-      "heads": ["camera", "occlusion"],
+      "pipeline": "joint",
       "relight": true
     },
     {
@@ -37,7 +37,7 @@
       "label": "Presenter camera",
       "background": "presenter-camera",
       "actor": "walker",
-      "heads": ["camera", "occlusion"],
+      "pipeline": "joint",
       "relight": true
     }
   ]

@@ -113,7 +113,8 @@ def load_presets(path):
     if not isinstance(presets, list) or not 1 <= len(presets) <= 32:
         raise ValueError('Set between 1 and 32 presets')
     result = {}
-    optional = {'camera_track', 'heads', 'relight', 'cast_shadow', 'shadow_mode', 'rescale', 'start', 'size', 'speed', 'fov'}
+    optional = {'camera_track', 'heads', 'pipeline', 'relight', 'cast_shadow', 'shadow_mode',
+                'rescale', 'start', 'size', 'speed', 'fov'}
     required = {'id', 'label', 'background', 'object' if actors is None else 'actor'}
     if actors is None:
         optional.update(('alpha', 'object_key'))
@@ -122,7 +123,8 @@ def load_presets(path):
             fields = 'object' if actors is None else 'actor'
             raise ValueError(f'Set id, label, background, and {fields} for each preset, with documented options')
         name = checked_identity(raw, result, 'preset')
-        preset = {'heads': ['camera', 'occlusion'], 'relight': False, 'cast_shadow': True, 'shadow_mode': 'fast',
+        preset = {'heads': ['camera', 'occlusion'], 'pipeline': 'shared',
+                  'relight': False, 'cast_shadow': True, 'shadow_mode': 'fast',
                   'rescale': False, 'speed': 1.5, **raw}
         if preset['background'] != PRESENTER_CAMERA:
             preset['background'] = location(preset['background'], path.parent, media=True)
@@ -139,6 +141,11 @@ def load_presets(path):
             raise ValueError(f'Preset {name}: heads must be an array of head names')
         if any(type(preset[field]) is not bool for field in ('relight', 'cast_shadow', 'rescale')):
             raise ValueError(f'Preset {name}: relight, cast_shadow, and rescale must be booleans')
+        if preset['pipeline'] not in ('shared', 'joint'):
+            raise ValueError(f'Preset {name}: pipeline must be shared or joint')
+        if preset['pipeline'] == 'joint' and (not preset['relight'] or len(heads) != 2
+                                              or set(heads) != {'camera', 'occlusion'}):
+            raise ValueError(f'Preset {name}: joint pipeline requires relight and camera and occlusion heads')
         if preset['shadow_mode'] not in ('fast', 'hdr'):
             raise ValueError(f'Preset {name}: shadow_mode must be fast or hdr')
         for field, ceiling in (('size', 20), ('speed', 50), ('fov', 180)):

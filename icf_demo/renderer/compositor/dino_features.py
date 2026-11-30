@@ -111,8 +111,9 @@ class ImageFeatures:
 class ImageHistory:
     """Encode each current image independently with one DINO pass."""
 
-    def __init__(self, encoder):
+    def __init__(self, encoder, forward=None):
         self.encoder = encoder
+        self.forward = forward
 
     def encode_window(self, anchor, images):
         if len(images) != 1:
@@ -120,7 +121,9 @@ class ImageHistory:
         return self.push(images[-1])
 
     def push(self, image):
-        return ImageFeatures(self.encoder.encode(image[None])[:, None])
+        frames = image[None]
+        tokens = self.encoder.encode(frames) if self.forward is None else self.forward(self.encoder.prepare(frames))
+        return ImageFeatures(tokens[:, None])
 
     def reset(self):
         """Single-image inference carries no state between streams."""
