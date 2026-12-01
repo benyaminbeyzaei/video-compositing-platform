@@ -120,6 +120,7 @@ uniform vec3 moversCode;
 // (the gbuffer stage, prep/gbuffer/); litTex: the light pass's result, made only when the light changes (litPass) and read by every frame.
 uniform sampler2D gdepth, gnormal, litTex;
 uniform bool litPass, bgRelit;
+uniform int shade;                                    // the object in the background's shadows: 0 off, 1 by its foot, 2 per pixel
 uniform float gInvZcMax;
 uniform vec3 bgSunDir, bgSky, bgSunK;                 // the clip's own sun at this frame; sky and sun parts, linear
 out vec4 outColor;
@@ -213,6 +214,46 @@ vec3 oldSun(vec2 px, vec4 lp, out vec3 lit) {
   return sunOld;
 }
 
+// How much of the sun the picture shows on the ground at world point (g.x, 0, g.y), 0 (a full shadow) to 1, per channel:
+// the picture's brightness over the lit ground's (gnormal's alpha, as in oldSun). a = 0: not known there (outside the
+// picture, not ground, or something nearer shows).
+vec4 groundSun(vec2 g) {
+  vec3 s = toScreen(vec3(g.x, 0.0, g.y));
+  vec2 q = platePixel(s.xy);
+  if (s.z <= 0.0 || any(lessThan(q, vec2(0.0))) || any(greaterThanEqual(q, bgRect.zw))) return vec4(0.0);
+  vec4 e = texelFetch(gnormal, ivec2(q), 0);
+  if (e.g < 0.999 || abs(e.r - 128.0 / 255.0) > 0.002) return vec4(0.0);
+  if (abs(gzc(ivec2(q)) - s.z) > 0.1 * s.z) return vec4(0.0);
+  vec3 dark = pow(shadowRatio, vec3(2.2));  // a full shadow's brightness over the lit ground's, linear
+  return vec4(smoothstep(dark, 0.5 * (1.0 + dark), vec3((e.a * 255.0 - 1.0) / 254.0)), 1.0);
+}
+
+// The same around the object's foot: 3 x 3 ground points 0.15 m apart, so a dappled shadow does not flicker while the
+// object walks. Points where it is not known are left out.
+vec3 footSun() {
+  vec4 sum = vec4(0.0);
+  for (int i = -1; i <= 1; i++)
+    for (int j = -1; j <= 1; j++) sum += groundSun(pos + 0.15 * vec2(i, j));
+  return sum.a > 0.0 ? sum.rgb / sum.a : vec3(1.0);
+}
+
+// The same for the object's card point ay (metres right of the foot, metres up). The sun's ray through that point meets
+// the ground where the point's own shadow falls; a thing on the sun's side that shades the ground there shades the point
+// too. A thing behind the object shades that ground and not the point, so the ground straight below the point must be
+// in the shadow as well: the brighter of the two counts. 3 x 3 ground points for each, spread wider with height as the
+// object's shadow edge is; where it is not known, the foot's value.
+vec3 bodySun(vec2 ay, vec3 foot) {
+  vec2 below = vec2(pos.x + ay.x, pos.y), thrown = below + ay.y * sunCard[1];
+  float d = 0.05 + 0.03 * ay.y;
+  vec3 sum = vec3(0.0);
+  for (int i = -1; i <= 1; i++)
+    for (int j = -1; j <= 1; j++) {
+      vec4 a = groundSun(thrown + d * vec2(i, j)), b = groundSun(below + d * vec2(i, j));
+      sum += max(a.a > 0.0 ? a.rgb : foot, b.a > 0.0 ? b.rgb : foot);
+    }
+  return sum / 9.0;
+}
+
 void main() {
   vec2 px = vec2(gl_FragCoord.x, bgRect.w - gl_FragCoord.y);  // picture pixel, v down
   if (litPass) { outColor = lightPass(vec2(gl_FragCoord.x * 2.0, bgRect.w - gl_FragCoord.y * 2.0)); return; }  // half size
@@ -276,13 +317,22 @@ void main() {
   if (hardMask) o = o.a >= 0.5 ? vec4(o.rgb / o.a, 1.0) : vec4(0.0);  // colour is premultiplied: undo it
   o *= max(inFront, ground);
   vec2 fp = clamp(platePixel(foot3.xy), vec2(0.5), bgRect.zw - 0.5);
-  // The object dims where the user's light puts its foot into a shadow of the background (never brightens); not when the
-  // foot is hidden behind something, whose light is not the ground's.
-  if (bgRelit && texelFetch(gnormal, ivec2(fp), 0).g > 0.999) {
-    vec4 l = litAt(fp);
-    vec3 litOld;
-    oldSun(fp, l, litOld);
-    o.rgb *= min(vec3(1.0), mix(shadowRatio, vec3(1.0), l.b) / mix(shadowRatio, vec3(1.0), litOld));
+  // The object in the background's shadows (its picture is taken as filmed in full sun): each pixel dims by the shadow
+  // the picture shows where that pixel's own shadow falls (bodySun), or the whole object by the shadow at its foot
+  // (shade 1, and always under the user's light, whose shadows the picture does not show: there the foot's value times
+  // how that light changes the ground at the foot, so the object brightens again when the light takes the shadow away).
+  // A foot hidden behind something gives no value: its light is not the ground's.
+  if (shade > 0 && o.a > 0.0) {
+    bool footOnGround = texelFetch(gnormal, ivec2(fp), 0).g > 0.999;
+    vec3 footLit = footOnGround ? footSun() : vec3(1.0);
+    vec3 dim = mix(shadowRatio, vec3(1.0), shade == 2 && !bgRelit ? bodySun(ay, footLit) : footLit);
+    if (bgRelit && footOnGround) {
+      vec4 l = litAt(fp);
+      vec3 litOld;
+      oldSun(fp, l, litOld);
+      dim *= mix(shadowRatio, vec3(1.0), l.b) / mix(shadowRatio, vec3(1.0), litOld);
+    }
+    o.rgb *= min(vec3(1.0), dim);
   }
   if (relit && o.a > 0.0) {  // keep the picture's detail, times (shading now / shading at frame 0), in linear values
     vec4 e = sheetAt(normals, ay);
@@ -604,7 +654,6 @@ async function loadBackground(name) {
   video.loop = true;
   video.playsInline = true;
   bg = { name, dir, clip, track, settings, light, lightFile };
-  if (clip.confidence === 'low') overlay.hidden = false; // so the user sees the hint without pressing H
   if (depthTex) gl.deleteTexture(depthTex);
   depthTex = null;
   if (depthBitmap) {
@@ -979,6 +1028,8 @@ function draw(index) {
   gl.uniform1i(u('showCode'), 0);
   const relit = bg.light || turn[0] || turn[1];
   gl.uniform1i(u('relit'), relit ? 1 : 0);
+  // ?shade=0: the object keeps its brightness in the background's shadows; ?shade=foot: the whole object by its foot.
+  gl.uniform1i(u('shade'), bg.gbuffer ? ({ 0: 0, foot: 1 }[params.get('shade')] ?? 2) : 0);
   if (relit) setLightAt(index);
   else {
     setShadow(setup.sun, setup.shadow); // after L, back to exactly the uniforms the set-up gives
@@ -1077,7 +1128,7 @@ function showInfo() {
       : shadowFrom === 'not visible'
         ? "\nshadow direction: not visible in this scene, set it with ; and '"
         : '';
-  const uncertain = bg.clip.confidence === 'low' ? '\ncamera uncertain: press [ and ] to set the horizon' : '';
+  const uncertain = bg.clip.confidence === 'low' ? '\ncamera uncertain: its horizon estimates disagree' : '';
   const lf = bg.lightFile,
     gain = bg.light?.[index]?.gain;
   const lightLine =
