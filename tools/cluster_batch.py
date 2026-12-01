@@ -13,6 +13,7 @@ then prep/run.py --config <config> --background <background> runs the local stag
 out for a run without an object). A stage that several runs share is made by the first run of the job that gets
 to it, also when it is forced; the later runs find it there. A forced stage is already
 in the store, so collect needs --replace to put the new output and its record in the old one's place."""
+
 import json, os, shutil, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,18 +21,28 @@ sys.path.insert(0, os.path.join(ROOT, "prep"))
 SMOKE = "data/out/p034-smoke/normals"  # the smoke test's one stage, in the run's copy only
 # every package the four cluster configs import, and the weights they load (tools/cluster_env.sh downloads them)
 PACKAGES = ("torch", "transformers", "onnxruntime", "geocalib", "moge.model.v2", "depth_pro_2")
-WEIGHTS = ("apple/DepthPro-hf", "depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf",
-           "depth-anything/Depth-Anything-V2-Large-hf", "depth-anything/Depth-Anything-V2-Small-hf",
-           "onnx-community/BiRefNet-ONNX", "Ruicheng/moge-2-vitl")
-TORCH_WEIGHTS = ("hub/geocalib/pinhole.tar", "hub/checkpoints/depthpro2-l-tegstu7fim.pt",
-                 "hub/checkpoints/depthpro2-fov-ew55zg4kq7.pt", "hub/checkpoints/vjepa2_1_vitb_dist_vitG_384.pt",
-                 "vjepa2/app/vjepa_2_1/models/vision_transformer.py")  # under $TORCH_HOME
+WEIGHTS = (
+    "apple/DepthPro-hf",
+    "depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf",
+    "depth-anything/Depth-Anything-V2-Large-hf",
+    "depth-anything/Depth-Anything-V2-Small-hf",
+    "onnx-community/BiRefNet-ONNX",
+    "Ruicheng/moge-2-vitl",
+)
+TORCH_WEIGHTS = (
+    "hub/geocalib/pinhole.tar",
+    "hub/checkpoints/depthpro2-l-tegstu7fim.pt",
+    "hub/checkpoints/depthpro2-fov-ew55zg4kq7.pt",
+    "hub/checkpoints/vjepa2_1_vitb_dist_vitG_384.pt",
+    "vjepa2/app/vjepa_2_1/models/vision_transformer.py",
+)  # under $TORCH_HOME
 
 
 def build(folder, specs, runtime=None, force=()):
     """The run's copy in folder: the code, every input the jobs read, jobs/<name>.json per run with cluster stages, and
     jobs/manifest.json ([config, run, job name] in the order given). runtime, force: as prep/run.py's."""
     import cluster, run
+
     shutil.rmtree(folder, ignore_errors=True)
     plans = []
     cluster.dry = lambda batch, runtime, data, f: plans.append(cluster.plan(batch, runtime, data, folder))
@@ -45,17 +56,32 @@ def build(folder, specs, runtime=None, force=()):
             print(f"{spec}: no cluster stage to run (all in the store)")
         manifest += [[config, spec, p[0]] for p in plans[n:]]
     shutil.rmtree(f"{folder}/dry")
-    obj = json.load(open(f"{run.RUNS}/depthpro-dav2/park-v1-obj/run.json"))["keys"]  # the smoke test: depthpro-dav2's normals again
+    obj = json.load(open(f"{run.RUNS}/depthpro-dav2/park-v1-obj/run.json"))[
+        "keys"
+    ]  # the smoke test: depthpro-dav2's normals again
     rec = json.load(open(f"{run.STORE}/normals/{obj['normals']}/stage.json"))
-    smoke = [{"stage": "normals", "entry": {"method": rec["method"], "params": rec["params"], "runtime": "cluster"},
-              "inputs": {"matte": f"data/store/matte/{obj['matte']}"}, "out": SMOKE, "extra": {},
-              "record": {k: rec[k] for k in ("stage", "method", "version", "params", "inputs", "settings")}}]
+    smoke = [
+        {
+            "stage": "normals",
+            "entry": {"method": rec["method"], "params": rec["params"], "runtime": "cluster"},
+            "inputs": {"matte": f"data/store/matte/{obj['matte']}"},
+            "out": SMOKE,
+            "extra": {},
+            "record": {k: rec[k] for k in ("stage", "method", "version", "params", "inputs", "settings")},
+        }
+    ]
     json.dump(smoke, open(f"{folder}/jobs/smoke.json", "w"), indent=1)
-    copies = {c for p in plans for c in p[3]} | {(f"{run.STORE}/matte/{obj['matte']}", f"data/store/matte/{obj['matte']}")}
+    copies = {c for p in plans for c in p[3]} | {
+        (f"{run.STORE}/matte/{obj['matte']}", f"data/store/matte/{obj['matte']}")
+    }
     for src, dst in sorted(copies):
         if os.path.isdir(src):
-            shutil.copytree(src, f"{folder}/{dst}", dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns(".venv", "__pycache__", "*.out"))
+            shutil.copytree(
+                src,
+                f"{folder}/{dst}",
+                dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns(".venv", "__pycache__", "*.out"),
+            )
         else:
             os.makedirs(os.path.dirname(f"{folder}/{dst}"), exist_ok=True)
             shutil.copy2(src, f"{folder}/{dst}")
@@ -69,15 +95,18 @@ def smoke():
     """A GPU torch can use, every package, every weight, and one cheap stage that writes its output and its record."""
     import importlib, torch
     from huggingface_hub import snapshot_download
+
     assert torch.cuda.is_available(), "torch sees no GPU"
     print("SMOKE gpu", torch.cuda.get_device_name(0))
     for p in PACKAGES:
         importlib.import_module(p)
         print("SMOKE import", p, "ok")
     import onnxruntime  # the provider list names CUDA even when its libraries do not load: open BiRefNet as the matte does
+
     onnxruntime.preload_dlls()
-    session = onnxruntime.InferenceSession(snapshot_download(WEIGHTS[4], local_files_only=True) + "/onnx/model.onnx",
-                                           providers=["CUDAExecutionProvider"])
+    session = onnxruntime.InferenceSession(
+        snapshot_download(WEIGHTS[4], local_files_only=True) + "/onnx/model.onnx", providers=["CUDAExecutionProvider"]
+    )
     assert session.get_providers()[0] == "CUDAExecutionProvider", session.get_providers()
     print("SMOKE onnxruntime", onnxruntime.__version__, "on", session.get_providers()[0])
     for w in WEIGHTS:
@@ -88,8 +117,14 @@ def smoke():
         print("SMOKE weights", path)
     subprocess.run([sys.executable, "prep/run.py", "--job", "jobs/smoke.json"], check=True)
     rec = json.load(open(f"{SMOKE}/stage.json"))
-    print("SMOKE record", json.dumps({k: rec.get(k) for k in ("device", "seconds", "seconds_per_frame", "gpu_peak_mb",
-                                                              "gpu_process_mb")}), "gpu", rec["machine"]["gpu"])
+    print(
+        "SMOKE record",
+        json.dumps(
+            {k: rec.get(k) for k in ("device", "seconds", "seconds_per_frame", "gpu_peak_mb", "gpu_process_mb")}
+        ),
+        "gpu",
+        rec["machine"]["gpu"],
+    )
     assert rec["device"] == "cuda" and rec["machine"]["gpu"], rec
 
 
@@ -163,6 +198,10 @@ def build_args(args):
 
 
 if __name__ == "__main__":
-    {"build": lambda: build(os.path.abspath(sys.argv[2]), *build_args(sys.argv[3:])), "job": job,
-     "collect": lambda: collect(f"{sys.argv[2]}/fetched/store", os.path.join(ROOT, "data", "store"),
-                                "--replace" in sys.argv[3:])}[sys.argv[1]]()
+    {
+        "build": lambda: build(os.path.abspath(sys.argv[2]), *build_args(sys.argv[3:])),
+        "job": job,
+        "collect": lambda: collect(
+            f"{sys.argv[2]}/fetched/store", os.path.join(ROOT, "data", "store"), "--replace" in sys.argv[3:]
+        ),
+    }[sys.argv[1]]()

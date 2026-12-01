@@ -18,6 +18,7 @@ window, and the frame branch is told where each pixel lies relative to the foot.
 
 Only torch and numpy are needed here. The encoder itself is never imported.
 """
+
 import math
 
 import numpy as np
@@ -27,16 +28,17 @@ import torch.nn.functional as F
 
 from .camhead import position_code
 
-SIZE = 192               # side of the window the head works on, pixels
-GRID = (24, 42)          # encoder features of a 384 x 672 picture, one per 16 px block
-MIN_SIDE = 96            # smallest window in output pixels
-SIDE = 1.6               # window side in units of the object's larger extent
-FOOT_AT = 0.72           # row of the foot in the window, from its top, in window sides
+SIZE = 192  # side of the window the head works on, pixels
+GRID = (24, 42)  # encoder features of a 384 x 672 picture, one per 16 px block
+MIN_SIDE = 96  # smallest window in output pixels
+SIDE = 1.6  # window side in units of the object's larger extent
+FOOT_AT = 0.72  # row of the foot in the window, from its top, in window sides
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
 
 
 # ---------------------------------------------------------------- the window
+
 
 def placement(mask):
     """Box (x0, y0, x1, y1) and foot (u, v) of a complete mask [H, W] (numpy bool), in
@@ -67,7 +69,9 @@ def geometry(win, box, foot, picture_hw):
     x0, y0, s = win
     H, W = picture_hw
     h = max(1.0, float(box[3] - box[1]))
-    return np.array([(foot[0] - x0) / s, (foot[1] - y0) / s, h / s, foot[0] / W, foot[1] / H, math.log(h / H)], dtype=np.float32)
+    return np.array(
+        [(foot[0] - x0) / s, (foot[1] - y0) / s, h / s, foot[0] / W, foot[1] / H, math.log(h / H)], dtype=np.float32
+    )
 
 
 def window_in_picture(win, picture_hw):
@@ -89,7 +93,9 @@ def crop(img, win, size=SIZE):
     if s == size:
         return patch
     lead = patch.shape[:-2]
-    out = F.interpolate(patch.reshape(-1, 1, s, s), size=(size, size), mode="bilinear", antialias=True, align_corners=False)
+    out = F.interpolate(
+        patch.reshape(-1, 1, s, s), size=(size, size), mode="bilinear", antialias=True, align_corners=False
+    )
     return out.reshape(*lead, size, size)
 
 
@@ -99,15 +105,18 @@ def paste(vis, win, picture_hw):
     x0, y0, s = win
     H, W = picture_hw
     if s != vis.shape[-1]:
-        vis = F.interpolate(vis[None, None].float(), size=(s, s), mode="bilinear", antialias=True, align_corners=False)[0, 0]
+        vis = F.interpolate(vis[None, None].float(), size=(s, s), mode="bilinear", antialias=True, align_corners=False)[
+            0, 0
+        ]
     out = torch.ones(H, W, dtype=vis.dtype, device=vis.device)
     ya, yb, xa, xb = max(0, y0), min(H, y0 + s), max(0, x0), min(W, x0 + s)
     if ya < yb and xa < xb:
-        out[ya:yb, xa:xb] = vis[ya - y0:yb - y0, xa - x0:xb - x0].clamp(0.0, 1.0)
+        out[ya:yb, xa:xb] = vis[ya - y0 : yb - y0, xa - x0 : xb - x0].clamp(0.0, 1.0)
     return out
 
 
 # ---------------------------------------------------------------- the head
+
 
 def _conv(cin, cout, stride=1):
     return nn.Sequential(nn.Conv2d(cin, cout, 3, stride, 1), nn.GroupNorm(8, cout), nn.SiLU())
@@ -117,8 +126,19 @@ class OccHead(nn.Module):
     """Encoder features of the background clip, a window of the current frame and the
     object's alpha in it -> logits of "the object is visible here" on the window."""
 
-    def __init__(self, dim_in=768, dim=128, depth=2, heads=4, grid=GRID, widths=(32, 64, 96), size=SIZE, dropout=0.1,
-                 precomputed_context=False, feature_only=False):
+    def __init__(
+        self,
+        dim_in=768,
+        dim=128,
+        depth=2,
+        heads=4,
+        grid=GRID,
+        widths=(32, 64, 96),
+        size=SIZE,
+        dropout=0.1,
+        precomputed_context=False,
+        feature_only=False,
+    ):
         super().__init__()
         self.grid, self.size, self.dim = tuple(grid), size, dim
         c1, c2, c3 = widths
@@ -143,14 +163,23 @@ class OccHead(nn.Module):
         self.up1 = nn.Sequential(_conv(c3 + c2, c2), _conv(c2, c2))
         self.up0 = nn.Sequential(_conv(c2 + c1, c1), _conv(c1, c1))
         self.out = nn.Conv2d(c1, 1, 1)
-        nn.init.constant_(self.out.bias, 2.0)                    # most pixels are visible
+        nn.init.constant_(self.out.bias, 2.0)  # most pixels are visible
         self.register_buffer("mean", torch.tensor(MEAN).view(1, 3, 1, 1))
         self.register_buffer("std", torch.tensor(STD).view(1, 3, 1, 1))
-        self.config = dict(dim_in=dim_in, dim=dim, depth=depth, heads=heads, grid=list(grid), widths=list(widths), size=size, dropout=dropout)
+        self.config = dict(
+            dim_in=dim_in,
+            dim=dim,
+            depth=depth,
+            heads=heads,
+            grid=list(grid),
+            widths=list(widths),
+            size=size,
+            dropout=dropout,
+        )
         if precomputed_context:
-            self.config['precomputed_context'] = True
+            self.config["precomputed_context"] = True
         if feature_only:
-            self.config['feature_only'] = True
+            self.config["feature_only"] = True
 
     def context(self, tokens):
         """Encoder features [B, rows * cols, dim_in] -> the scene map [B, dim, rows, cols].
@@ -167,7 +196,7 @@ class OccHead(nn.Module):
         win    [B, 4] from window_in_picture()
         Returns logits [B, 1, S, S]."""
         if self.feature_only != (frame is None):
-            raise ValueError('Occlusion crop inputs must match the checkpoint RGB mode')
+            raise ValueError("Occlusion crop inputs must match the checkpoint RGB mode")
         B, S = alpha.shape[0], alpha.shape[-1]
         t = (torch.arange(S, device=alpha.device, dtype=alpha.dtype) + 0.5) / S
         yy, xx = torch.meshgrid(t, t, indexing="ij")

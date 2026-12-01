@@ -4,6 +4,7 @@ Everything here is a training label or a reference for checks. None of it is a r
 input of the compositor (docs/compositor_plan.md, section 1). The layout of a take is
 described in docs/dataset.md.
 """
+
 import glob
 import os
 import subprocess
@@ -21,12 +22,14 @@ from . import ground as G  # noqa: E402
 
 DATA = os.path.join(ROOT, "data")
 BATCH01 = os.path.join(DATA, "batch01", "takes")
-WALKER_ROOT_M = 0.95   # height of the pedestrian's recorded origin above the ground (measured on batch01)
+WALKER_ROOT_M = 0.95  # height of the pedestrian's recorded origin above the ground (measured on batch01)
 GROUND_TAGS = CC.GROUND_TAGS
 
 
-TAKE_ROOTS = (os.path.join(DATA, "icf_review", "*", "batches", "*", "takes"),          # the first fetch of 20-second takes
-              os.path.join(DATA, "icf_completed_*", "batches", "*", "takes"))          # the later, complete fetches (they repeat the first)
+TAKE_ROOTS = (
+    os.path.join(DATA, "icf_review", "*", "batches", "*", "takes"),  # the first fetch of 20-second takes
+    os.path.join(DATA, "icf_completed_*", "batches", "*", "takes"),
+)  # the later, complete fetches (they repeat the first)
 
 
 def find_take(name):
@@ -47,7 +50,9 @@ def find_take(name):
 def take_dirs():
     """Every stored take once: batch01, then the 20-second takes."""
     out, seen = [], set()
-    for d in sorted(glob.glob(os.path.join(BATCH01, "t*"))) + [d for root in TAKE_ROOTS for d in sorted(glob.glob(os.path.join(root, "*")))]:
+    for d in sorted(glob.glob(os.path.join(BATCH01, "t*"))) + [
+        d for root in TAKE_ROOTS for d in sorted(glob.glob(os.path.join(root, "*")))
+    ]:
         if os.path.basename(d) not in seen and os.path.isfile(os.path.join(d, "meta.json")):
             seen.add(os.path.basename(d))
             out.append(d)
@@ -58,12 +63,31 @@ def read_frames(path, indices, w, h, pix_fmt="rgb24"):
     """Frames at the given indices as uint8 [n, h, w, channels], in the order asked."""
     want = sorted(set(int(i) for i in indices))
     sel = "+".join("eq(n\\,%d)" % k for k in want)
-    cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", path, "-vf", "select=" + sel, "-vsync", "0",
-           "-frames:v", str(len(want)), "-f", "rawvideo", "-pix_fmt", pix_fmt, "-"]
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-i",
+        path,
+        "-vf",
+        "select=" + sel,
+        "-vsync",
+        "0",
+        "-frames:v",
+        str(len(want)),
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        pix_fmt,
+        "-",
+    ]
     res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True)
     ch = {"rgb24": 3, "bgr24": 3, "gray": 1}[pix_fmt]
     if res.returncode != 0 or len(res.stdout) != len(want) * w * h * ch:
-        raise RuntimeError("could not read %d frames from %s: %s" % (len(want), path, res.stderr.decode(errors="replace").strip()))
+        raise RuntimeError(
+            "could not read %d frames from %s: %s" % (len(want), path, res.stderr.decode(errors="replace").strip())
+        )
     arr = np.frombuffer(res.stdout, np.uint8).reshape(len(want), h, w, ch)
     pos = {k: i for i, k in enumerate(want)}
     return arr[[pos[int(i)] for i in indices]]
@@ -81,9 +105,11 @@ class Take:
         self.n = int(self.meta["frames"])
         self.fps = float(self.meta["fps"])
         self.W, self.H = int(self.meta["width"]), int(self.meta["height"])
-        self.dirs = {"comp": os.path.join(self.dir, self.meta.get("comp_dir", "comp")),
-                     "bg": os.path.normpath(os.path.join(self.dir, self.meta["bg_dir"])),
-                     "fg": os.path.join(self.dir, self.meta.get("fg_dir", "fg"))}
+        self.dirs = {
+            "comp": os.path.join(self.dir, self.meta.get("comp_dir", "comp")),
+            "bg": os.path.normpath(os.path.join(self.dir, self.meta["bg_dir"])),
+            "fg": os.path.join(self.dir, self.meta.get("fg_dir", "fg")),
+        }
         self.runs = {}
         for k, d in self.dirs.items():
             p = os.path.join(d, "run.json")

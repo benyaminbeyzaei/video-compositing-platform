@@ -21,6 +21,7 @@ way (augment). Stored cameras never roll, so this is also where roll comes from.
 Only torch, numpy and ground.py are needed here: the module is imported both by the
 training code and by the isolated scripts that run the downloaded encoder.
 """
+
 import math
 
 import numpy as np
@@ -35,7 +36,7 @@ NAMES = ("vanishing line", "tilt", "focal length", "camera distance")
 # vanishing line at 720 rows, 2.4 degrees of tilt, 5 % of focal length, 5 % of distance
 # (measured sensitivity of path B, compositor/benchmark.py part b).
 SCALE = np.array([10.0 / 720.0, math.radians(2.4), math.log(1.05), math.log(1.05)])
-GRID = (12, 21)          # feature rows and columns the head is given (384 x 672 input, 16 px blocks, pooled 2 x 2)
+GRID = (12, 21)  # feature rows and columns the head is given (384 x 672 input, 16 px blocks, pooled 2 x 2)
 
 
 def targets(g):
@@ -47,11 +48,18 @@ def targets(g):
 def camera(y, width, height):
     """The four target values -> GroundCamera for an image of the given size."""
     y = [float(v) for v in y]
-    return G.GroundCamera(v0=0.5 * height + y[0] * height, r=y[1], f=height * math.exp(y[2]), h=math.exp(y[3]),
-                          cx=0.5 * width, cy=0.5 * height)
+    return G.GroundCamera(
+        v0=0.5 * height + y[0] * height,
+        r=y[1],
+        f=height * math.exp(y[2]),
+        h=math.exp(y[3]),
+        cx=0.5 * width,
+        cy=0.5 * height,
+    )
 
 
 # ---------------------------------------------------------------- augmentation
+
 
 def rotation(dpitch, droll):
     """Camera coordinates (right, down, forward) of the old view -> those of a camera at
@@ -118,11 +126,14 @@ def sampling_grid(back, src_wh, view_wh, out_hw, device="cpu"):
     oh, ow = out_hw
     vw, vh = view_wh
     sw, sh = src_wh
-    up = np.diag([vw / float(ow), vh / float(oh), 1.0])           # output pixel -> new-view pixel
-    down = np.diag([sw / float(vw), sh / float(vh), 1.0])         # old-view pixel -> stored-picture pixel
+    up = np.diag([vw / float(ow), vh / float(oh), 1.0])  # output pixel -> new-view pixel
+    down = np.diag([sw / float(vw), sh / float(vh), 1.0])  # old-view pixel -> stored-picture pixel
     M = torch.tensor(down @ back @ up, dtype=torch.float64, device=device)
-    ys, xs = torch.meshgrid(torch.arange(oh, dtype=torch.float64, device=device) + 0.5,
-                            torch.arange(ow, dtype=torch.float64, device=device) + 0.5, indexing="ij")
+    ys, xs = torch.meshgrid(
+        torch.arange(oh, dtype=torch.float64, device=device) + 0.5,
+        torch.arange(ow, dtype=torch.float64, device=device) + 0.5,
+        indexing="ij",
+    )
     p = torch.stack([xs, ys, torch.ones_like(xs)], dim=-1) @ M.T
     x, y = p[..., 0] / p[..., 2], p[..., 1] / p[..., 2]
     return torch.stack([x / sw * 2.0 - 1.0, y / sh * 2.0 - 1.0], dim=-1).to(torch.float32)
@@ -130,12 +141,15 @@ def sampling_grid(back, src_wh, view_wh, out_hw, device="cpu"):
 
 # ---------------------------------------------------------------- the head
 
+
 def position_code(rows, cols, dim):
     """Fixed sine and cosine code of each grid cell's row and column, [rows * cols, dim].
     The encoder's features do not say where in the picture they are; the row of the
     vanishing line cannot be read without it."""
     half = dim // 2
-    freq = 0.5 * torch.pow(torch.tensor(32.0), torch.linspace(0.0, 1.0, half // 2))     # 0.5 to 16 waves across the picture
+    freq = 0.5 * torch.pow(
+        torch.tensor(32.0), torch.linspace(0.0, 1.0, half // 2)
+    )  # 0.5 to 16 waves across the picture
     y = (torch.arange(rows, dtype=torch.float32) + 0.5) / rows
     x = (torch.arange(cols, dtype=torch.float32) + 0.5) / cols
 
@@ -146,7 +160,7 @@ def position_code(rows, cols, dim):
     cy, cx = code(y), code(x)
     grid = torch.cat([cy[:, None, :].expand(rows, cols, -1), cx[None, :, :].expand(rows, cols, -1)], dim=-1)
     out = torch.zeros(rows * cols, dim)
-    out[:, :grid.shape[-1]] = grid.reshape(rows * cols, -1)
+    out[:, : grid.shape[-1]] = grid.reshape(rows * cols, -1)
     return out
 
 
@@ -164,9 +178,11 @@ class Head(nn.Module):
         self.query = nn.Parameter(torch.zeros(1, 1, dim))
         self.pool = nn.MultiheadAttention(dim, heads, batch_first=True)
         self.out = nn.Sequential(nn.LayerNorm(dim), nn.Linear(dim, dim), nn.GELU(), nn.Linear(dim, 4))
-        self.register_buffer("mean", torch.zeros(4))             # of the training targets
+        self.register_buffer("mean", torch.zeros(4))  # of the training targets
         self.register_buffer("std", torch.ones(4))
-        self.config = dict(dim_in=dim_in, dim=dim, depth=depth, heads=heads, grid=list(grid), dropout=dropout, token_drop=token_drop)
+        self.config = dict(
+            dim_in=dim_in, dim=dim, depth=depth, heads=heads, grid=list(grid), dropout=dropout, token_drop=token_drop
+        )
 
     def set_target_stats(self, y):
         y = torch.as_tensor(y, dtype=torch.float32)
@@ -204,19 +220,23 @@ def moved(y, a, b, dX, dY):
     v0, r, f, h = y[:, 0], y[:, 1], torch.exp(y[:, 2]), torch.exp(y[:, 3])
     t = torch.atan(-v0 * torch.cos(r) / f)
     ct, st, cr, sr = torch.cos(t), torch.sin(t), torch.cos(r), torch.sin(r)
-    n = torch.stack([-sr * ct, cr * ct, st], dim=-1)                       # [B, 3]
+    n = torch.stack([-sr * ct, cr * ct, st], dim=-1)  # [B, 3]
     forward = torch.zeros_like(n)
     forward[:, 2] = 1.0
     ey = (forward - st[:, None] * n) / ct[:, None]
     ex = torch.linalg.cross(n, ey, dim=-1)
-    ray = torch.stack([a / f[:, None], b / f[:, None], torch.ones_like(a)], dim=-1)          # [B, K, 3]
+    ray = torch.stack([a / f[:, None], b / f[:, None], torch.ones_like(a)], dim=-1)  # [B, K, 3]
     nd = (ray * n[:, None, :]).sum(dim=-1)
-    P = (h[:, None] / nd.clamp_min(1e-6))[..., None] * ray                 # the ground point under the foot
-    P2 = P[:, :, None, :] + dX[None, None, :, None] * ex[:, None, None, :] + dY[None, None, :, None] * ey[:, None, None, :]
+    P = (h[:, None] / nd.clamp_min(1e-6))[..., None] * ray  # the ground point under the foot
+    P2 = (
+        P[:, :, None, :]
+        + dX[None, None, :, None] * ex[:, None, None, :]
+        + dY[None, None, :, None] * ey[:, None, None, :]
+    )
     z = P2[..., 2]
     a2 = f[:, None, None] * P2[..., 0] / z.clamp_min(1e-6)
     b2 = f[:, None, None] * P2[..., 1] / z.clamp_min(1e-6)
-    d1 = -sr[:, None] * a + cr[:, None] * (b - v0[:, None])                # distance below the vanishing line
+    d1 = -sr[:, None] * a + cr[:, None] * (b - v0[:, None])  # distance below the vanishing line
     d2 = -sr[:, None, None] * a2 + cr[:, None, None] * (b2 - v0[:, None, None])
     ok = (d1 > 1e-6)[:, :, None] & (z > 1e-6) & (d2 > 1e-6)
     return a2, b2, d2 / d1.clamp_min(1e-6)[:, :, None], ok
@@ -226,10 +246,10 @@ def moved(y, a, b, dX, dY):
 # vanishing line (or the picture's top edge, if the line lies above it) and the bottom
 # edge and at three columns, each moved these metres (right, forward).
 SPOT_ROWS = (0.35, 0.6, 0.85)
-SPOT_COLS = (-0.3, 0.0, 0.3)             # in picture widths from the centre
+SPOT_COLS = (-0.3, 0.0, 0.3)  # in picture widths from the centre
 MOVES = ((1.5, 0.0), (-1.5, 0.0), (0.0, 4.0), (0.0, -1.5), (1.5, 4.0), (-1.5, 4.0))
-STEP_UNIT = 0.05                         # a screen step off by 5 % of its own length
-SIZE_UNIT = 0.02                         # a size ratio off by 2 %
+STEP_UNIT = 0.05  # a screen step off by 5 % of its own length
+SIZE_UNIT = 0.02  # a size ratio off by 2 %
 
 
 def length(dx, dy):
@@ -251,7 +271,7 @@ def effect_loss(pred, target, aspect=16.0 / 9.0):
     # the ground the picture shows begins at the true vanishing line, or at the picture's top edge
     # where that line lies above it (a camera that looks down steeply): the spots stay in the picture
     top = target[:, 0].clamp_min(-0.5)
-    rows = top[:, None] + (0.5 - top[:, None]) * pred.new_tensor(SPOT_ROWS)[None, :]          # [B, 3]
+    rows = top[:, None] + (0.5 - top[:, None]) * pred.new_tensor(SPOT_ROWS)[None, :]  # [B, 3]
     cols = pred.new_tensor(SPOT_COLS) * aspect
     a = cols[None, None, :].expand(B, len(SPOT_ROWS), len(SPOT_COLS)).reshape(B, -1)
     b = rows[:, :, None].expand(B, len(SPOT_ROWS), len(SPOT_COLS)).reshape(B, -1)
@@ -263,9 +283,10 @@ def effect_loss(pred, target, aspect=16.0 / 9.0):
     use = okt & (step > 0.005) & (at.abs() < aspect) & (bt < 1.0)
     off = (length(ap - at, bp - bt) / step.clamp_min(0.005)).clamp(max=5.0) / STEP_UNIT
     size = (torch.log(sp.clamp_min(1e-3)) - torch.log(st.clamp_min(1e-3))).abs().clamp(max=2.0) / SIZE_UNIT
-    each = F.smooth_l1_loss(off, torch.zeros_like(off), beta=1.0, reduction="none") \
-        + F.smooth_l1_loss(size, torch.zeros_like(size), beta=1.0, reduction="none")
-    worst = 5.0 / STEP_UNIT + 2.0 / SIZE_UNIT - 1.0                        # numbers under which path B cannot make the move
+    each = F.smooth_l1_loss(off, torch.zeros_like(off), beta=1.0, reduction="none") + F.smooth_l1_loss(
+        size, torch.zeros_like(size), beta=1.0, reduction="none"
+    )
+    worst = 5.0 / STEP_UNIT + 2.0 / SIZE_UNIT - 1.0  # numbers under which path B cannot make the move
     each = torch.where(okp, each, torch.full_like(each, worst))
     return (each * use).sum() / use.sum().clamp_min(1)
 

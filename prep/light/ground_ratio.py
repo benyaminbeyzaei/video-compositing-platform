@@ -13,10 +13,10 @@ import numpy as np
 from PIL import Image
 
 VERSION = 1
-STEADY = 0.03     # gains within 3% of 1 in every frame and channel: noise, written as constant light
-WINDOW = 5        # frames in the centred mean
-BELOW = 0.02      # rows this share of the height below the horizon are left out (the horizon is an estimate)
-DARK = 0.01       # plate pixels darker than this (linear) are left out: their ratio is mostly noise
+STEADY = 0.03  # gains within 3% of 1 in every frame and channel: noise, written as constant light
+WINDOW = 5  # frames in the centred mean
+BELOW = 0.02  # rows this share of the height below the horizon are left out (the horizon is an estimate)
+DARK = 0.01  # plate pixels darker than this (linear) are left out: their ratio is mostly noise
 
 
 def lin(a):
@@ -26,17 +26,18 @@ def lin(a):
 def atlas_frames(path, clip):
     """The background part (rows 0..height-1) of every atlas frame, one at a time."""
     W, H = clip["atlas"]["width"], clip["atlas"]["height"]
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                         stdout=subprocess.PIPE)
+    p = subprocess.Popen(
+        ["ffmpeg", "-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE
+    )
     while chunk := p.stdout.read(W * H * 3):
-        yield np.frombuffer(chunk, np.uint8).reshape(H, W, 3)[:clip["height"], :clip["width"]]
+        yield np.frombuffer(chunk, np.uint8).reshape(H, W, 3)[: clip["height"], : clip["width"]]
     assert p.wait() == 0, f"ffmpeg could not read {path}"
 
 
 def ground_mask(plate, top):
     """Pixels from row top down whose plate is bright enough in every channel."""
     ok = (lin(plate) > DARK).all(axis=2)
-    ok[:max(0, int(top))] = False
+    ok[: max(0, int(top))] = False
     return ok
 
 
@@ -48,7 +49,7 @@ def gains(frames, plate, mask):
 
 def smooth(x, n=WINDOW):
     """Mean over n frames centred on each frame (fewer at the ends)."""
-    return np.array([x[max(0, i - n // 2):i + n // 2 + 1].mean(axis=0) for i in range(len(x))])
+    return np.array([x[max(0, i - n // 2) : i + n // 2 + 1].mean(axis=0) for i in range(len(x))])
 
 
 def light(g):
@@ -75,6 +76,9 @@ def run(inputs, out, params):
     result = light(g)
     json.dump(result, open(f"{out}/light.json", "w"))
     lo, hi = g.min(axis=0), g.max(axis=0)
-    print(f"light: {len(g)} frames, ground from row {horizon + BELOW * clip['height']:.0f} ({mask.mean():.0%} of the "
-          f"picture); gain r g b from {' '.join(f'{v:.3f}' for v in lo)} to {' '.join(f'{v:.3f}' for v in hi)}; "
-          + ("constant (within 3%)" if result.get("constant") else "changing") + f" -> {out}/light.json")
+    print(
+        f"light: {len(g)} frames, ground from row {horizon + BELOW * clip['height']:.0f} ({mask.mean():.0%} of the "
+        f"picture); gain r g b from {' '.join(f'{v:.3f}' for v in lo)} to {' '.join(f'{v:.3f}' for v in hi)}; "
+        + ("constant (within 3%)" if result.get("constant") else "changing")
+        + f" -> {out}/light.json"
+    )

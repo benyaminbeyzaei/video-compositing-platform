@@ -19,6 +19,7 @@ def depth_model():
     """Depth Anything V2 Small from transformers (plain weights, no remote code): relative inverse depth, larger nearer."""
     import torch
     from transformers import AutoImageProcessor, AutoModelForDepthEstimation
+
     torch.set_num_threads(THREADS)
     proc = AutoImageProcessor.from_pretrained(DAV2_SMALL)
     model = AutoModelForDepthEstimation.from_pretrained(DAV2_SMALL).eval().to(device())
@@ -27,6 +28,7 @@ def depth_model():
         with torch.no_grad():
             out = model(**proc(images=Image.fromarray(rgb), return_tensors="pt").to(device()))
         return proc.post_process_depth_estimation(out, target_sizes=[rgb.shape[:2]])[0]["predicted_depth"].cpu().numpy()
+
     return depth
 
 

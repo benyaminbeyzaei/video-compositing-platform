@@ -27,17 +27,27 @@ STORE, RUNS, MODELS = f"{DATA}/store", f"{DATA}/runs", f"{DATA}/store/models"
 CONFIGS = os.path.join(ROOT, "configs")
 VIDEO_DIRS = (f"{DATA}/inputs", f"{DATA}/prepared/inputs")
 # every stage in the order it runs, with what it reads: earlier stages' outputs or "video"
-INPUTS = {"plate": ["video"], "camera": ["plate"], "light": ["plate", "camera"], "movers": ["video", "plate", "light"],
-          "rows": ["plate"],
-          "shadow": ["plate", "camera", "rows"], "gbuffer": ["plate", "camera"], "depth": ["plate", "camera"],
-          "matte": ["video"], "normals": ["matte"]}
+INPUTS = {
+    "plate": ["video"],
+    "camera": ["plate"],
+    "light": ["plate", "camera"],
+    "movers": ["video", "plate", "light"],
+    "rows": ["plate"],
+    "shadow": ["plate", "camera", "rows"],
+    "gbuffer": ["plate", "camera"],
+    "depth": ["plate", "camera"],
+    "matte": ["video"],
+    "normals": ["matte"],
+}
 OBJECT = ("matte", "normals")
 MODEL_STAGES = ("camera", "rows", "shadow", "gbuffer", "depth")  # take the "cache" param: data/store/models
 SETUP_STAGES = ("shadow", "gbuffer", "depth")  # use metric_depth: the saved set-up's f and theta_deg, its VERSION
 VIDEO_SETTINGS = ("object_height", "camera_height", "setup")
 CONFIG_KEYS, ENTRY_KEYS = {"title", "description", "kind", "stages", "untested"}, {"method", "params", "runtime"}
 TILE, SMALL_TILE, BIG_TILE_LOOP, MAX_LOOP = 512, 384, 150, 300  # longer loops get SMALL_TILE so the sheet fits the GPU
-CUT_S = 17  # seconds per frame of the matte stage with BiRefNet on this laptop's CPU (6 threads, plan 020: 2574 s for 150)
+CUT_S = (
+    17  # seconds per frame of the matte stage with BiRefNet on this laptop's CPU (6 threads, plan 020: 2574 s for 150)
+)
 
 
 def methods(stage):
@@ -53,8 +63,10 @@ def resolve(config, name, runtime=None):
     with the same method), the default's runtime for the stage when it names none (else local), the method's PARAMS for
     the params it leaves out. runtime: every stage on this runtime instead (--runtime local: a run without the
     cluster). ValueError for any unknown key, stage, method, param or runtime."""
+
     def bad(why):
         raise ValueError(f"configs/{name}.json: {why}")
+
     default = json.load(open(f"{CONFIGS}/depthpro-dav2.json"))["stages"]
     if set(config) - CONFIG_KEYS:
         bad(f"unknown key {', '.join(sorted(set(config) - CONFIG_KEYS))}; keys: {', '.join(sorted(CONFIG_KEYS))}")
@@ -70,10 +82,16 @@ def resolve(config, name, runtime=None):
     for s in names:
         entry = given.get(s, {})
         if set(entry) - ENTRY_KEYS:
-            bad(f"stage {s}: unknown key {', '.join(sorted(set(entry) - ENTRY_KEYS))}; keys: {', '.join(sorted(ENTRY_KEYS))}")
+            bad(
+                f"stage {s}: unknown key {', '.join(sorted(set(entry) - ENTRY_KEYS))}; keys: {', '.join(sorted(ENTRY_KEYS))}"
+            )
         base = default[s] if entry.get("method", default[s]["method"]) == default[s]["method"] else {}
-        entry = {"runtime": default[s].get("runtime", "local"), **base, **entry,
-                 "params": {**base.get("params", {}), **entry.get("params", {})}}
+        entry = {
+            "runtime": default[s].get("runtime", "local"),
+            **base,
+            **entry,
+            "params": {**base.get("params", {}), **entry.get("params", {})},
+        }
         entry["runtime"] = runtime or entry["runtime"]
         if entry["method"] not in methods(s):
             bad(f"stage {s}: no method {entry['method']!r}; methods: {', '.join(methods(s))}")
@@ -84,11 +102,22 @@ def resolve(config, name, runtime=None):
                 bad(f"stage {s}: {e}")
         known = getattr(module(s, entry["method"]), "PARAMS", {})
         if set(entry.get("params", {})) - set(known):
-            bad(f"stage {s}: method {entry['method']} has no param {', '.join(sorted(set(entry['params']) - set(known)))}"
-                f"; params: {', '.join(known) or 'none'}")
-        stages[s] = {"method": entry["method"], "params": {**known, **entry.get("params", {})}, "runtime": entry["runtime"]}
-    out = {"title": config.get("title", name), "description": config.get("description", ""), "kind": kind, "stages": stages,
-           "untested": bool(config.get("untested"))}
+            bad(
+                f"stage {s}: method {entry['method']} has no param {', '.join(sorted(set(entry['params']) - set(known)))}"
+                f"; params: {', '.join(known) or 'none'}"
+            )
+        stages[s] = {
+            "method": entry["method"],
+            "params": {**known, **entry.get("params", {})},
+            "runtime": entry["runtime"],
+        }
+    out = {
+        "title": config.get("title", name),
+        "description": config.get("description", ""),
+        "kind": kind,
+        "stages": stages,
+        "untested": bool(config.get("untested")),
+    }
     return out
 
 
@@ -153,8 +182,9 @@ def video_settings(name):
     path = f"{DATA}/inputs/{name}.json"
     s = json.load(open(path)) if os.path.exists(path) else {}
     if set(s) - set(VIDEO_SETTINGS):
-        raise ValueError(f"{path}: unknown key {', '.join(sorted(set(s) - set(VIDEO_SETTINGS)))}; "
-                         f"keys: {', '.join(VIDEO_SETTINGS)}")
+        raise ValueError(
+            f"{path}: unknown key {', '.join(sorted(set(s) - set(VIDEO_SETTINGS)))}; keys: {', '.join(VIDEO_SETTINGS)}"
+        )
     return s
 
 
@@ -172,11 +202,16 @@ def machine():
         cpu = next((l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), cpu)
     gpu = None
     if shutil.which("nvidia-smi"):
-        names = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
-                               text=True).stdout.split("\n")
+        names = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True
+        ).stdout.split("\n")
         gpu = names[0].strip() or None
-    return {"cpu": cpu, "cores": os.cpu_count(), "memory_mb": round(os.sysconf("SC_PAGE_SIZE") *
-            os.sysconf("SC_PHYS_PAGES") / 2 ** 20), "gpu": gpu}
+    return {
+        "cpu": cpu,
+        "cores": os.cpu_count(),
+        "memory_mb": round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**20),
+        "gpu": gpu,
+    }
 
 
 def object_input(video, fps, folder):
@@ -189,16 +224,37 @@ def object_input(video, fps, folder):
         print(f"warning: the object video has {loop} frames at {fps:g} fps; only the first {MAX_LOOP} are used")
         loop = MAX_LOOP
     tile = TILE if loop <= BIG_TILE_LOOP else SMALL_TILE
-    print(f"object: {loop} frames of {tile} px; the cut-out takes about {loop * CUT_S / 60:.0f} min ({CUT_S} s per frame)")
+    print(
+        f"object: {loop} frames of {tile} px; the cut-out takes about {loop * CUT_S / 60:.0f} min ({CUT_S} s per frame)"
+    )
     if w == h == tile and n <= MAX_LOOP and abs(rate - fps) < 0.01:
         return video
     # shortcut: the pad is black and a loop longer than MAX_LOOP is cut, not looped smoothly (the whole loop is one sheet
     # texture and the cut-out takes CUT_S s per frame); upgrade to a video texture when objects longer than 10 s matter.
     os.makedirs(folder, exist_ok=True)
     out = os.path.join(folder, os.path.splitext(os.path.basename(video))[0] + ".mp4")  # matte.json keeps its name
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-frames:v", str(MAX_LOOP), "-vf",
-                    f"fps={fps:g},pad='max(iw,ih)':'max(iw,ih)':(ow-iw)/2:(oh-ih)/2,scale={tile}:{tile}",
-                    "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", out], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            video,
+            "-frames:v",
+            str(MAX_LOOP),
+            "-vf",
+            f"fps={fps:g},pad='max(iw,ih)':'max(iw,ih)':(ow-iw)/2:(oh-ih)/2,scale={tile}:{tile}",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "16",
+            "-pix_fmt",
+            "yuv420p",
+            out,
+        ],
+        check=True,
+    )
     print(f"object video {w}x{h}, {rate:g} fps, {n} frames -> {tile}x{tile}, {fps:g} fps")
     return out
 
@@ -227,8 +283,17 @@ def run_stage(stage, entry, inputs, out, extra, record):
     fails leaves nothing in the store. extra: params that are not the config's (cache, setup, height)."""
     tmp = f"{out}.tmp"
     shutil.rmtree(tmp, ignore_errors=True)
-    cmd = [sys.executable, f"{HERE}/stage.py", stage, entry["method"], *[f"--in={k}={v}" for k, v in inputs.items()],
-           "--out", tmp, "--params", json.dumps({**entry["params"], **extra})]
+    cmd = [
+        sys.executable,
+        f"{HERE}/stage.py",
+        stage,
+        entry["method"],
+        *[f"--in={k}={v}" for k, v in inputs.items()],
+        "--out",
+        tmp,
+        "--params",
+        json.dumps({**entry["params"], **extra}),
+    ]
     start, t = time.strftime("%Y-%m-%dT%H:%M:%S%z"), time.time()
     child = subprocess.Popen(cmd, cwd=ROOT)
     _, status, usage = os.wait4(child.pid, 0)  # the child's own peak memory
@@ -238,12 +303,19 @@ def run_stage(stage, entry, inputs, out, extra, record):
         sys.exit(f"{stage} {entry['method']} failed (exit {child.returncode}); nothing was stored")
     if stage == "camera" and "camera_height" in record["settings"]:
         set_camera_height(tmp, record["settings"]["camera_height"])
-    peak = usage.ru_maxrss / (2 ** 20 if sys.platform == "darwin" else 2 ** 10)  # bytes on macOS, KB on Linux
+    peak = usage.ru_maxrss / (2**20 if sys.platform == "darwin" else 2**10)  # bytes on macOS, KB on Linux
     # the models run on the GPU when there is one (prep/models.py); peak_mb is the CPU side's memory, the GPU's is
     # gpu_peak_mb and gpu_process_mb from prep/stage.py (none without a GPU)
     gpu = f"{tmp}.gpu.json"
-    record.update(runtime=entry["runtime"], start=start, seconds=round(seconds, 2), peak_mb=round(peak),
-                  **(json.load(open(gpu)) if os.path.exists(gpu) else {}), device=device(), machine=machine())
+    record.update(
+        runtime=entry["runtime"],
+        start=start,
+        seconds=round(seconds, 2),
+        peak_mb=round(peak),
+        **(json.load(open(gpu)) if os.path.exists(gpu) else {}),
+        device=device(),
+        machine=machine(),
+    )
     if os.path.exists(gpu):
         os.remove(gpu)
     frames = frame_count(stage, inputs, tmp)
@@ -272,12 +344,19 @@ def make_run(config_name, config, video, path, ks, kind, setup=None):
     else:
         assemble.obj(folder, input_record(path), name)
     records = [json.load(open(f"{STORE}/{s}/{k}/stage.json")) for s, k in ks.items()]
-    cost = {"stages": records, "seconds": round(sum(r["seconds"] for r in records), 2),
-            "peak_mb": max(r["peak_mb"] for r in records)}
+    cost = {
+        "stages": records,
+        "seconds": round(sum(r["seconds"] for r in records), 2),
+        "peak_mb": max(r["peak_mb"] for r in records),
+    }
     with open(f"{folder}/run.json", "w") as fh:
         json.dump({"config": config_name, "video": video, "resolved": config, "keys": ks, "cost": cost}, fh, indent=2)
-    merge_json(f"{ROOT}/web/clips.local.json", lambda e: [x for x in e if x["name"] != name] + [
-        {"name": name, "path": os.path.relpath(folder, ROOT), "kind": kind}])
+    merge_json(
+        f"{ROOT}/web/clips.local.json",
+        lambda e: (
+            [x for x in e if x["name"] != name] + [{"name": name, "path": os.path.relpath(folder, ROOT), "kind": kind}]
+        ),
+    )
     if kind == "background":  # the page reads the depth's scale and a saved set-up from web/clips/<name>.json
         depth = assemble.load(f"{folder}/depth/0000.json").get("inv_zc_max")
         page = {**({"depth": {"inv_zc_max": depth}} if depth else {}), **({"setup": setup} if setup else {})}
@@ -306,7 +385,9 @@ def run_tasks(tasks, dry=None):
     while todo:
         for t in list(todo):
             if t["entry"]["runtime"] == "local" and not pending & set(t["inputs"].values()):
-                print(f"{t['stage']}: {'local' if dry else 'running'} {t['entry']['method']} -> {os.path.relpath(t['out'], ROOT)}")
+                print(
+                    f"{t['stage']}: {'local' if dry else 'running'} {t['entry']['method']} -> {os.path.relpath(t['out'], ROOT)}"
+                )
                 if not dry:
                     os.makedirs(os.path.dirname(t["out"]), exist_ok=True)
                     run_stage(**t)
@@ -314,8 +395,11 @@ def run_tasks(tasks, dry=None):
         batch = []
         for t in todo:
             runtime = t["entry"]["runtime"]
-            if runtime != "local" and (not batch or runtime == batch[0]["entry"]["runtime"]) and \
-                    not (pending - {b["out"] for b in batch}) & set(t["inputs"].values()):
+            if (
+                runtime != "local"
+                and (not batch or runtime == batch[0]["entry"]["runtime"])
+                and not (pending - {b["out"] for b in batch}) & set(t["inputs"].values())
+            ):
                 batch.append(t)
         for t in batch if dry else ():
             print(f"{t['stage']}: {t['entry']['runtime']} {t['entry']['method']} -> {os.path.relpath(t['out'], ROOT)}")
@@ -341,7 +425,9 @@ def prepare(config_name, background, obj=None, force=(), dry=None, runtime=None)
     ks = keys(config, {"background": content_hash(bg_video), "object": obj_video and content_hash(obj_video)}, settings)
     forced = set(force)
     if forced - set(ks):
-        raise ValueError(f"--force {', '.join(sorted(forced - set(ks)))}: not a stage of this run; stages: {', '.join(ks)}")
+        raise ValueError(
+            f"--force {', '.join(sorted(forced - set(ks)))}: not a stage of this run; stages: {', '.join(ks)}"
+        )
     start, tasks = time.time(), []
     for s, k in ks.items():
         entry, out = config["stages"][s], f"{STORE}/{s}/{k}"
@@ -351,30 +437,56 @@ def prepare(config_name, background, obj=None, force=(), dry=None, runtime=None)
             print(f"{s}: in store ({entry['method']}, {k})")
             continue
         inputs = {i: f"{STORE}/{i}/{ks[i]}" for i in INPUTS[s] if i != "video"}
-        extra = {**({"cache": MODELS} if s in MODEL_STAGES else {}),
-                 **({"setup": settings.get(s, {}).get("setup", {})} if s in SETUP_STAGES else {}),
-                 **({"height": obj_set["object_height"]} if s == "matte" and "object_height" in obj_set else {})}
+        extra = {
+            **({"cache": MODELS} if s in MODEL_STAGES else {}),
+            **({"setup": settings.get(s, {}).get("setup", {})} if s in SETUP_STAGES else {}),
+            **({"height": obj_set["object_height"]} if s == "matte" and "object_height" in obj_set else {}),
+        }
         if s in ("plate", "movers"):
             inputs["video"] = bg_video
         if s == "matte":
             inputs["video"] = obj_video if dry else object_input(obj_video, fps, f"{out}.input")
-        tasks.append({"stage": s, "entry": entry, "inputs": inputs, "out": out, "extra": extra, "record": {
-            "stage": s, "method": entry["method"], "version": module(s, entry["method"]).VERSION, "params": entry["params"],
-            "inputs": {i: (ks[i] if i != "video" else os.path.basename(inputs["video"])) for i in INPUTS[s]},
-            "settings": settings.get(s, {})}})
+        tasks.append(
+            {
+                "stage": s,
+                "entry": entry,
+                "inputs": inputs,
+                "out": out,
+                "extra": extra,
+                "record": {
+                    "stage": s,
+                    "method": entry["method"],
+                    "version": module(s, entry["method"]).VERSION,
+                    "params": entry["params"],
+                    "inputs": {i: (ks[i] if i != "video" else os.path.basename(inputs["video"])) for i in INPUTS[s]},
+                    "settings": settings.get(s, {}),
+                },
+            }
+        )
     if dry:
         os.makedirs(dry, exist_ok=True)
         run_tasks(tasks, dry)
         print(f"dry run: nothing ran; job files in {os.path.relpath(dry, ROOT)}")
         return
     ran = run_tasks(tasks)
-    bg_name = make_run(config_name, config, background, bg_video, {s: k for s, k in ks.items() if s not in OBJECT},
-                       "background", bg_set.get("setup"))
-    obj_name = obj and make_run(config_name, config, obj, obj_video, {s: k for s, k in ks.items() if s in OBJECT}, "object")
+    bg_name = make_run(
+        config_name,
+        config,
+        background,
+        bg_video,
+        {s: k for s, k in ks.items() if s not in OBJECT},
+        "background",
+        bg_set.get("setup"),
+    )
+    obj_name = obj and make_run(
+        config_name, config, obj, obj_video, {s: k for s, k in ks.items() if s in OBJECT}, "object"
+    )
     print(f"done in {time.time() - start:.0f} s; ran {', '.join(ran) or 'nothing'}")
     query = f"bg={bg_name}" + (f"&obj={obj_name}&normals={config['stages']['normals']['method']}" if obj else "")
-    print(f"start the server from {ROOT}:  python3 -m http.server 8000 --bind 127.0.0.1\n"
-          f"then open http://127.0.0.1:8000/web/?{query}")
+    print(
+        f"start the server from {ROOT}:  python3 -m http.server 8000 --bind 127.0.0.1\n"
+        f"then open http://127.0.0.1:8000/web/?{query}"
+    )
 
 
 def run_job(path):
@@ -389,10 +501,19 @@ def list_all():
     print("configs:")
     for name in configs():
         c = json.load(open(f"{CONFIGS}/{name}.json"))
-        print(f"  {name:20} {c.get('kind', 'prepared'):9} {c.get('title', '')}" + (" (untested)" if c.get("untested") else ""))
+        print(
+            f"  {name:20} {c.get('kind', 'prepared'):9} {c.get('title', '')}"
+            + (" (untested)" if c.get("untested") else "")
+        )
     print("videos:")
-    for name in sorted({os.path.splitext(os.path.basename(p))[0] for d in VIDEO_DIRS for p in glob.glob(f"{d}/*")
-                        if not p.endswith(".json")}):
+    for name in sorted(
+        {
+            os.path.splitext(os.path.basename(p))[0]
+            for d in VIDEO_DIRS
+            for p in glob.glob(f"{d}/*")
+            if not p.endswith(".json")
+        }
+    ):
         print(f"  {name}")
     print("runs (page name, seconds of compute):")
     for path in sorted(glob.glob(f"{RUNS}/*/*/run.json")):
@@ -419,14 +540,28 @@ def main():
     p.add_argument("--config")
     p.add_argument("--background", help="a video name (prep/run.py --list)")
     p.add_argument("--object", help="a video name")
-    p.add_argument("--force", action="append", default=[], metavar="STAGE",
-                   help="run this stage and what depends on it again; may be given more than once")
+    p.add_argument(
+        "--force",
+        action="append",
+        default=[],
+        metavar="STAGE",
+        help="run this stage and what depends on it again; may be given more than once",
+    )
     p.add_argument("--list", action="store_true", help="the configs, videos and runs")
-    p.add_argument("--import-caches", action="store_true", help="copy the model outputs of data/prepared/ into the store")
-    p.add_argument("--dry-run", nargs="?", const=f"{DATA}/out/dry", metavar="FOLDER",
-                   help="print where each stage would run and write each cluster job's files to FOLDER (default "
-                        "data/out/dry); runs and contacts nothing")
-    p.add_argument("--runtime", help="run every stage on this runtime instead of the config's (local: without the cluster)")
+    p.add_argument(
+        "--import-caches", action="store_true", help="copy the model outputs of data/prepared/ into the store"
+    )
+    p.add_argument(
+        "--dry-run",
+        nargs="?",
+        const=f"{DATA}/out/dry",
+        metavar="FOLDER",
+        help="print where each stage would run and write each cluster job's files to FOLDER (default "
+        "data/out/dry); runs and contacts nothing",
+    )
+    p.add_argument(
+        "--runtime", help="run every stage on this runtime instead of the config's (local: without the cluster)"
+    )
     p.add_argument("--job", help=argparse.SUPPRESS)  # the cluster job script's call (prep/cluster.py)
     a = p.parse_args()
     sys.stdout.reconfigure(line_buffering=True)  # the stages' output and ours in order

@@ -16,9 +16,15 @@ class EncoderReplay:
         self.lock = Lock()
 
     def __call__(self, tensor):
-        if (self.disabled or not tensor.is_cuda or tensor.device != self.device or
-                self.model.training or not torch.is_inference_mode_enabled() or
-                tensor.shape != self.shape or tensor.dtype != torch.float32):
+        if (
+            self.disabled
+            or not tensor.is_cuda
+            or tensor.device != self.device
+            or self.model.training
+            or not torch.is_inference_mode_enabled()
+            or tensor.shape != self.shape
+            or tensor.dtype != torch.float32
+        ):
             return self.forward(tensor)
         with torch.cuda.device(self.device), self.lock:
             stream = torch.cuda.current_stream()
@@ -52,7 +58,7 @@ class EncoderReplay:
                 self.forward(static_input)
             side.synchronize()
             graph = torch.cuda.CUDAGraph()
-            graph.capture_begin(capture_error_mode='thread_local')
+            graph.capture_begin(capture_error_mode="thread_local")
             try:
                 output = self.forward(static_input)
             finally:

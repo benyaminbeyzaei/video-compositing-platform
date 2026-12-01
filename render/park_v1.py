@@ -15,8 +15,26 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (ASSETS, Clip, add, add_markers, backdrop, bl, fox, grass_ground, grass_tufts, hdri_sun, main,
-                    material, outdoor_world, polyline, render, set_camera, show, write_json)
+from common import (
+    ASSETS,
+    Clip,
+    add,
+    add_markers,
+    backdrop,
+    bl,
+    fox,
+    grass_ground,
+    grass_tufts,
+    hdri_sun,
+    main,
+    material,
+    outdoor_world,
+    polyline,
+    render,
+    set_camera,
+    show,
+    write_json,
+)
 
 HDRI, HDRI_TURN = f"{ASSETS}/polyhaven/green_point_park/green_point_park_2k.hdr", 25  # sun behind-right
 SUN, SUN_ENERGY = hdri_sun(HDRI, HDRI_TURN)
@@ -27,15 +45,28 @@ HEADING = 156  # the fox faces the camera and a little right, and never turns
 # off the heading, and the fox's body stays 0.1 m clear of both occluders.
 PATH = [(-2.1, 9.75), (2.55, 9.55), (-0.85, 5.4)]
 
-CLIP = Clip("park-v1", {"level": 2, "ground": "flat", "occluders": "static", "camera": "fixed"},
-            cam_h=1.7, theta_deg=10.0, lens=35.0, sun=SUN, sun_energy=SUN_ENERGY,
-            obj_height=0.6, ref_z=8.0, walk=lambda f: polyline(PATH, f),
-            markers=[(0, 5), (2.5, 5), (-2.5, 5), (0, 12), (3, 12)], static_background=True,
-            extra_json={"occluders": {"tree_trunk": list(TREE), "bench": list(BENCH)},
-                        "object": "Quaternius Fox, walk cycle, heading_deg 156 (0 = away, 90 = right)",
-                        "path": PATH, "hdri": {"file": "green_point_park_2k.hdr", "turn_deg": HDRI_TURN},
-                        "sun_energy": SUN_ENERGY,
-                        "depth": "depth/0000.exr: zc in metres per pixel centre, background only; sky 1e10"})
+CLIP = Clip(
+    "park-v1",
+    {"level": 2, "ground": "flat", "occluders": "static", "camera": "fixed"},
+    cam_h=1.7,
+    theta_deg=10.0,
+    lens=35.0,
+    sun=SUN,
+    sun_energy=SUN_ENERGY,
+    obj_height=0.6,
+    ref_z=8.0,
+    walk=lambda f: polyline(PATH, f),
+    markers=[(0, 5), (2.5, 5), (-2.5, 5), (0, 12), (3, 12)],
+    static_background=True,
+    extra_json={
+        "occluders": {"tree_trunk": list(TREE), "bench": list(BENCH)},
+        "object": "Quaternius Fox, walk cycle, heading_deg 156 (0 = away, 90 = right)",
+        "path": PATH,
+        "hdri": {"file": "green_point_park_2k.hdr", "turn_deg": HDRI_TURN},
+        "sun_energy": SUN_ENERGY,
+        "depth": "depth/0000.exr: zc in metres per pixel centre, background only; sky 1e10",
+    },
+)
 
 
 def model(name, x, z, turn=0, scale=1):
@@ -63,7 +94,10 @@ def model(name, x, z, turn=0, scale=1):
     return objs
 
 
-PARK_OCCLUDERS = [("tree_small_02", *TREE), ("painted_wooden_bench", *BENCH)]  # as modelled: bench seat faces the camera
+PARK_OCCLUDERS = [
+    ("tree_small_02", *TREE),
+    ("painted_wooden_bench", *BENCH),
+]  # as modelled: bench seat faces the camera
 
 
 def build(c, scale, occluders=PARK_OCCLUDERS):
@@ -71,8 +105,9 @@ def build(c, scale, occluders=PARK_OCCLUDERS):
     ground = [grass_ground(), *grass_tufts(300, 3.4, 4.6)]  # tufts only nearer than the fox ever comes
     occluders = [o for spec in occluders for o in model(*spec)]
     figure, place, set_frame = fox(c.obj_height, HEADING)
-    return SimpleNamespace(figure=figure, hidden_for_object=[*ground, *occluders], markers=add_markers(c),
-                           set_frame=set_frame, place=place)
+    return SimpleNamespace(
+        figure=figure, hidden_for_object=[*ground, *occluders], markers=add_markers(c), set_frame=set_frame, place=place
+    )
 
 
 def depth(c, s, L, out, frames, scale):
@@ -100,6 +135,7 @@ def depth(c, s, L, out, frames, scale):
 
 def depth_frame(c, s, L, out, scale, tmp, f, check):
     import OpenImageIO as oiio
+
     bpy.ops.render.render(write_still=True)
     passes = {}  # Blender 5 writes each pass as its own EXR part (an OIIO subimage)
     for i in range(oiio.ImageInput.open(tmp).spec().get_int_attribute("oiio:subimages", 1)):
@@ -134,22 +170,32 @@ def depth_frame(c, s, L, out, scale, tmp, f, check):
         gz = c.cam_h * (math.cos(t) - k * math.sin(t)) / (math.sin(t) + k * math.cos(t))
         want, got = c.zc(0, gz), zc[j, i]
         worst = max(worst, abs(got / want - 1))
-        print(f"depth check pixel ({u}, {v}): formula zc {want:.4f} m, depth pass {got:.4f} m, "
-              f"mask {int(idx[j, i] > 0.5)}")
+        print(
+            f"depth check pixel ({u}, {v}): formula zc {want:.4f} m, depth pass {got:.4f} m, "
+            f"mask {int(idx[j, i] > 0.5)}"
+        )
     print(f"depth check: worst {100 * worst:.3f} % -> {'PASS' if worst <= 0.01 else 'FAIL'}")
 
 
 # Depth test stills (plan 021): scene -> (camera, occluders as (model, x, z, turn_deg, scale)). Each is one background
 # frame with depth/0000.exr, occluders/0000.png and clip.json (the true camera), for prep/score_rows.py.
 DEPTH_TESTS = {
-    "two-trunks": (dict(cam_h=1.7, theta_deg=10.0, lens=35.0),  # the near trunk partly in front of the far one
-                   [("tree_small_02", 0.2, 6.5, 0, 1), ("tree_small_02", 1.0, 11.5, 70, 1)]),
-    "bench-box": (dict(cam_h=1.7, theta_deg=10.0, lens=35.0),  # the bench end-on, a low box near the camera
-                  [("painted_wooden_bench", -1.2, 7.0, 90, 1), ("box", 0.9, 4.6, 20, 1)]),
-    "pole-bush": (dict(cam_h=1.7, theta_deg=10.0, lens=35.0),  # thin and fuzzy: a pole, a small tree as a bush
-                  [("pole", 0.8, 7.5, 0, 1), ("tree_small_02", -1.2, 6.5, 0, 0.4)]),
-    "low-wide": (dict(cam_h=1.0, theta_deg=4.0, lens=20.0),  # lower, wider lens, occluders near the picture's edges
-                 [("tree_small_02", -4.0, 6.5, 0, 1), ("painted_wooden_bench", 2.6, 4.5, 30, 1)]),
+    "two-trunks": (
+        dict(cam_h=1.7, theta_deg=10.0, lens=35.0),  # the near trunk partly in front of the far one
+        [("tree_small_02", 0.2, 6.5, 0, 1), ("tree_small_02", 1.0, 11.5, 70, 1)],
+    ),
+    "bench-box": (
+        dict(cam_h=1.7, theta_deg=10.0, lens=35.0),  # the bench end-on, a low box near the camera
+        [("painted_wooden_bench", -1.2, 7.0, 90, 1), ("box", 0.9, 4.6, 20, 1)],
+    ),
+    "pole-bush": (
+        dict(cam_h=1.7, theta_deg=10.0, lens=35.0),  # thin and fuzzy: a pole, a small tree as a bush
+        [("pole", 0.8, 7.5, 0, 1), ("tree_small_02", -1.2, 6.5, 0, 0.4)],
+    ),
+    "low-wide": (
+        dict(cam_h=1.0, theta_deg=4.0, lens=20.0),  # lower, wider lens, occluders near the picture's edges
+        [("tree_small_02", -4.0, 6.5, 0, 1), ("painted_wooden_bench", 2.6, 4.5, 30, 1)],
+    ),
 }
 
 
@@ -185,8 +231,10 @@ def sunturn_files(c, s, L, out, frames, scale):
         else:
             d["frames"] = SUNTURN_FRAMES
         json.dump(d, open(f"{out}/{name}", "w"), indent=2)
-    rows = [{"sun": [round(v, 6) for v in c.light(f)[0]], "sun_strength": 1.0, "sky_strength": 1.0}
-            for f in range(SUNTURN_FRAMES)]
+    rows = [
+        {"sun": [round(v, 6) for v in c.light(f)[0]], "sun_strength": 1.0, "sky_strength": 1.0}
+        for f in range(SUNTURN_FRAMES)
+    ]
     json.dump({"frames": rows}, open(f"{out}/light.json", "w"))
 
 
@@ -194,12 +242,26 @@ if __name__ == "__main__":
     if "--depthtest" in sys.argv:
         i = sys.argv.index("--depthtest")
         scene = sys.argv[i + 1]
-        del sys.argv[i:i + 2]
+        del sys.argv[i : i + 2]
         cam, occluders = DEPTH_TESTS[scene]
-        c = Clip(f"depth-test-v1/{scene}", CLIP.complexity, **cam, sun=SUN, sun_energy=SUN_ENERGY, obj_height=0.6,
-                 ref_z=8.0, walk=CLIP.walk, markers=CLIP.markers, static_background=True,
-                 extra_json={"depth_test": scene, "occluders": occluders, "hdri": CLIP.extra_json["hdri"],
-                             "depth": CLIP.extra_json["depth"]})
+        c = Clip(
+            f"depth-test-v1/{scene}",
+            CLIP.complexity,
+            **cam,
+            sun=SUN,
+            sun_energy=SUN_ENERGY,
+            obj_height=0.6,
+            ref_z=8.0,
+            walk=CLIP.walk,
+            markers=CLIP.markers,
+            static_background=True,
+            extra_json={
+                "depth_test": scene,
+                "occluders": occluders,
+                "hdri": CLIP.extra_json["hdri"],
+                "depth": CLIP.extra_json["depth"],
+            },
+        )
         main(c, lambda c, scale: build(c, scale, occluders), {"depthtest": depthtest})
     elif "--sunturn" in sys.argv:
         sys.argv.remove("--sunturn")  # the shared option parser does not know it

@@ -11,8 +11,8 @@ import numpy as np
 VERSION = 1
 PARAMS = {}
 HERE = os.path.dirname(os.path.abspath(__file__))
-STEP, LENGTH = 8, 16          # every 8th frame; 16 kept frames per clip
-BASE = (480, 840)             # rows, columns each kept frame is decoded to
+STEP, LENGTH = 8, 16  # every 8th frame; 16 kept frames per clip
+BASE = (480, 840)  # rows, columns each kept frame is decoded to
 CKPT = "vjepa2_1_vitb_dist_vitG_384.pt"
 
 
@@ -36,8 +36,21 @@ def decode(atlas, view, frames):
     """Every 8th of the first `frames` frames of the atlas' picture, cropped to view and scaled to 840 x 480, as uint8
     [n, 480, 840, 3]."""
     x0, y0, wc, hc = view
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", atlas, "-vf",
-           f"crop={wc}:{hc}:{x0}:{y0}:exact=1,scale={BASE[1]}:{BASE[0]}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-i",
+        atlas,
+        "-vf",
+        f"crop={wc}:{hc}:{x0}:{y0}:exact=1,scale={BASE[1]}:{BASE[0]}:flags=area",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-",
+    ]
     size, kept, n = BASE[0] * BASE[1] * 3, [], 0
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     while True:
@@ -63,11 +76,14 @@ def outputs(plate, view):
     import torch
     from camera.vjepa import model
     from models import device
+
     torch_home = os.environ.get("TORCH_HOME", os.path.join(HERE, "..", "..", "data", "weights", "torch"))
     code, ckpt = os.path.join(torch_home, "vjepa2"), os.path.join(torch_home, "hub", "checkpoints", CKPT)
     if not (os.path.isdir(code) and os.path.isfile(ckpt)):
-        raise RuntimeError(f"V-JEPA code or checkpoint missing: need {code} and {ckpt} ($TORCH_HOME, else data/weights/torch "
-                           "in the checkout; tools/cluster_env.sh fetches both)")
+        raise RuntimeError(
+            f"V-JEPA code or checkpoint missing: need {code} and {ckpt} ($TORCH_HOME, else data/weights/torch "
+            "in the checkout; tools/cluster_env.sh fetches both)"
+        )
     frames = json.load(open(f"{plate}/plate.json"))["frames"]
     kept, dev = decode(f"{plate}/atlas.mp4", view, frames), device()
     encoder, head = model.load_encoder(code, ckpt, dev), model.load_head(f"{HERE}/vjepa/head.pt", dev)
@@ -95,11 +111,25 @@ def camera(ys, w, h, view, step=STEP, starts=(0,)):
         warnings.append(f"estimated roll {roll:.2f} deg; the page assumes none")
     if view[2:] != [w, h]:
         warnings.append(f"the model saw only the centre {view[2]}x{hc} of the {w}x{h} picture (16:9)")
-    est = {"vjepa_head": {"y": [y0, r, lf, lh], "y_per_clip": ys, "roll_deg": roll, "horizon_v": h / 2 + y0 * hc,
-                          "model_view": view, "step": step, "clip_starts": list(starts)}}
-    return {"camera": cam, "confidence": "high" if high else "low", "horizon_spread_px": spread,
-            "scale_source": "learned: the V-JEPA camera head's height (trained on rendered street scenes only)",
-            "estimates": est, "warnings": warnings}
+    est = {
+        "vjepa_head": {
+            "y": [y0, r, lf, lh],
+            "y_per_clip": ys,
+            "roll_deg": roll,
+            "horizon_v": h / 2 + y0 * hc,
+            "model_view": view,
+            "step": step,
+            "clip_starts": list(starts),
+        }
+    }
+    return {
+        "camera": cam,
+        "confidence": "high" if high else "low",
+        "horizon_spread_px": spread,
+        "scale_source": "learned: the V-JEPA camera head's height (trained on rendered street scenes only)",
+        "estimates": est,
+        "warnings": warnings,
+    }
 
 
 def run(inputs, out, params):
@@ -107,7 +137,11 @@ def run(inputs, out, params):
     view = model_view(p["width"], p["height"])
     ys, step, starts = outputs(inputs["plate"], view)
     c = camera(ys, p["width"], p["height"], view, step, starts)
-    print("  camera          " + "  ".join(f"{q}={v:.4g}" for q, v in c["camera"].items()) + f"  confidence={c['confidence']}")
+    print(
+        "  camera          "
+        + "  ".join(f"{q}={v:.4g}" for q, v in c["camera"].items())
+        + f"  confidence={c['confidence']}"
+    )
     for line in c["warnings"]:
         print("  warning:", line)
     with open(f"{out}/camera.json", "w") as fh:

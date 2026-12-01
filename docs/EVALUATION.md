@@ -43,11 +43,11 @@ slower page times; the result keeps the load beside them.
 `bench/v3.json` lists the cases. Each names its inputs, its truth folder, the walk where there is one, the page variants
 and which scores apply:
 
-| inputs | cases | what is scored |
-|---|---|---|
-| `exact` | lawn-v1, meadow-v1, park-v1, lawn-cloud-v1, lawn-sunmove-v1 | the rendered clip itself on the page, in seven variants (bare background, plain composite, each feature off, ours): the object box; on park-v1 also the occlusion passes. The same for every config |
+| inputs   | cases                                                                                                                                                                                                       | what is scored                                                                                                                                                                                                                        |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `exact`  | lawn-v1, meadow-v1, park-v1, lawn-cloud-v1, lawn-sunmove-v1                                                                                                                                                 | the rendered clip itself on the page, in seven variants (bare background, plain composite, each feature off, ours): the object box; on park-v1 also the occlusion passes. The same for every config                                   |
 | `videos` | park-v1 and meadow-v1 from two videos; lawn-v1, lawn-cloud-v1, lawn-sunmove-v1 from a background video; park-movers-v1, park-dolly-v1, park-pullback-v1 from a background video with park-v1's object video | the config's runs of the clip's background frames encoded as a video (and its `object_backdrop.mp4` with the true height 0.6 m): camera, object box, cost; on park-v1 the occlusion passes; on park-movers-v1 the moving-things score |
-| `stills` | the five depth-test scenes | the ground rows on still pictures with exact depth |
+| `stills` | the five depth-test scenes                                                                                                                                                                                  | the ground rows on still pictures with exact depth                                                                                                                                                                                    |
 
 ### The clips where things move
 
@@ -109,18 +109,18 @@ seconds per frame where it applies, memory, device and machine), `summary` (one 
 
 Lower is better unless the table says higher. This table is `BETTER` in `tools/evaluate.py`, which `--compare` reads.
 
-| score | better | what it means |
-|---|---|---|
-| `camera.horizon_px` | lower | how many pixels the estimated horizon row is off the true one (mean of absolute values over the clips) |
-| `camera.tilt_deg` | lower | how many degrees the estimated downward tilt of the camera is off |
-| `camera.f_pct` | lower | how many percent the estimated focal length is off; the field of view follows from it (a longer focal length is a narrower view) |
-| `camera.walk_px` | lower | how far, in pixels, the true walk lands from the true foot pixel when projected with the estimated camera (scale by the estimated over the true camera height, which a video cannot show) |
-| `rows.order_pct` | higher | for an object placed every 0.25 m from 3 to 15 m on the stills, the share of occluder pixels the ground rows put on the correct side (an occluder pixel is in front when its ground row is below the object's foot row; `prep/score_rows.py`) |
-| `end_to_end.box` | lower | mean colour difference (0 to 255) in a box around the object between the page's frames and the rendered reference, on the cases from videos; each case also has the plain composite (`plain`: no shadow, hard mask, no hiding, no light) on the same runs |
-| `end_to_end.occlusion_share_error` | lower | walking the object past the trunk and bench (four passes, `tools/occlusion_pass.mjs`), the mean difference between the visible share of the object on the page and the true visible share |
-| `end_to_end.movers_right_pct` | higher | where a moving thing overlaps the object on park-movers-v1, the share of those pixels where the right one is in front: the object over a thing behind it, the thing over the object when it is nearer (above) |
-| `cost.object_seconds_per_frame` | lower | seconds per frame of the object stages of a prepared config (the cut-out and the normals), from the run's records |
-| `cost.page_frame_ms_p95` | lower | 95th percentile of the time between new video frames on the page, headless Chrome on the graphics chip (`?bench=1`) |
+| score                              | better | what it means                                                                                                                                                                                                                                             |
+| ---------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `camera.horizon_px`                | lower  | how many pixels the estimated horizon row is off the true one (mean of absolute values over the clips)                                                                                                                                                    |
+| `camera.tilt_deg`                  | lower  | how many degrees the estimated downward tilt of the camera is off                                                                                                                                                                                         |
+| `camera.f_pct`                     | lower  | how many percent the estimated focal length is off; the field of view follows from it (a longer focal length is a narrower view)                                                                                                                          |
+| `camera.walk_px`                   | lower  | how far, in pixels, the true walk lands from the true foot pixel when projected with the estimated camera (scale by the estimated over the true camera height, which a video cannot show)                                                                 |
+| `rows.order_pct`                   | higher | for an object placed every 0.25 m from 3 to 15 m on the stills, the share of occluder pixels the ground rows put on the correct side (an occluder pixel is in front when its ground row is below the object's foot row; `prep/score_rows.py`)             |
+| `end_to_end.box`                   | lower  | mean colour difference (0 to 255) in a box around the object between the page's frames and the rendered reference, on the cases from videos; each case also has the plain composite (`plain`: no shadow, hard mask, no hiding, no light) on the same runs |
+| `end_to_end.occlusion_share_error` | lower  | walking the object past the trunk and bench (four passes, `tools/occlusion_pass.mjs`), the mean difference between the visible share of the object on the page and the true visible share                                                                 |
+| `end_to_end.movers_right_pct`      | higher | where a moving thing overlaps the object on park-movers-v1, the share of those pixels where the right one is in front: the object over a thing behind it, the thing over the object when it is nearer (above)                                             |
+| `cost.object_seconds_per_frame`    | lower  | seconds per frame of the object stages of a prepared config (the cut-out and the normals), from the run's records                                                                                                                                         |
+| `cost.page_frame_ms_p95`           | lower  | 95th percentile of the time between new video frames on the page, headless Chrome on the graphics chip (`?bench=1`)                                                                                                                                       |
 
 ## Real time
 
@@ -142,13 +142,13 @@ set `BENCH` in `tools/evaluate.py` to `v4`, score every config again and delete 
 version is kept, and results of two versions are not compared.
 A rendered case needs a truth folder in `data/clips/<clip>/` as the Blender scripts write it (`render/README.md`):
 
-| score | files the truth folder needs |
-|---|---|
-| object box | `atlas.mp4` and `clip.json` (the page plays them), `reference/NNNN.png` (the object really in the scene), `track.json` (the walk and the true foot and head pixels) |
-| from videos | `background/NNNN.png` (encoded into the background video) and `object_backdrop.mp4` (the object in front of a plain backdrop) |
-| camera | `clip.json` `camera` and `object_height`, `track.json` (with a moving camera its foot pixels follow the camera of each frame) |
-| rows | `depth/0000.exr` (exact depth) and `occluders/0000.png`, and DepthPro's and Depth Anything V2 Large's outputs on the still in `data/prepared/p021-depth-test/` |
-| occlusion passes | the passes in metres under `passes` in the bench file, and exact depth |
-| moving things | `movers/NNNN.png` and `depth/NNNN.exr` per frame, and a walk with the true foot pixel per frame |
+| score            | files the truth folder needs                                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| object box       | `atlas.mp4` and `clip.json` (the page plays them), `reference/NNNN.png` (the object really in the scene), `track.json` (the walk and the true foot and head pixels) |
+| from videos      | `background/NNNN.png` (encoded into the background video) and `object_backdrop.mp4` (the object in front of a plain backdrop)                                       |
+| camera           | `clip.json` `camera` and `object_height`, `track.json` (with a moving camera its foot pixels follow the camera of each frame)                                       |
+| rows             | `depth/0000.exr` (exact depth) and `occluders/0000.png`, and DepthPro's and Depth Anything V2 Large's outputs on the still in `data/prepared/p021-depth-test/`      |
+| occlusion passes | the passes in metres under `passes` in the bench file, and exact depth                                                                                              |
+| moving things    | `movers/NNNN.png` and `depth/NNNN.exr` per frame, and a walk with the true foot pixel per frame                                                                     |
 
 A case's `scores` names only the scores whose truth exists.

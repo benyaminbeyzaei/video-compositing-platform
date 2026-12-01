@@ -27,6 +27,7 @@ Only numpy is needed here. At run time the four numbers come from a head on the 
 features (milestone 2); the label constructors below give the same numbers from the
 stored camera poses or the stored depth, for training and for checks.
 """
+
 import json
 import math
 from dataclasses import dataclass
@@ -40,6 +41,7 @@ KEYS = {"w": (0.0, 1.0), "s": (0.0, -1.0), "a": (-1.0, 0.0), "d": (1.0, 0.0)}
 @dataclass(frozen=True)
 class GroundCamera:
     """The four numbers, plus the image centre they are measured against."""
+
     v0: float
     r: float
     f: float
@@ -106,8 +108,12 @@ class GroundCamera:
         n, ex, ey = self.basis()
         p = self.h * n + X * ex + Y * ey
         z = p[2]
-        return self.f * np.array([[(ex[0] * z - p[0] * ex[2]) / z ** 2, (ey[0] * z - p[0] * ey[2]) / z ** 2],
-                                  [(ex[1] * z - p[1] * ex[2]) / z ** 2, (ey[1] * z - p[1] * ey[2]) / z ** 2]])
+        return self.f * np.array(
+            [
+                [(ex[0] * z - p[0] * ex[2]) / z**2, (ey[0] * z - p[0] * ey[2]) / z**2],
+                [(ex[1] * z - p[1] * ex[2]) / z**2, (ey[1] * z - p[1] * ey[2]) / z**2],
+            ]
+        )
 
     # ------------------------------------------------------------ perspective
     def line_distance(self, u, v):
@@ -203,10 +209,14 @@ def fit_inverse_depth_plane(depth, mask=None, rel_tol=0.02, trials=300, max_poin
     rel = np.abs(A @ p - q) / q
     inl = rel < rel_tol
     return (float(p[0]), float(p[1]), float(p[2])), dict(
-        points=int(len(q)), inlier_share=float(inl.mean()), median_rel_residual=float(np.median(rel[inl])) if inl.any() else float("nan"))
+        points=int(len(q)),
+        inlier_share=float(inl.mean()),
+        median_rel_residual=float(np.median(rel[inl])) if inl.any() else float("nan"),
+    )
 
 
 # ---------------------------------------------------------------- C = S * T
+
 
 def scale_matrix(s):
     """S for row vectors (p_row * S) and for column vectors (S * p_col): the same matrix."""
@@ -265,17 +275,27 @@ class CameraTrack:
 
     def __init__(self, c2w, intrinsics, width, height):
         self.c2w = np.asarray(c2w, dtype=np.float64)
-        if (self.c2w.ndim != 3 or self.c2w.shape[1:] != (4, 4) or not len(self.c2w) or
-                not np.isfinite(self.c2w).all() or not np.allclose(self.c2w[:, 3], [0, 0, 0, 1])):
+        if (
+            self.c2w.ndim != 3
+            or self.c2w.shape[1:] != (4, 4)
+            or not len(self.c2w)
+            or not np.isfinite(self.c2w).all()
+            or not np.allclose(self.c2w[:, 3], [0, 0, 0, 1])
+        ):
             raise ValueError("Expected one finite 4x4 camera pose per background frame")
         rotation = self.c2w[:, :3, :3]
-        if (not np.allclose(rotation.transpose(0, 2, 1) @ rotation, np.eye(3), atol=1e-5) or
-                np.any(np.linalg.det(rotation) <= 0)):
+        if not np.allclose(rotation.transpose(0, 2, 1) @ rotation, np.eye(3), atol=1e-5) or np.any(
+            np.linalg.det(rotation) <= 0
+        ):
             raise ValueError("Camera poses must be right-handed rigid transforms")
         self.k = np.broadcast_to(np.asarray(intrinsics, dtype=np.float64), (len(self.c2w), 3, 3))
-        if (not np.isfinite(self.k).all() or not np.allclose(self.k[:, 2], [0, 0, 1]) or
-                np.any(self.k[:, 0, 0] <= 0) or np.any(self.k[:, 1, 1] <= 0) or
-                np.any(np.linalg.det(self.k) <= 0)):
+        if (
+            not np.isfinite(self.k).all()
+            or not np.allclose(self.k[:, 2], [0, 0, 1])
+            or np.any(self.k[:, 0, 0] <= 0)
+            or np.any(self.k[:, 1, 1] <= 0)
+            or np.any(np.linalg.det(self.k) <= 0)
+        ):
             raise ValueError("Expected valid pinhole intrinsics")
         self.inv_k = np.linalg.inv(self.k)
         self.w2c = np.linalg.inv(self.c2w)
@@ -301,8 +321,10 @@ class CameraTrack:
 
         if intrinsics.get("model", "pinhole") != "pinhole":
             raise ValueError("World placement requires a pinhole camera")
-        optical_to_carla = np.array([[0., 0., 1., 0.], [1., 0., 0., 0.], [0., -1., 0., 0.], [0., 0., 0., 1.]])
-        right_handed = np.diag([1., -1., 1., 1.])
+        optical_to_carla = np.array(
+            [[0.0, 0.0, 1.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+        )
+        right_handed = np.diag([1.0, -1.0, 1.0, 1.0])
         c2w = [right_handed @ pose_matrix(pose) @ optical_to_carla for pose in poses]
         return cls(c2w, intrinsics["K"], intrinsics["width"], intrinsics["height"])
 
@@ -310,8 +332,9 @@ class CameraTrack:
         """Move the intrinsics through the background's center crop and resize."""
         w, h = crop or (self.width, self.height)
         sx, sy = width / w, height / h
-        transform = np.array([[sx, 0., -sx * ((self.width - w) // 2)],
-                              [0., sy, -sy * ((self.height - h) // 2)], [0., 0., 1.]])
+        transform = np.array(
+            [[sx, 0.0, -sx * ((self.width - w) // 2)], [0.0, sy, -sy * ((self.height - h) // 2)], [0.0, 0.0, 1.0]]
+        )
         return CameraTrack(self.c2w, transform @ self.k, width, height)
 
 
@@ -335,7 +358,7 @@ class WorldPathB:
         self.start = self.to_ground(*start, frame=reference)
         if not np.isfinite(self.start).all():
             raise ValueError("The start pixel must lie below the ground's vanishing line")
-        self.ref_depth = float((track.w2c[reference] @ np.r_[self.world_point(*self.start), 1.])[2])
+        self.ref_depth = float((track.w2c[reference] @ np.r_[self.world_point(*self.start), 1.0])[2])
         self.pixel_axes = pose[:3, :3] @ track.inv_k[reference, :, :2] * (self.s_ref * self.ref_depth)
 
     def world_point(self, X, Y):
@@ -343,7 +366,7 @@ class WorldPathB:
 
     def to_ground(self, u, v, frame):
         pose = self.track.c2w[frame]
-        ray = pose[:3, :3] @ self.track.inv_k[frame] @ [u, v, 1.]
+        ray = pose[:3, :3] @ self.track.inv_k[frame] @ [u, v, 1.0]
         towards = self.normal @ ray
         distance = self.normal @ (self.origin - pose[:3, 3])
         if towards <= 1e-12 or distance <= 0:
@@ -358,7 +381,7 @@ class WorldPathB:
 
     def matrix(self, X, Y, frame, canvas=None):
         transform = self.track.w2c[frame]
-        point = transform[:3] @ np.r_[self.world_point(X, Y), 1.]
+        point = transform[:3] @ np.r_[self.world_point(X, Y), 1.0]
         axes = transform[:3, :3] @ self.pixel_axes
         if point[2] <= 0.05 or point @ np.cross(axes[:, 0], axes[:, 1]) <= 1e-10:
             return None
@@ -392,6 +415,7 @@ def key_direction(keys):
 @dataclass
 class GroundState:
     """The state the keys change: a position on the ground in metres."""
+
     X: float
     Y: float
 

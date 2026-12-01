@@ -3,8 +3,9 @@ from contract import ContractError, read_json, within
 
 
 def check(folder):
-    c = read_json(folder, "camera.json", ["camera", "confidence", "horizon_spread_px", "scale_source", "estimates",
-                                          "warnings"])
+    c = read_json(
+        folder, "camera.json", ["camera", "confidence", "horizon_spread_px", "scale_source", "estimates", "warnings"]
+    )
     where, cam = f"{folder}/camera.json", c["camera"]
     within(where, "camera.f", cam.get("f"), 1, 1e6)
     within(where, "camera.cx", cam.get("cx"), 0, 1e5)

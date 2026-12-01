@@ -17,6 +17,7 @@ Usage (from the repository root):
     python -m compositor.checks t036 t024 --cam cam1 --ground level
     python -m compositor.checks --speed
 """
+
 import argparse
 import time
 
@@ -42,8 +43,13 @@ def measure(mask, min_px=50):
         return None
     x0, x1, y0, y1 = int(xs.min()), int(xs.max()) + 1, int(ys.min()), int(ys.max()) + 1
     H, W = mask.shape
-    return dict(u=float(xs.mean()) + 0.5, v=float(y1), height=float(y1 - y0), width=float(x1 - x0),
-                inside=bool(x0 > 1 and y0 > 1 and x1 < W - 1 and y1 < H - 1))
+    return dict(
+        u=float(xs.mean()) + 0.5,
+        v=float(y1),
+        height=float(y1 - y0),
+        width=float(x1 - x0),
+        inside=bool(x0 > 1 and y0 > 1 and x1 < W - 1 and y1 < H - 1),
+    )
 
 
 def _ring(mask, width):
@@ -52,6 +58,7 @@ def _ring(mask, width):
 
 
 # ---------------------------------------------------------------- step 4: identity
+
 
 def identity(take, cam, frames, device="cpu"):
     """Overlay with the object at its own place. Per frame:
@@ -92,27 +99,36 @@ def identity(take, cam, frames, device="cpu"):
         out3, _ = O.composite(b, canvas, home, occlusion=mv.to(torch.float32))
         diff = (out.to(torch.int16) - c.to(torch.int16)).abs()
         dv = diff[mv].to(torch.float64)
-        mse = float((dv ** 2).mean()) if dv.numel() else 0.0
+        mse = float((dv**2).mean()) if dv.numel() else 0.0
         soft = O.make_canvas(torch.from_numpy(fg[i].copy()).to(device), mf, soft=True, clean=1)
         outs, _ = O.composite(b, soft, soft.home_matrix())
         ring = _ring(mv, 2)
         hidden = mf & ~mv
-        near_fill = O._erode(1.0 - hidden.to(torch.float32), 2) == 0        # within 2 pixels of a hidden part
+        near_fill = O._erode(1.0 - hidden.to(torch.float32), 2) == 0  # within 2 pixels of a hidden part
         wrong = diff.amax(-1) > 0
-        rows.append(dict(
-            frame=f, object_px=int(mf.sum()), visible_px=int(mv.sum()), hidden_px=int(hidden.sum()),
-            wrong_in_visible=int((wrong & mv).sum()),
-            wrong_away_from_fill=int((wrong & mv & ~near_fill).sum()),
-            changed_outside=int(((out != b).any(-1) & ~mf).sum()),
-            wrong_hidden=int(((out3 != b).any(-1) & hidden).sum()),
-            step3_changes_visible=int(((out3 != out).any(-1) & mv).sum()),
-            psnr_visible=99.0 if mse == 0 else float(10.0 * np.log10(255.0 ** 2 / mse)),
-            soft_changes_core=int(((outs != out).any(-1) & mf & ~_ring(mf, 2)).sum()),
-            soft_ring_mae=float((outs.to(torch.float32) - c.to(torch.float32)).abs()[ring].mean()) if ring.any() else 0.0))
+        rows.append(
+            dict(
+                frame=f,
+                object_px=int(mf.sum()),
+                visible_px=int(mv.sum()),
+                hidden_px=int(hidden.sum()),
+                wrong_in_visible=int((wrong & mv).sum()),
+                wrong_away_from_fill=int((wrong & mv & ~near_fill).sum()),
+                changed_outside=int(((out != b).any(-1) & ~mf).sum()),
+                wrong_hidden=int(((out3 != b).any(-1) & hidden).sum()),
+                step3_changes_visible=int(((out3 != out).any(-1) & mv).sum()),
+                psnr_visible=99.0 if mse == 0 else float(10.0 * np.log10(255.0**2 / mse)),
+                soft_changes_core=int(((outs != out).any(-1) & mf & ~_ring(mf, 2)).sum()),
+                soft_ring_mae=float((outs.to(torch.float32) - c.to(torch.float32)).abs()[ring].mean())
+                if ring.any()
+                else 0.0,
+            )
+        )
     return rows
 
 
 # ---------------------------------------------------------------- step 1: replay
+
 
 def _track(t, cam, ground, step):
     frames = list(range(0, t.n, step))
@@ -123,11 +139,20 @@ def _track(t, cam, ground, step):
     use = [i for i, m in enumerate(meas) if m is not None and m["inside"]]
     if len(use) < 2:
         raise ValueError("%s %s: the object is inside the frame in fewer than two sampled frames" % (t.id, cam))
-    ref = max(use, key=lambda i: meas[i]["height"])           # the nearest view is the reference
+    ref = max(use, key=lambda i: meas[i]["height"])  # the nearest view is the reference
     path_b = G.PathB(cam_g, meas[ref]["u"], meas[ref]["v"], 1.0)
     states = {i: (path_b.start[0] + X[i] - X[ref], path_b.start[1] + Y[i] - Y[ref]) for i in use}
-    return dict(frames=frames, full=full, cam=cam_g, meas=meas, use=use, ref=ref, path_b=path_b, states=states,
-                off_plane=float(np.abs(off[use]).max()))
+    return dict(
+        frames=frames,
+        full=full,
+        cam=cam_g,
+        meas=meas,
+        use=use,
+        ref=ref,
+        path_b=path_b,
+        states=states,
+        off_plane=float(np.abs(off[use]).max()),
+    )
 
 
 def replay(take, cam, ground="level", step=10):
@@ -148,17 +173,31 @@ def replay(take, cam, ground="level", step=10):
         width.append(100.0 * abs(s * meas[ref]["width"] - m["width"]) / m["width"])
         scales.append(s)
     g = tr["cam"]
-    return dict(take=t.id, cam=cam, ground=ground, object=t.spec["object"]["name"], frames=len(foot),
-                v0=g.v0, f=g.f, h=g.h, tilt_deg=float(np.degrees(g.tilt)),
-                scale_min=float(min(scales)), travel_px=float(max(travel)),
-                foot_mean=float(np.mean(foot)), foot_max=float(np.max(foot)),
-                foot_share=100.0 * float(np.sum(foot)) / max(1e-9, float(np.sum(travel))),
-                height_mean=float(np.mean(height)), height_max=float(np.max(height)),
-                width_mean=float(np.mean(width)), width_max=float(np.max(width)),
-                off_plane_m=tr["off_plane"])
+    return dict(
+        take=t.id,
+        cam=cam,
+        ground=ground,
+        object=t.spec["object"]["name"],
+        frames=len(foot),
+        v0=g.v0,
+        f=g.f,
+        h=g.h,
+        tilt_deg=float(np.degrees(g.tilt)),
+        scale_min=float(min(scales)),
+        travel_px=float(max(travel)),
+        foot_mean=float(np.mean(foot)),
+        foot_max=float(np.max(foot)),
+        foot_share=100.0 * float(np.sum(foot)) / max(1e-9, float(np.sum(travel))),
+        height_mean=float(np.mean(height)),
+        height_max=float(np.max(height)),
+        width_mean=float(np.mean(width)),
+        width_max=float(np.max(width)),
+        off_plane_m=tr["off_plane"],
+    )
 
 
 # ---------------------------------------------------------------- step 1 + 4: cross position
+
 
 def _iou(a, b):
     return float((a & b).sum()) / max(1.0, float((a | b).sum()))
@@ -190,12 +229,21 @@ def cross_position(take, cam, ground="level", step=30, device="cpu"):
         m = meas[i]
         ious.append(_iou(silhouette(path_b.matrix(*tr["states"][i])), tr["full"][i]))
         fits.append(_iou(silhouette(G.path_b_matrix(m["height"] / meas[ref]["height"], m["u"], m["v"])), tr["full"][i]))
-    return dict(take=t.id, cam=cam, ground=ground, object=t.spec["object"]["name"], pairs=len(ious),
-                iou_min=float(np.min(ious)), iou_mean=float(np.mean(ious)),
-                iou_box_min=float(np.min(fits)), iou_box_mean=float(np.mean(fits)))
+    return dict(
+        take=t.id,
+        cam=cam,
+        ground=ground,
+        object=t.spec["object"]["name"],
+        pairs=len(ious),
+        iou_min=float(np.min(ious)),
+        iou_mean=float(np.mean(ious)),
+        iou_box_min=float(np.min(fits)),
+        iou_box_mean=float(np.mean(fits)),
+    )
 
 
 # ---------------------------------------------------------------- stability with the clip playing
+
 
 def idle(take, cam, rescale=True, step=3, device="cpu"):
     """The object clip playing with no key pressed: C is held fixed, the clip runs.
@@ -217,14 +265,16 @@ def idle(take, cam, rescale=True, step=3, device="cpu"):
     heights, clear = CL.measure(masks)
     factors = CL.size_factors(heights, clear, t.fps) if rescale else np.ones(t.n)
     u, v = t.W / 2.0, 0.9 * t.H
-    s = min(1.0, 0.8 * t.H / float(np.nanmax(heights * factors)))        # keep the whole object in the frame
+    s = min(1.0, 0.8 * t.H / float(np.nanmax(heights * factors)))  # keep the whole object in the frame
     C = G.path_b_matrix(s, u, v)
     blank = torch.zeros((t.H, t.W, 3), dtype=torch.uint8, device=device)
     out_h, du, dv = [], [], []
     for n in range(0, t.n, step):
         if not clear[n]:
             continue
-        canvas = O.make_canvas(blank, torch.from_numpy(masks[n]).to(device), soft=False, clean=0, size_factor=float(factors[n]))
+        canvas = O.make_canvas(
+            blank, torch.from_numpy(masks[n]).to(device), soft=False, clean=0, size_factor=float(factors[n])
+        )
         rgba, (y0, y1, x0, x1), _ = O.warp(canvas, C, (t.H, t.W))
         a = rgba[3].double().cpu().numpy()
         m = measure(a > 0.5, min_px=1)
@@ -232,14 +282,23 @@ def idle(take, cam, rescale=True, step=3, device="cpu"):
         du.append(abs((a.sum(0) * (np.arange(x0, x1) + 0.5)).sum() / a.sum() - u))
         dv.append(abs(y0 + m["v"] - v))
     out_h = np.array(out_h)
-    res = dict(take=t.id, cam=cam, object=t.spec["object"]["name"], rescale=bool(rescale), frames=len(out_h),
-               clip_change=float(np.nanmax(heights[clear]) / np.nanmin(heights[clear])),
-               out_change=float(out_h.max() / out_h.min()),
-               out_dev_max=100.0 * float(np.abs(out_h / np.median(out_h) - 1.0).max()),
-               foot_u_max=float(np.max(du)), foot_v_max=float(np.max(dv)))
+    res = dict(
+        take=t.id,
+        cam=cam,
+        object=t.spec["object"]["name"],
+        rescale=bool(rescale),
+        frames=len(out_h),
+        clip_change=float(np.nanmax(heights[clear]) / np.nanmin(heights[clear])),
+        out_change=float(out_h.max() / out_h.min()),
+        out_dev_max=100.0 * float(np.abs(out_h / np.median(out_h) - 1.0).max()),
+        foot_u_max=float(np.max(du)),
+        foot_v_max=float(np.max(dv)),
+    )
     k_obj = t.intrinsics(cam)
     P = t.object_in_camera(cam, range(t.n))
-    d = t.camera(cam, "level").line_distance(k_obj["fx"] * P[:, 0] / P[:, 2] + k_obj["cx"], k_obj["fy"] * P[:, 1] / P[:, 2] + k_obj["cy"])
+    d = t.camera(cam, "level").line_distance(
+        k_obj["fx"] * P[:, 0] / P[:, 2] + k_obj["cx"], k_obj["fy"] * P[:, 1] / P[:, 2] + k_obj["cy"]
+    )
     dev = np.log(factors[clear] * d[clear])
     dev = dev - dev.mean()
     res.update(label_rms=100.0 * float(dev.std()), label_max=100.0 * float(np.abs(dev).max()))
@@ -247,6 +306,7 @@ def idle(take, cam, rescale=True, step=3, device="cpu"):
 
 
 # ---------------------------------------------------------------- cost
+
 
 def speed(device="cuda", frames=200, size=(720, 1280), object_hw=(360, 240)):
     """Median and 95th-percentile time of one composite call (ms), background and object
@@ -294,33 +354,83 @@ def main(argv=None):
     for name in a.takes:
         t = Take(name)
         rows = identity(t, a.cam, [0, t.n // 2, t.n - 1], a.device)
-        print("%s %s identity: %s" % (t.id, a.cam, "; ".join(
-            "frame %d: %d of %d visible object px differ (%d away from a hidden part, PSNR %.1f), %d changed outside"
-            % (r["frame"], r["wrong_in_visible"], r["visible_px"], r["wrong_away_from_fill"], r["psnr_visible"],
-               r["changed_outside"]) for r in rows)))
+        print(
+            "%s %s identity: %s"
+            % (
+                t.id,
+                a.cam,
+                "; ".join(
+                    "frame %d: %d of %d visible object px differ (%d away from a hidden part, PSNR %.1f), %d changed outside"
+                    % (
+                        r["frame"],
+                        r["wrong_in_visible"],
+                        r["visible_px"],
+                        r["wrong_away_from_fill"],
+                        r["psnr_visible"],
+                        r["changed_outside"],
+                    )
+                    for r in rows
+                ),
+            )
+        )
         for rescale in (False, True):
             i = idle(t, a.cam, rescale=rescale, device=a.device)
-            print("%s %s idle keys, clip playing, %s: the object's height changes by x%.2f in its clip and by x%.3f in the output "
-                  "(up to %.1f %% from its median) | foot within %.2f px sideways, %.2f px vertically | size factor against labels: "
-                  "%.1f %% rms, %.1f max" % (i["take"], i["cam"], "rescaled by mask height" if rescale else "not rescaled",
-                                             i["clip_change"], i["out_change"], i["out_dev_max"], i["foot_u_max"], i["foot_v_max"],
-                                             i["label_rms"], i["label_max"]))
+            print(
+                "%s %s idle keys, clip playing, %s: the object's height changes by x%.2f in its clip and by x%.3f in the output "
+                "(up to %.1f %% from its median) | foot within %.2f px sideways, %.2f px vertically | size factor against labels: "
+                "%.1f %% rms, %.1f max"
+                % (
+                    i["take"],
+                    i["cam"],
+                    "rescaled by mask height" if rescale else "not rescaled",
+                    i["clip_change"],
+                    i["out_change"],
+                    i["out_dev_max"],
+                    i["foot_u_max"],
+                    i["foot_v_max"],
+                    i["label_rms"],
+                    i["label_max"],
+                )
+            )
         if t.kind == "walker":
             print("%s: replay and cross-position need a rigid object" % t.id)
             continue
         r = replay(t, a.cam, a.ground)
-        print("%s %s replay (%s ground, %s): v0 %.0f, f %.0f, h %.2f m, tilt %.1f deg | %d frames, size down to %.2f, "
-              "travel %.0f px | foot off %.1f px mean, %.1f max (%.1f %% of travel) | height off %.1f %% mean, %.1f max | "
-              "width off %.1f %% mean, %.1f max" % (
-                  r["take"], r["cam"], r["ground"], r["object"], r["v0"], r["f"], r["h"], r["tilt_deg"], r["frames"],
-                  r["scale_min"], r["travel_px"], r["foot_mean"], r["foot_max"], r["foot_share"], r["height_mean"],
-                  r["height_max"], r["width_mean"], r["width_max"]))
+        print(
+            "%s %s replay (%s ground, %s): v0 %.0f, f %.0f, h %.2f m, tilt %.1f deg | %d frames, size down to %.2f, "
+            "travel %.0f px | foot off %.1f px mean, %.1f max (%.1f %% of travel) | height off %.1f %% mean, %.1f max | "
+            "width off %.1f %% mean, %.1f max"
+            % (
+                r["take"],
+                r["cam"],
+                r["ground"],
+                r["object"],
+                r["v0"],
+                r["f"],
+                r["h"],
+                r["tilt_deg"],
+                r["frames"],
+                r["scale_min"],
+                r["travel_px"],
+                r["foot_mean"],
+                r["foot_max"],
+                r["foot_share"],
+                r["height_mean"],
+                r["height_max"],
+                r["width_mean"],
+                r["width_max"],
+            )
+        )
         if a.ground == "depth":
-            print("%s %s ground fit: %d ground px, %.0f %% on the plane, recorded path up to %.2f m off it"
-                  % (t.id, a.cam, t.last_fit["points"], 100.0 * t.last_fit["inlier_share"], r["off_plane_m"]))
+            print(
+                "%s %s ground fit: %d ground px, %.0f %% on the plane, recorded path up to %.2f m off it"
+                % (t.id, a.cam, t.last_fit["points"], 100.0 * t.last_fit["inlier_share"], r["off_plane_m"])
+            )
         c = cross_position(t, a.cam, a.ground, device=a.device)
-        print("%s %s cross-position: silhouette overlap %.3f mean, %.3f min over %d pairs (scale and shift read off the target's box: %.3f, %.3f)"
-              % (c["take"], c["cam"], c["iou_mean"], c["iou_min"], c["pairs"], c["iou_box_mean"], c["iou_box_min"]))
+        print(
+            "%s %s cross-position: silhouette overlap %.3f mean, %.3f min over %d pairs (scale and shift read off the target's box: %.3f, %.3f)"
+            % (c["take"], c["cam"], c["iou_mean"], c["iou_min"], c["pairs"], c["iou_box_mean"], c["iou_box_min"])
+        )
 
 
 if __name__ == "__main__":

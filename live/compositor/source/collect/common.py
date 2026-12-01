@@ -3,6 +3,7 @@
 Conventions (CARLA / Unreal): world x forward, y right, z up, metres; rotations in
 degrees (pitch, yaw, roll). A pose is [x, y, z, pitch, yaw, roll].
 """
+
 import json
 import math
 import os
@@ -22,6 +23,7 @@ SETTLE_TICKS_BY_MAP = {"Town10HD_Opt": 150, "Town10HD": 150}
 
 def settle_ticks_for(map_name):
     return SETTLE_TICKS_BY_MAP.get(map_name, SETTLE_TICKS)
+
 
 STD_STREAMS = ["rgb", "depth", "normals", "instance", "gbuffer_a", "gbuffer_b", "gbuffer_c"]
 BASE_STREAMS = ["rgb", "depth", "normals", "instance"]
@@ -44,8 +46,8 @@ def _depth_encoding_name(encoding):
             if "range_m" in encoding and list(encoding["range_m"]) != [0.0, LINEAR8_DEPTH_MAX_M]:
                 raise ValueError("linear8 depth has one fixed range: 0 to 100 metres")
             if "metres_per_code" in encoding and not math.isclose(
-                    float(encoding["metres_per_code"]), LINEAR8_DEPTH_MAX_M / 255.0,
-                    rel_tol=1e-7, abs_tol=0.0):
+                float(encoding["metres_per_code"]), LINEAR8_DEPTH_MAX_M / 255.0, rel_tol=1e-7, abs_tol=0.0
+            ):
                 raise ValueError("linear8 depth must use 100/255 metres per code")
         return name
     return encoding
@@ -73,7 +75,7 @@ def depth_to_metres(bgr, encoding=None):
     if name not in (None, "carla24", "carla24_0_1000m"):
         raise ValueError("unsupported depth encoding: %r" % name)
     a = bgr.astype(np.float64)
-    return (1000.0 * (a[..., 2] + a[..., 1] * 256.0 + a[..., 0] * 65536.0) / (256.0 ** 3 - 1.0)).astype(np.float32)
+    return (1000.0 * (a[..., 2] + a[..., 1] * 256.0 + a[..., 0] * 65536.0) / (256.0**3 - 1.0)).astype(np.float32)
 
 
 def instance_ids(bgr):
@@ -89,6 +91,7 @@ def object_mask(bgr, actor_id):
 def object_on_green(rgb_bgr, mask):
     """Composite colour where mask, uniform green elsewhere (B, G, R byte order)."""
     import cv2
+
     out = np.empty_like(rgb_bgr)
     out[...] = (GREEN[2], GREEN[1], GREEN[0])
     cv2.copyTo(rgb_bgr, mask.view(np.uint8), out)
@@ -110,6 +113,7 @@ def normals_to_vectors(bgr, stream="normals"):
 
 # ---------------------------------------------------------------- geometry
 
+
 def pinhole_intrinsics(fov_deg, w=W, h=H):
     """CARLA perspective camera: fov is horizontal; square pixels; centre principal point."""
     f = w / (2.0 * math.tan(math.radians(fov_deg) / 2.0))
@@ -128,11 +132,14 @@ def pose_matrix(pose):
     cy, sy = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
     cr, sr = math.cos(math.radians(roll)), math.sin(math.radians(roll))
     cp, sp = math.cos(math.radians(pitch)), math.sin(math.radians(pitch))
-    return np.array([
-        [cp * cy, cy * sp * sr - sy * cr, -cy * sp * cr - sy * sr, x],
-        [sy * cp, sy * sp * sr + cy * cr, -sy * sp * cr + cy * sr, y],
-        [sp, -cp * sr, cp * cr, z],
-        [0.0, 0.0, 0.0, 1.0]])
+    return np.array(
+        [
+            [cp * cy, cy * sp * sr - sy * cr, -cy * sp * cr - sy * sr, x],
+            [sy * cp, sy * sp * sr + cy * cr, -sy * sp * cr + cy * sr, y],
+            [sp, -cp * sr, cp * cr, z],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    )
 
 
 def world_to_camera(points, cam_pose):
@@ -198,6 +205,7 @@ def walker_segments(keys):
 
 def dilate(mask, radius):
     import cv2
+
     if radius <= 0:
         return mask.copy()
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
@@ -206,13 +214,17 @@ def dilate(mask, radius):
 
 # ---------------------------------------------------------------- video I/O
 
+
 class LossyStorageError(ValueError):
     """An exact capture check was requested on compact, lossy RGB storage."""
 
 
 def _compact_storage(storage):
-    return (storage.get("profile") in ("gencompositor", "all_lossy")
-            or storage.get("lossy") is True or storage.get("lossy_scene_rgb") is True)
+    return (
+        storage.get("profile") in ("gencompositor", "all_lossy")
+        or storage.get("lossy") is True
+        or storage.get("lossy_scene_rgb") is True
+    )
 
 
 def stream_path(run_dir, cam, stream, run=None):
@@ -252,10 +264,8 @@ def lossy_rgb_run(run_dir, run=None):
         return True
     cams = set((run.get("streams") or {}).keys()) | set((run.get("stream_files") or {}).keys())
     if os.path.isdir(run_dir):
-        cams.update(c for c in os.listdir(run_dir)
-                    if c.startswith("cam") and os.path.isdir(os.path.join(run_dir, c)))
-    return any(os.path.splitext(stream_path(run_dir, c, "rgb", run))[1].lower() == ".mp4"
-               for c in cams)
+        cams.update(c for c in os.listdir(run_dir) if c.startswith("cam") and os.path.isdir(os.path.join(run_dir, c)))
+    return any(os.path.splitext(stream_path(run_dir, c, "rgb", run))[1].lower() == ".mp4" for c in cams)
 
 
 def require_lossless_capture(path, operation="capture QC"):
@@ -279,13 +289,36 @@ def require_lossless_capture(path, operation="capture QC"):
     if compact or any(lossy_rgb_run(d) for d in dirs):
         raise LossyStorageError(
             "%s requires the original lossless capture, not compact lossy RGB; "
-            "use the preserved capture_qc.json/qc.json reports in the export" % operation)
+            "use the preserved capture_qc.json/qc.json reports in the export" % operation
+        )
 
 
 def ffmpeg_writer_cmd(path, w=W, h=H, fps=FPS, preset="faster"):
-    return ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24",
-            "-s", "%dx%d" % (w, h), "-r", str(fps), "-i", "-",
-            "-c:v", "libx264rgb", "-crf", "0", "-preset", preset, "-threads", "4", path]
+    return [
+        "ffmpeg",
+        "-loglevel",
+        "error",
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "bgr24",
+        "-s",
+        "%dx%d" % (w, h),
+        "-r",
+        str(fps),
+        "-i",
+        "-",
+        "-c:v",
+        "libx264rgb",
+        "-crf",
+        "0",
+        "-preset",
+        preset,
+        "-threads",
+        "4",
+        path,
+    ]
 
 
 class StreamWriter:
@@ -296,8 +329,9 @@ class StreamWriter:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         self.path = path
         self.count = 0
-        self.proc = subprocess.Popen(ffmpeg_writer_cmd(path, preset=preset), stdin=subprocess.PIPE,
-                                     stderr=subprocess.PIPE)
+        self.proc = subprocess.Popen(
+            ffmpeg_writer_cmd(path, preset=preset), stdin=subprocess.PIPE, stderr=subprocess.PIPE
+        )
         self.q = queue.Queue(max_queue)
         self.err = None
         self.t = threading.Thread(target=self._run, daemon=True)
@@ -335,8 +369,11 @@ class StreamWriter:
 
 def read_frames(path, w=W, h=H):
     """Yield decoded frames (H, W, 3) uint8, B, G, R byte order."""
-    p = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", path, "-f", "rawvideo",
-                          "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p = subprocess.Popen(
+        ["ffmpeg", "-loglevel", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
     n = w * h * 3
     try:
         while True:
@@ -412,6 +449,7 @@ SKY_TAG = 11
 def colour_stats(bgr, instance=None):
     """-> (neon, clip_nonsky, clip_all). instance: the camera's instance image (B, G, R = tag)."""
     import cv2
+
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     neon = (h >= 85) & (h <= 165) & (s > 127) & (v > 153)
@@ -431,7 +469,10 @@ def colour_problems(samples, neon_max=None, clip_max=None):
         for row in rows:
             i, neon, clip = row[:3]
             if neon > neon_max or clip > clip_max:
-                out.append("%s frame %d: colour corrupt? neon %.2f %%, clipped outside the sky %.1f %%" % (cam, i, 100 * neon, 100 * clip))
+                out.append(
+                    "%s frame %d: colour corrupt? neon %.2f %%, clipped outside the sky %.1f %%"
+                    % (cam, i, 100 * neon, 100 * clip)
+                )
     return out
 
 
@@ -483,13 +524,17 @@ def quick_pair_check(bg_dir, comp_dir, cams, n, samples=None):
     require_lossless_capture(bg_dir, "pair QC")
     require_lossless_capture(comp_dir, "pair QC")
     from concurrent.futures import ThreadPoolExecutor
+
     idx = samples or sorted({int(round(k * (n - 1) / float(QUICK_SAMPLES - 1))) for k in range(QUICK_SAMPLES)})
     jobs = {}
     mask_name = visible_names_on_disk(comp_dir, cams[0])[0] if cams else "mask"
     with ThreadPoolExecutor(12) as ex:
         for c in cams:
-            for tag, path in (("bg", stream_path(bg_dir, c, "rgb")), ("comp", stream_path(comp_dir, c, "rgb")),
-                              ("mask", stream_path(comp_dir, c, mask_name))):
+            for tag, path in (
+                ("bg", stream_path(bg_dir, c, "rgb")),
+                ("comp", stream_path(comp_dir, c, "rgb")),
+                ("mask", stream_path(comp_dir, c, mask_name)),
+            ):
                 jobs[(c, tag)] = ex.submit(read_frames_at, path, idx)
         frames = {k: f.result() for k, f in jobs.items()}
     out = []
@@ -500,10 +545,19 @@ def quick_pair_check(bg_dir, comp_dir, cams, n, samples=None):
             gt8s.append(pair_stats(b, k, m)[1])
         med = float(np.median(gt8s))
         if med > PAIR_BROKEN_GT8:
-            out.append({"check": "pair", "camera": c, "run": "bg+comp", "median_gt8": round(med, 4),
-                        "per_frame_gt8": [round(g, 4) for g in gt8s], "frames": idx, "limit": PAIR_BROKEN_GT8,
-                        "message": "%s: pair broken? median %.1f %% of outside pixels differ by > 8 levels (limit %.0f %%)" % (
-                            c, 100 * med, 100 * PAIR_BROKEN_GT8)})
+            out.append(
+                {
+                    "check": "pair",
+                    "camera": c,
+                    "run": "bg+comp",
+                    "median_gt8": round(med, 4),
+                    "per_frame_gt8": [round(g, 4) for g in gt8s],
+                    "frames": idx,
+                    "limit": PAIR_BROKEN_GT8,
+                    "message": "%s: pair broken? median %.1f %% of outside pixels differ by > 8 levels (limit %.0f %%)"
+                    % (c, 100 * med, 100 * PAIR_BROKEN_GT8),
+                }
+            )
     return out
 
 
@@ -515,15 +569,44 @@ def colour_warnings(run, run_name):
         bad = [r for r in rows if r[1] > NEON_MAX or r[2] > CLIP_MAX]
         if bad:
             w = max(bad, key=lambda r: max(r[1] / NEON_MAX, r[2] / CLIP_MAX))
-            out.append({"check": "colour", "camera": cam, "run": run_name, "frames_flagged": len(bad),
-                        "frames_sampled": len(rows), "worst_frame": w[0], "neon": w[1], "clip_nonsky": w[2],
-                        "clip_all": w[3] if len(w) > 3 else None, "limit_neon": NEON_MAX, "limit_clip_nonsky": CLIP_MAX,
-                        "message": "%s %s: colour corrupt? %d of %d sampled frames flagged, worst f%d neon %.2f %% (limit %.0f %%), "
-                                   "clipped outside the sky %.1f %% (limit %.0f %%)" % (
-                                       run_name, cam, len(bad), len(rows), w[0], 100 * w[1], 100 * NEON_MAX, 100 * w[2], 100 * CLIP_MAX)})
+            out.append(
+                {
+                    "check": "colour",
+                    "camera": cam,
+                    "run": run_name,
+                    "frames_flagged": len(bad),
+                    "frames_sampled": len(rows),
+                    "worst_frame": w[0],
+                    "neon": w[1],
+                    "clip_nonsky": w[2],
+                    "clip_all": w[3] if len(w) > 3 else None,
+                    "limit_neon": NEON_MAX,
+                    "limit_clip_nonsky": CLIP_MAX,
+                    "message": "%s %s: colour corrupt? %d of %d sampled frames flagged, worst f%d neon %.2f %% (limit %.0f %%), "
+                    "clipped outside the sky %.1f %% (limit %.0f %%)"
+                    % (
+                        run_name,
+                        cam,
+                        len(bad),
+                        len(rows),
+                        w[0],
+                        100 * w[1],
+                        100 * NEON_MAX,
+                        100 * w[2],
+                        100 * CLIP_MAX,
+                    ),
+                }
+            )
     if cc.get("injected_fault"):
-        out.append({"check": "colour", "camera": "-", "run": run_name, "injected_fault": True,
-                    "message": "%s: INJECTED FAULT (test switch)" % run_name})
+        out.append(
+            {
+                "check": "colour",
+                "camera": "-",
+                "run": run_name,
+                "injected_fault": True,
+                "message": "%s: INJECTED FAULT (test switch)" % run_name,
+            }
+        )
     return out
 
 
@@ -562,16 +645,22 @@ def load_json(path):
 # object_visible_on_green (new takes; old takes after run_batch --add-fg --rename-cut-streams).
 FG_STREAMS_MASKED = ["depth", "normals", "gbuffer_a", "gbuffer_b", "gbuffer_c"]
 FG_DERIVED = ["object_on_green", "object_alone_on_green", "mask_full"]  # required in every take with a fg run
-FG_RENDER_STREAMS = ["object_alone_on_green", "mask_alone", "mask_full"]  # written by the render; object_on_green by fg_merge.py
-FG_STREAMS_DOC = ("fg/<cam>/object_on_green.mkv: complete object, composite colour where visible, foreground-run colour where "
-                  "hidden (tone-matched); object_alone_on_green.mkv + mask_alone.mkv: foreground-run render alone; mask_full.mkv: complete mask; depth, "
-                  "normals, gbuffer_a/b/c: foreground run, limited to mask_full")
+FG_RENDER_STREAMS = [
+    "object_alone_on_green",
+    "mask_alone",
+    "mask_full",
+]  # written by the render; object_on_green by fg_merge.py
+FG_STREAMS_DOC = (
+    "fg/<cam>/object_on_green.mkv: complete object, composite colour where visible, foreground-run colour where "
+    "hidden (tone-matched); object_alone_on_green.mkv + mask_alone.mkv: foreground-run render alone; mask_full.mkv: complete mask; depth, "
+    "normals, gbuffer_a/b/c: foreground run, limited to mask_full"
+)
 FG_BAND_PX = 2
 VISIBLE_NAMES = {"mask": "mask_visible", "object_on_green": "object_visible_on_green"}
-FG_MIN_HALF = 0.5      # object volume: each half-extent at least this share of the largest one
-FG_MARGIN_M = 0.2      # object volume grown by this in every direction (limbs, motion between samples)
-FG_FRAME_STEP = 3      # occluder test on every 3rd frame (+ last); motion between samples < margin
-FG_EDGE_SAMPLES = 12   # points per box edge for the projected outline
+FG_MIN_HALF = 0.5  # object volume: each half-extent at least this share of the largest one
+FG_MARGIN_M = 0.2  # object volume grown by this in every direction (limbs, motion between samples)
+FG_FRAME_STEP = 3  # occluder test on every 3rd frame (+ last); motion between samples < margin
+FG_EDGE_SAMPLES = 12  # points per box edge for the projected outline
 FG_RECT_MARGIN_PX = 6
 FG_MAX_HALF_EXTENT = 40.0  # never hide a box with a horizontal half-extent above this (ground, roads)
 # Measured 2026-11-12: every instanced foliage box (grass tufts, trees; 244k in Town07) comes back
@@ -590,7 +679,7 @@ def visible_names_on_disk(comp_dir, cam):
     preferred; a take part-way through the rename still resolves)."""
     rp = os.path.join(comp_dir, "run.json")
     run = load_json(rp) if os.path.isfile(rp) else {}
-    mapping = ((run.get("stream_files") or {}).get(cam) or {})
+    mapping = (run.get("stream_files") or {}).get(cam) or {}
     if "mask_visible" in mapping or os.path.exists(stream_path(comp_dir, cam, "mask_visible", run)):
         return "mask_visible", "object_visible_on_green"
     return "mask", "object_on_green"
@@ -656,8 +745,14 @@ def screen_extent(points, cam_pose, cam, near=0.05):
     if not keep.any():
         return None
     uv, _ = project(pts[keep], cam_pose, cam)
-    return (float(uv[:, 0].min()), float(uv[:, 1].min()), float(uv[:, 0].max()), float(uv[:, 1].max()),
-            float(dist[keep].min()), float(dist.max()))
+    return (
+        float(uv[:, 0].min()),
+        float(uv[:, 1].min()),
+        float(uv[:, 0].max()),
+        float(uv[:, 1].max()),
+        float(dist[keep].min()),
+        float(dist.max()),
+    )
 
 
 def object_volume(bbox_center, bbox_extent, min_half=FG_MIN_HALF, margin=FG_MARGIN_M):
@@ -668,8 +763,18 @@ def object_volume(bbox_center, bbox_extent, min_half=FG_MIN_HALF, margin=FG_MARG
     return list(bbox_center), e.tolist()
 
 
-def occluders(env, obj_poses, cam_poses, cams, bbox_center, bbox_extent, step=FG_FRAME_STEP,
-              rect_margin=FG_RECT_MARGIN_PX, max_half_extent=FG_MAX_HALF_EXTENT, base_clearance=0.05):
+def occluders(
+    env,
+    obj_poses,
+    cam_poses,
+    cams,
+    bbox_center,
+    bbox_extent,
+    step=FG_FRAME_STEP,
+    rect_margin=FG_RECT_MARGIN_PX,
+    max_half_extent=FG_MAX_HALF_EXTENT,
+    base_clearance=0.05,
+):
     """Which scene boxes can hide the object from any camera in any frame.
 
     env: list of dicts {id, center (3, world), extent (3), rotation (pitch, yaw, roll), label (optional,
@@ -705,6 +810,7 @@ def occluders(env, obj_poses, cam_poses, cams, bbox_center, bbox_extent, step=FG
         if i not in corner_cache:
             corner_cache[i] = box_corners(list(centre[i]) + list(rot[i]), [0, 0, 0], ext[i])
         return corner_cache[i]
+
     top = centre[:, 2] + ext[:, 2]  # exact when pitch and roll are 0 (yaw only)
     tilted = np.nonzero((np.abs(rot[:, 0]) > 1e-3) | (np.abs(rot[:, 2]) > 1e-3))[0]
     for i in tilted:
@@ -725,7 +831,12 @@ def occluders(env, obj_poses, cam_poses, cams, bbox_center, bbox_extent, step=FG
             if r is None:
                 continue
             u0, v0, u1, v1, _, odmax = r
-            u0, v0, u1, v1 = max(u0, 0.0) - rect_margin, max(v0, 0.0) - rect_margin, min(u1, W) + rect_margin, min(v1, H) + rect_margin
+            u0, v0, u1, v1 = (
+                max(u0, 0.0) - rect_margin,
+                max(v0, 0.0) - rect_margin,
+                min(u1, W) + rect_margin,
+                min(v1, H) + rect_margin,
+            )
             if u0 >= u1 or v0 >= v1:
                 continue  # object outside the image
             # coarse cone test, vectorised
@@ -737,7 +848,9 @@ def occluders(env, obj_poses, cam_poses, cams, bbox_center, bbox_extent, step=FG
             dto = float(np.linalg.norm(to))
             cosang = (dvec @ to) / np.maximum(dist * dto, 1e-9)
             ang = np.arccos(np.clip(cosang, -1.0, 1.0))
-            half_cone = math.asin(min(1.0, orad / max(dto, 1e-6))) + np.arcsin(np.clip(rad / np.maximum(dist, 1e-6), 0.0, 1.0))
+            half_cone = math.asin(min(1.0, orad / max(dto, 1e-6))) + np.arcsin(
+                np.clip(rad / np.maximum(dist, 1e-6), 0.0, 1.0)
+            )
             inside = (dist <= rad) | (ang <= half_cone + math.radians(2.0))
             cand = np.nonzero(near & inside & ~below & ~sel)[0]
             for i in cand:
@@ -766,8 +879,13 @@ def mask_relation(visible, complete):
     v, c = int(visible.sum()), int(complete.sum())
     inter = int((visible & complete).sum())
     union = v + c - inter
-    return {"visible_px": v, "complete_px": c, "inside": (inter / v) if v else 1.0,
-            "deficit_px": v - c, "iou": (inter / union) if union else 1.0}
+    return {
+        "visible_px": v,
+        "complete_px": c,
+        "inside": (inter / v) if v else 1.0,
+        "deficit_px": v - c,
+        "iou": (inter / union) if union else 1.0,
+    }
 
 
 # Mask relation warnings (user: warnings, never errors). A frame is checked when the visible mask
@@ -797,9 +915,9 @@ FG_RECORD_DOC = {
     "filled_px": "complete pixels not visible in the composite (taken from the foreground run)",
     "visible_not_in_fg_px": "visible pixels missing from the foreground run's mask (pose or animation mismatch)",
     "shade_mad": "mean abs colour difference foreground run - composite on visible pixels (eroded 1 px); "
-                 "large values mean hidden scenery shaded the object; null below 50 px",
+    "large values mean hidden scenery shaded the object; null below 50 px",
     "residual_box_px": "pixels inside the object's projected box, not the object, nearer than the object by "
-                       "0.3 m or more, not ground: scenery still in front in the foreground run",
+    "0.3 m or more, not ground: scenery still in front in the foreground run",
     "residual_hull_px": "the same inside the convex hull of the foreground run's mask",
     "box_px": "area of the projected box (clipped to the image); null when the box is not in front",
     "box_inside": "the projected box lies inside the image",
@@ -812,12 +930,20 @@ FG_NEAR_MARGIN_M = 0.3
 
 def object_box_px(obj_pose, actor, cam_pose, cam):
     """Projected box of the object's own bounding box -> (u0, v0, u1, v1, inside_image) or None."""
-    r = screen_extent(box_outline_points(box_corners(obj_pose, actor["bbox_center"], actor["bbox_extent"])), cam_pose, cam)
+    r = screen_extent(
+        box_outline_points(box_corners(obj_pose, actor["bbox_center"], actor["bbox_extent"])), cam_pose, cam
+    )
     if r is None:
         return None
     u0, v0, u1, v1 = r[:4]
     inside = u0 >= 0 and v0 >= 0 and u1 <= W - 1 and v1 <= H - 1
-    return (int(max(np.floor(u0), 0)), int(max(np.floor(v0), 0)), int(min(np.ceil(u1), W - 1)), int(min(np.ceil(v1), H - 1)), inside)
+    return (
+        int(max(np.floor(u0), 0)),
+        int(max(np.floor(v0), 0)),
+        int(min(np.ceil(u1), W - 1)),
+        int(min(np.ceil(v1), H - 1)),
+        inside,
+    )
 
 
 def object_distance(obj_pose, actor, cam_pose):
@@ -853,22 +979,36 @@ def fg_frame(arrs, m, visible, comp_rgb, box=None, obj_dist=None, full_from_fg=F
     full_from_fg: keep the raw FG mask for independently lit inputs; the default retains the legacy
     union with COMP. Spatial mismatch diagnostics still compare the two masks in either mode."""
     import cv2
+
     full = m if full_from_fg else visible | m
     filled = full & ~visible
-    out = {"object_alone_on_green": object_on_green(arrs["rgb"], m),
-           "mask_alone": np.repeat((m.view(np.uint8) * np.uint8(255))[..., None], 3, axis=2),
-           "mask_full": np.repeat((full.view(np.uint8) * np.uint8(255))[..., None], 3, axis=2)}
+    out = {
+        "object_alone_on_green": object_on_green(arrs["rgb"], m),
+        "mask_alone": np.repeat((m.view(np.uint8) * np.uint8(255))[..., None], 3, axis=2),
+        "mask_full": np.repeat((full.view(np.uint8) * np.uint8(255))[..., None], 3, axis=2),
+    }
     f8 = full.view(np.uint8)[..., None]
     for st in FG_STREAMS_MASKED:
         if st in arrs:
             out[st] = arrs[st] * f8
-    st = {"visible_px": int(visible.sum()), "fg_px": int(m.sum()), "complete_px": int(full.sum()),
-          "filled_px": int(filled.sum()), "visible_not_in_fg_px": int((visible & ~m).sum()),
-          "shade_mad": None, "residual_box_px": 0, "residual_hull_px": 0, "box_px": None, "box_inside": False,
-          "object_dist_m": None if obj_dist is None else round(obj_dist, 4)}
+    st = {
+        "visible_px": int(visible.sum()),
+        "fg_px": int(m.sum()),
+        "complete_px": int(full.sum()),
+        "filled_px": int(filled.sum()),
+        "visible_not_in_fg_px": int((visible & ~m).sum()),
+        "shade_mad": None,
+        "residual_box_px": 0,
+        "residual_hull_px": 0,
+        "box_px": None,
+        "box_inside": False,
+        "object_dist_m": None if obj_dist is None else round(obj_dist, 4),
+    }
     common = cv2.erode((visible & m).view(np.uint8), np.ones((3, 3), np.uint8)) > 0
     if common.sum() >= FG_MIN_VISIBLE_PX:
-        st["shade_mad"] = round(float(np.abs(arrs["rgb"].astype(np.int16) - comp_rgb.astype(np.int16)).mean(axis=2)[common].mean()), 3)
+        st["shade_mad"] = round(
+            float(np.abs(arrs["rgb"].astype(np.int16) - comp_rgb.astype(np.int16)).mean(axis=2)[common].mean()), 3
+        )
     depth = depth_to_metres(arrs["depth"])
     tags = arrs["instance"][..., 2]
     if m.any():
@@ -884,7 +1024,7 @@ def fg_frame(arrs, m, visible, comp_rgb, box=None, obj_dist=None, full_from_fg=F
             st["box_px"] = int((u1 - u0 + 1) * (v1 - v0 + 1))
             if od is not None:
                 reg = np.zeros(m.shape, bool)
-                reg[v0:v1 + 1, u0:u1 + 1] = True
+                reg[v0 : v1 + 1, u0 : u1 + 1] = True
                 st["residual_box_px"] = nearer_scenery(reg, m, depth, tags, od)
     if m.sum() >= 3 and od is not None:
         ys, xs = np.nonzero(m)
@@ -895,8 +1035,8 @@ def fg_frame(arrs, m, visible, comp_rgb, box=None, obj_dist=None, full_from_fg=F
     return out, st
 
 
-FG_DIP_RATIO = 0.6        # warn when area x distance^2 falls below this share of its local median
-FG_DIP_WINDOW = 60        # frames on each side for the local median
+FG_DIP_RATIO = 0.6  # warn when area x distance^2 falls below this share of its local median
+FG_DIP_WINDOW = 60  # frames on each side for the local median
 FG_RESIDUAL_HULL_PX = 30  # warn above this many nearer-scenery pixels inside the hull
 FG_RESIDUAL_BOX_SHARE = 0.05  # or above this share of the projected box (and at least 30 px)
 
@@ -907,12 +1047,15 @@ def area_dist_dips(complete_px, dist, inside, ratio=FG_DIP_RATIO, window=FG_DIP_
     about 1 % when nothing is in front (labeller, t015/t016); a walker wobbles about 8 %.
     -> (dip frames, values) (values None where not computed)."""
     n = len(complete_px)
-    val = [complete_px[i] * dist[i] ** 2 if (inside[i] and dist[i] and complete_px[i] is not None) else None for i in range(n)]
+    val = [
+        complete_px[i] * dist[i] ** 2 if (inside[i] and dist[i] and complete_px[i] is not None) else None
+        for i in range(n)
+    ]
     dips = []
     for i in range(n):
         if val[i] is None:
             continue
-        ref = [v for v in val[max(0, i - window):i + window + 1] if v is not None and v > 0]
+        ref = [v for v in val[max(0, i - window) : i + window + 1] if v is not None and v > 0]
         if len(ref) < 10:
             continue
         if val[i] < ratio * float(np.median(ref)):
@@ -981,6 +1124,7 @@ def object_colour_stats(bgr, mask):
     """(neon share, clipped share) over the pixels of mask (same definitions as colour_stats), or None
     when the mask has fewer than FG_OBJ_MIN_PX pixels."""
     import cv2
+
     if int(mask.sum()) < FG_OBJ_MIN_PX:
         return None
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
@@ -999,6 +1143,7 @@ def fg_colour_warnings(fg_run, fg_dir=None, n=None):
     if fg_dir is None:
         return []
     import qc as Q
+
     n = n or int((fg_run or {}).get("frames") or N_FRAMES)
     return object_colour_warnings(Q.fg_object_colour(fg_dir, sorted((fg_run or {}).get("streams") or {}), n), "fg")
 
@@ -1011,26 +1156,53 @@ def object_colour_warnings(samples, run_name="fg"):
         bad = [r for r in rows if r[1] > FG_OBJ_NEON_MAX or r[2] > FG_OBJ_CLIP_MAX]
         if bad:
             w = max(bad, key=lambda r: max(r[1] / FG_OBJ_NEON_MAX, r[2] / FG_OBJ_CLIP_MAX))
-            out.append({"check": "colour", "camera": cam, "run": run_name, "scope": "object pixels",
-                        "frames_flagged": len(bad), "frames_sampled": len(rows), "worst_frame": w[0], "neon": w[1],
-                        "clip_object": w[2], "limit_neon": FG_OBJ_NEON_MAX, "limit_clip_object": FG_OBJ_CLIP_MAX,
-                        "message": "%s %s: object colour corrupt? %d of %d sampled frames flagged, worst f%d neon %.2f %% (limit %.0f %%), "
-                                   "object pixels clipped %.1f %% (limit %.0f %%)" % (
-                                       run_name, cam, len(bad), len(rows), w[0], 100 * w[1], 100 * FG_OBJ_NEON_MAX,
-                                       100 * w[2], 100 * FG_OBJ_CLIP_MAX)})
+            out.append(
+                {
+                    "check": "colour",
+                    "camera": cam,
+                    "run": run_name,
+                    "scope": "object pixels",
+                    "frames_flagged": len(bad),
+                    "frames_sampled": len(rows),
+                    "worst_frame": w[0],
+                    "neon": w[1],
+                    "clip_object": w[2],
+                    "limit_neon": FG_OBJ_NEON_MAX,
+                    "limit_clip_object": FG_OBJ_CLIP_MAX,
+                    "message": "%s %s: object colour corrupt? %d of %d sampled frames flagged, worst f%d neon %.2f %% (limit %.0f %%), "
+                    "object pixels clipped %.1f %% (limit %.0f %%)"
+                    % (
+                        run_name,
+                        cam,
+                        len(bad),
+                        len(rows),
+                        w[0],
+                        100 * w[1],
+                        100 * FG_OBJ_NEON_MAX,
+                        100 * w[2],
+                        100 * FG_OBJ_CLIP_MAX,
+                    ),
+                }
+            )
     return out
 
 
 # ---------------------------------------------------------------- provenance
 
+
 def host_info():
     """Where a run was rendered: host name, the GPUs this process can see (name and driver),
     and the Slurm job when there is one. Written into every run.json."""
     import socket
+
     info = {"hostname": socket.gethostname(), "gpus": None}
     try:
-        out = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
-                             capture_output=True, text=True, timeout=20).stdout
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        ).stdout
         info["gpus"] = [line.strip() for line in out.splitlines() if line.strip()]
     except Exception:  # no nvidia-smi, or it hangs: provenance must never stop a render
         pass

@@ -20,19 +20,23 @@ from metric_depth import camera, estimate, ground_mask, ground_zc, made_with, wo
 
 VERSION = 1
 RECIPE = {"method": "shadow", "version": 1}  # recorded in shadow.json; the store follows VERSION
-DARK = 0.15        # log units, about 14 %: a shadow is at least this much darker than the lit ground in every channel
-TONE = 0.6         # log units: the channels' darkening may differ by at most this (blue sky light), more is another material
+DARK = 0.15  # log units, about 14 %: a shadow is at least this much darker than the lit ground in every channel
+TONE = 0.6  # log units: the channels' darkening may differ by at most this (blue sky light), more is another material
 MIN_REGION = 5e-4  # share of the picture: smaller dark spots are texture
-SMOOTH = 7         # px: the box filter on log colour before thresholding (grass texture)
-BAND = 4           # px: the bands inside and outside a region's edge for its darkness, SMOOTH // 2 + 1 away from it
-STRIDE = 6         # px: the march is scored on every STRIDE-th ground pixel (the fine pass on half of it)
-MIN_THING = 1e-3   # share of the picture: smaller standing pieces cast no shadow in the march
-FAR = 30.0         # metres: farther things cast no shadow (monocular depth is too squeezed out there)
-MARCH, STEPS, THICK = 10.0, 48, 0.45  # metres, as the page's background shadows (web/main.js litFrom), thickness widened
-PEAK = 2.0         # best match over the median match: below, the direction is not clear
-MIN_MATCH = 0.15   # and the best match must be at least this (match())
-EXPLAINED = 0.2    # a dark region is a cast shadow of the found sun when this share of it is predicted
-AGREE_DEG = 20     # the two cues agree when their sun azimuths are this close
+SMOOTH = 7  # px: the box filter on log colour before thresholding (grass texture)
+BAND = 4  # px: the bands inside and outside a region's edge for its darkness, SMOOTH // 2 + 1 away from it
+STRIDE = 6  # px: the march is scored on every STRIDE-th ground pixel (the fine pass on half of it)
+MIN_THING = 1e-3  # share of the picture: smaller standing pieces cast no shadow in the march
+FAR = 30.0  # metres: farther things cast no shadow (monocular depth is too squeezed out there)
+MARCH, STEPS, THICK = (
+    10.0,
+    48,
+    0.45,
+)  # metres, as the page's background shadows (web/main.js litFrom), thickness widened
+PEAK = 2.0  # best match over the median match: below, the direction is not clear
+MIN_MATCH = 0.15  # and the best match must be at least this (match())
+EXPLAINED = 0.2  # a dark region is a cast shadow of the found sun when this share of it is predicted
+AGREE_DEG = 20  # the two cues agree when their sun azimuths are this close
 DEFAULT_SHADOW = [0.65, 0.65, 0.65]  # the page's defaults (web/main.js)
 
 
@@ -53,7 +57,7 @@ def lit_ground(logc, ground):
     """The lit ground's log colour per row and channel: per band of 8 rows the 70th percentile over the ground (most of a
     lawn is lit), then a quadratic in the row through them, refitted once without bands far off it."""
     h = logc.shape[0]
-    bands = [(r, logc[r:r + 8][ground[r:r + 8]]) for r in range(0, h, 8)]
+    bands = [(r, logc[r : r + 8][ground[r : r + 8]]) for r in range(0, h, 8)]
     bands = [(r + 4, np.percentile(v, 70, axis=0)) for r, v in bands if len(v) >= 50]
     y = np.array([r for r, _ in bands], float)
     v = np.array([p for _, p in bands])
@@ -170,6 +174,7 @@ def match(pred, obs):
 def search(observed, ground, zc, cam):
     """Tries suns (azimuth every 5 deg, elevation every 5 deg from 15 to 75) on every STRIDE-th ground pixel, then every
     degree within 5 deg of the best on twice as many. Returns (sun, best match, best over median match, coarse table)."""
+
     def at(stride):
         sel = np.zeros(ground.shape, bool)
         sel[::stride, ::stride] = True
@@ -177,14 +182,21 @@ def search(observed, ground, zc, cam):
         z = ground_zc(cam, *ground.shape)
         pts = world_points(np.where(sel, z, 1.0), cam)[sel]
         return pts, observed[sel]
+
     pts, obs = at(STRIDE)
-    table = {(az, el): match(predict(pts, zc, cam, sun_vector(az, el)), obs)
-             for az in range(0, 360, 5) for el in range(15, 80, 5)}
+    table = {
+        (az, el): match(predict(pts, zc, cam, sun_vector(az, el)), obs)
+        for az in range(0, 360, 5)
+        for el in range(15, 80, 5)
+    }
     (az0, el0), best = max(table.items(), key=lambda kv: kv[1])
     peak = best / max(np.median(list(table.values())), 1e-6)
     pts, obs = at(STRIDE // 2)
-    fine = {(az % 360, el): match(predict(pts, zc, cam, sun_vector(az, el)), obs)
-            for az in range(az0 - 5, az0 + 6) for el in range(max(10, el0 - 5), min(85, el0 + 5) + 1)}
+    fine = {
+        (az % 360, el): match(predict(pts, zc, cam, sun_vector(az, el)), obs)
+        for az in range(az0 - 5, az0 + 6)
+        for el in range(max(10, el0 - 5), min(85, el0 + 5) + 1)
+    }
     (az, el), score = max(fine.items(), key=lambda kv: kv[1])
     return sun_vector(az, el), score, peak, table
 
@@ -225,8 +237,16 @@ def base_cue(observed, ground, rows, zc, cam):
         if best is None or sh.sum() > best[0]:
             az = float(np.degrees(np.arctan2(-d[far, 0], -d[far, 2]))) % 360  # the sun is opposite the shadow
             best = (int(sh.sum()), az, float(np.degrees(np.arctan2(height, length))), height, length)
-    return None if best is None else {"azimuth": round(best[1], 1), "elevation": round(best[2], 1),
-                                      "height_m": round(best[3], 2), "length_m": round(best[4], 2)}
+    return (
+        None
+        if best is None
+        else {
+            "azimuth": round(best[1], 1),
+            "elevation": round(best[2], 1),
+            "height_m": round(best[3], 2),
+            "length_m": round(best[4], 2),
+        }
+    )
 
 
 def explained(mask, ground, zc, cam, sun):
@@ -238,7 +258,9 @@ def explained(mask, ground, zc, cam, sun):
     pred = np.zeros(ground.shape, bool)
     pred[sel] = predict(world_points(np.where(sel, ground_zc(cam, *ground.shape), 1.0), cam)[sel], zc, cam, sun)
     lab, n = label(mask)
-    hit = np.bincount(lab[sel], weights=pred[sel], minlength=n + 1) / np.maximum(np.bincount(lab[sel], minlength=n + 1), 1)
+    hit = np.bincount(lab[sel], weights=pred[sel], minlength=n + 1) / np.maximum(
+        np.bincount(lab[sel], minlength=n + 1), 1
+    )
     keep = np.flatnonzero(hit >= EXPLAINED)
     return np.isin(lab, keep[keep > 0])
 
@@ -258,7 +280,12 @@ def analyse(rgb, rows, zc, cam):
         zm = march_depth(zc, cam, ground, rows)
         s, score, peak, _ = search(mask, ground, zm, cam)
         az, el = sun_angles(s)
-        est["march"] = {"azimuth": round(az, 1), "elevation": round(el, 1), "match": round(score, 3), "peak": round(peak, 2)}
+        est["march"] = {
+            "azimuth": round(az, 1),
+            "elevation": round(el, 1),
+            "match": round(score, 3),
+            "peak": round(peak, 2),
+        }
         cue = base_cue(mask, ground, rows, zm, cam)
         est["base"] = cue
         if peak >= PEAK and score >= MIN_MATCH:
@@ -268,8 +295,13 @@ def analyse(rgb, rows, zc, cam):
             elif angle_diff(cue["azimuth"], az) <= AGREE_DEG:
                 est["chosen"], conf = "march (the base cue agrees)", "high"
             else:
-                est["chosen"], conf = (f"march (the base cue is {angle_diff(cue['azimuth'], az):.0f} deg off; the march "
-                                       "uses every shadow, the base cue one)"), "low"
+                est["chosen"], conf = (
+                    (
+                        f"march (the base cue is {angle_diff(cue['azimuth'], az):.0f} deg off; the march "
+                        "uses every shadow, the base cue one)"
+                    ),
+                    "low",
+                )
         else:
             why = f"no clear direction (best match {score:.2f}, {peak:.2f} times the median)"
     else:
@@ -289,14 +321,14 @@ def analyse(rgb, rows, zc, cam):
             ratio = None
         elif ratio[2] < ratio[0]:
             warnings.append("shadow darker in blue than in red: unusual under a sky")
-    fields.update(shadow=[round(r, 3) for r in ratio] if ratio else DEFAULT_SHADOW,
-                  shadow_source="estimated" if ratio else "default")
+    fields.update(
+        shadow=[round(r, 3) for r in ratio] if ratio else DEFAULT_SHADOW,
+        shadow_source="estimated" if ratio else "default",
+    )
     est["darkness_from"] = "the regions the found sun explains" if cast is not mask else "every dark region"
     fields["sun_estimates"] = est
     fields["shadow_warnings"] = warnings
     return fields, mask
-
-
 
 
 def run(inputs, out, params):
@@ -311,6 +343,13 @@ def run(inputs, out, params):
     Image.fromarray(mask).save(f"{out}/depth/shadow_mask.png")
     fields["shadow_recipe"] = {**RECIPE, "camera": made_with(cam)}
     json.dump(fields, open(f"{out}/shadow.json", "w"), indent=2)
-    print(f"shadow: direction {fields['sun_source']}" + (f" ({fields['sun_reason']})" if fields["sun"] is None else
-          " compass %.1f deg, height %.1f deg, confidence %s" % (*sun_angles(fields["sun"]), fields["sun_confidence"]))
-          + f"; darkness {fields['shadow_source']} {fields['shadow']}; {json.dumps(fields['sun_estimates'])}")
+    print(
+        f"shadow: direction {fields['sun_source']}"
+        + (
+            f" ({fields['sun_reason']})"
+            if fields["sun"] is None
+            else " compass %.1f deg, height %.1f deg, confidence %s"
+            % (*sun_angles(fields["sun"]), fields["sun_confidence"])
+        )
+        + f"; darkness {fields['shadow_source']} {fields['shadow']}; {json.dumps(fields['sun_estimates'])}"
+    )

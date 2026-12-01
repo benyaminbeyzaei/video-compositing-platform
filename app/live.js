@@ -38,7 +38,10 @@ async function poll() {
   }
   show();
   dispatchEvent(new CustomEvent('livestatus', { detail: live }));
-  timer = setTimeout(poll, ['starting', 'queued', 'running'].includes(live.state) ? 3000 : live.state === 'connected' ? 5000 : 10000);
+  timer = setTimeout(
+    poll,
+    ['starting', 'queued', 'running'].includes(live.state) ? 3000 : live.state === 'connected' ? 5000 : 10000,
+  );
 }
 addEventListener('liverefresh', poll);
 poll();

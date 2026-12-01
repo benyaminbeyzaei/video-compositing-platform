@@ -21,15 +21,16 @@ def picture(square_x=None, shadow=False):
     if shadow:  # a darkening that keeps the ground's colour
         f[200:260, 100:300] *= 0.55
     if square_x is not None:  # a red and white thing standing at row 250
-        f[190:250, square_x:square_x + 60] = [220, 30, 30]
-        f[200:210, square_x:square_x + 60] = 250
+        f[190:250, square_x : square_x + 60] = [220, 30, 30]
+        f[200:210, square_x : square_x + 60] = 250
     return np.clip(f + rng.normal(0, 1, f.shape), 0, 255).round().astype(np.uint8)
 
 
 def detect(f):
     s = 2
-    lab, n = frame_diff.blobs(frame_diff.moving(frame_diff.small(frame_diff.lin(f), s),
-                                                frame_diff.small(frame_diff.lin(ground), s)))
+    lab, n = frame_diff.blobs(
+        frame_diff.moving(frame_diff.small(frame_diff.lin(f), s), frame_diff.small(frame_diff.lin(ground), s))
+    )
     return lab, n, frame_diff.row_codes(lab, s, H)
 
 
@@ -52,8 +53,32 @@ def test_shadow_is_not_a_blob():
 
 
 def make_video(path, frames):
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", "30",
-                          "-i", "-", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", path], stdin=subprocess.PIPE)
+    p = subprocess.Popen(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            f"{W}x{H}",
+            "-r",
+            "30",
+            "-i",
+            "-",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "12",
+            "-pix_fmt",
+            "yuv420p",
+            path,
+        ],
+        stdin=subprocess.PIPE,
+    )
     for f in frames:
         p.stdin.write(f.tobytes())
     p.stdin.close()
@@ -88,10 +113,29 @@ def test_auto_takes_none_for_a_still_video_and_frame_diff_for_a_moving_one():
         assert m["layer"] == [0, H, W // 2, H // 2] and m["scale"] == 2, m
         # frame 5 of the written atlas: the square's layer pixels read its ground row back within the coding's precision
         a = m["atlas"]
-        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", f"{root}/out/movers/atlas.mp4", "-vf", "select=eq(n\\,5)",
-                              "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
-        band = np.frombuffer(raw, np.uint8).reshape(a["height"], a["width"], 3)[H:H + H // 2, :W // 2, 1].astype(float)
-        inside, outside = band[100:120, (20 + 250) // 2 + 5:(20 + 250) // 2 + 25], band[20:60, :]
+        raw = subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                f"{root}/out/movers/atlas.mp4",
+                "-vf",
+                "select=eq(n\\,5)",
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "-",
+            ],
+            capture_output=True,
+        ).stdout
+        band = (
+            np.frombuffer(raw, np.uint8).reshape(a["height"], a["width"], 3)[H : H + H // 2, : W // 2, 1].astype(float)
+        )
+        inside, outside = band[100:120, (20 + 250) // 2 + 5 : (20 + 250) // 2 + 25], band[20:60, :]
         rows = (inside - 64) / 191 * (H - 1)
         assert np.abs(rows - 250).max() <= 4 and outside.max() < 32, (rows.min(), rows.max(), outside.max())
 

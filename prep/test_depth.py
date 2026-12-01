@@ -24,10 +24,10 @@ def test_fit_recovers_scale_and_offset():
 def test_monotone_recovers_a_curved_model():
     inv_ground = 1 / ground_zc(CAM, 720, 1280)
     x = np.sqrt(inv_ground) * 3 + 0.2  # monotone in 1/zc but not a straight line: the old fit cannot follow it
-    x[400:, 600:640] = x[400, 620]     # a post as far as the ground at row 400 (its foot)
+    x[400:, 600:640] = x[400, 620]  # a post as far as the ground at row 400 (its foot)
     zc = monotone(x, CAM)
     near = np.zeros(zc.shape, bool)
-    near[280:] = True                  # the rows where this model's ground is found (above: the line continues)
+    near[280:] = True  # the rows where this model's ground is found (above: the line continues)
     near[400:, 600:640] = False
     err = np.abs(zc[near] * inv_ground[near] - 1)
     assert err.max() < 0.01, err.max()
@@ -38,13 +38,13 @@ def test_monotone_recovers_a_curved_model():
 
 def test_ground_rows_without_a_camera():
     inv_ground = 1 / ground_zc(CAM, 720, 1280)  # sky: 1/zc = 0
-    x = np.sqrt(inv_ground) * 3 + 0.2           # a curved, offset model; ground_rows is not told the camera
-    x[400:, 600:680] = x[500, 0]                # an upright box whose base stands on row 500
+    x = np.sqrt(inv_ground) * 3 + 0.2  # a curved, offset model; ground_rows is not told the camera
+    x[400:, 600:680] = x[500, 0]  # an upright box whose base stands on row 500
     x[300:500, 600:680] = x[500, 0]
     g, ground, err = ground_rows(x)
     rows = np.arange(720)[:, None] + 0.5
     near = np.zeros(x.shape, bool)
-    near[250:] = True                           # ground well below the horizon (row 185) and off the box
+    near[250:] = True  # ground well below the horizon (row 185) and off the box
     near[:, 590:690] = False
     assert np.abs(g - rows)[near].max() < 1.5, np.abs(g - rows)[near].max()
     assert np.abs(g[300:500, 640] - 500.5).max() < 1.5, g[300:500, 640]  # the box gets its base's row

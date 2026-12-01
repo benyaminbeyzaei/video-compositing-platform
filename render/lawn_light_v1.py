@@ -11,7 +11,7 @@ from lawn_v1 import CLIP, SKY_STRENGTH, build
 
 i = sys.argv.index("--light")
 kind = sys.argv[i + 1]
-del sys.argv[i:i + 2]  # the shared option parser does not know --light
+del sys.argv[i : i + 2]  # the shared option parser does not know --light
 SUN = tuple(v / math.hypot(*CLIP.sun) for v in CLIP.sun)  # lawn-v1's sun, made exactly unit length
 
 

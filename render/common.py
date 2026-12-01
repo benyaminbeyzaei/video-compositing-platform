@@ -17,9 +17,25 @@ SKY_CLAMP = 50.0  # HDRI pixels brighter than this are the sun disk; the sun lam
 class Clip:
     """The values one clip needs; every one of them ends up in clip.json."""
 
-    def __init__(self, name, complexity, cam_h, theta_deg, lens, sun, obj_height, ref_z, walk,
-                 markers, samples=32, sun_energy=4.0, static_background=False, extra_json=None,
-                 light=None, cam_move=None):
+    def __init__(
+        self,
+        name,
+        complexity,
+        cam_h,
+        theta_deg,
+        lens,
+        sun,
+        obj_height,
+        ref_z,
+        walk,
+        markers,
+        samples=32,
+        sun_energy=4.0,
+        static_background=False,
+        extra_json=None,
+        light=None,
+        cam_move=None,
+    ):
         self.name, self.complexity, self.walk, self.markers = name, complexity, walk, markers
         self.cam_h, self.theta_deg, self.lens, self.sun = cam_h, theta_deg, lens, sun
         self.obj_height, self.ref_z, self.samples, self.sun_energy = obj_height, ref_z, samples, sun_energy
@@ -163,7 +179,9 @@ def write_light(c, s, L, out, frames, scale):
     rows = []
     for f in range(N_FRAMES):
         sun, sun_k, sky_k = c.light(f)
-        rows.append({"sun": [round(v, 6) for v in sun], "sun_strength": round(sun_k, 6), "sky_strength": round(sky_k, 6)})
+        rows.append(
+            {"sun": [round(v, 6) for v in sun], "sun_strength": round(sun_k, 6), "sky_strength": round(sky_k, 6)}
+        )
     with open(f"{out}/light.json", "w") as fh:
         json.dump({"frames": rows}, fh)
 
@@ -172,6 +190,7 @@ def object_passes(c, s, L, out, frames, scale):
     """object_normal/: the object's world normal in project coordinates (n * 0.5 + 0.5) with its alpha, for the tile
     of the object loop."""
     import OpenImageIO as oiio
+
     show(L.figure, True)
     show(L.hidden_for_object, False)
     s.render.film_transparent = True
@@ -190,7 +209,7 @@ def object_passes(c, s, L, out, frames, scale):
         for i in range(oiio.ImageBuf(exr).nsubimages):
             buf = oiio.ImageBuf(exr, i, 0)
             for k, name in enumerate(buf.spec().channelnames):
-                px[name] = buf.get_pixels(oiio.FLOAT)[oy:oy + t, ox:ox + t, k]
+                px[name] = buf.get_pixels(oiio.FLOAT)[oy : oy + t, ox : ox + t, k]
         ch = lambda layer, comps: np.stack([px[f"{vl.name}.{layer}.{k}"] for k in comps], -1)
         a = ch("Combined", "A")
         n = ch("Normal", "XZY")  # Blender (x, y, z) -> project (x, z, y)
@@ -211,14 +230,16 @@ def hdri_sun(path, turn_deg):
     that replaces its pixels above SKY_CLAMP: (unit vector ground -> sun in project coordinates,
     irradiance in W/m2)."""
     import OpenImageIO as oiio
+
     lum = oiio.ImageBuf(path).get_pixels(oiio.FLOAT)[..., :3].mean(-1)
     hh, ww = lum.shape
     j, i = np.nonzero(lum > SKY_CLAMP)
     el = (0.5 - (j + 0.5) / hh) * math.pi  # row 0 is straight up
     az = (0.5 - (i + 0.5) / ww) * 2 * math.pi  # Blender's equirect: az = atan2(y, x)
     w = (lum[j, i] - SKY_CLAMP) * np.cos(el) * (2 * math.pi / ww) * (math.pi / hh)  # radiance x solid angle
-    d = Vector(((w * np.cos(az) * np.cos(el)).sum(), (w * np.sin(az) * np.cos(el)).sum(),
-                (w * np.sin(el)).sum())).normalized()
+    d = Vector(
+        ((w * np.cos(az) * np.cos(el)).sum(), (w * np.sin(az) * np.cos(el)).sum(), (w * np.sin(el)).sum())
+    ).normalized()
     d.rotate(Matrix.Rotation(-math.radians(turn_deg), 3, "Z"))  # the world mapping turns by +turn
     return (round(d.x, 6), round(d.z, 6), round(d.y, 6)), round(float(w.sum()), 3)
 
@@ -278,6 +299,7 @@ def grass_tufts(n, zmin, zmax):
     """n low grass clumps (Poly Haven, 0.1-0.2 m) scattered on the ground between zmin and zmax,
     always the same ones (fixed seed). Linked copies, so they cost little memory."""
     import random
+
     rnd = random.Random(0)
     s = bpy.context.scene
     before = set(s.objects)
@@ -285,7 +307,11 @@ def grass_tufts(n, zmin, zmax):
     clumps = sorted((o for o in set(s.objects) - before if o.type == "MESH"), key=lambda o: o.name)
     for o in clumps:
         o.data.transform(Matrix.Translation(-sum((Vector(c) for c in o.bound_box), Vector()) / 8 * Vector((1, 1, 0))))
-    keep = [o for o in clumps if o.name.startswith(("grass_medium_01_large", "grass_medium_01_mid", "grass_medium_01_small"))]
+    keep = [
+        o
+        for o in clumps
+        if o.name.startswith(("grass_medium_01_large", "grass_medium_01_mid", "grass_medium_01_small"))
+    ]
     for o in set(clumps) - set(keep):
         bpy.data.objects.remove(o)
     tufts = []
@@ -360,22 +386,25 @@ def marker_table(c, path, scale, frame=0):
         u, v = c.project(x, 0.05, z, frame)
         u, v = u * scale, v * scale
         r = 15
-        wt = weight[int(v) - r:int(v) + r, int(u) - r:int(u) + r]
+        wt = weight[int(v) - r : int(v) + r, int(u) - r : int(u) + r]
         if wt.sum() < 1:
             print(f"{x:4} {z:5}  {u:7.2f} {v:7.2f}   not found")
             worst = math.inf
             continue
-        ys, xs = np.mgrid[0:2 * r, 0:2 * r] + 0.5  # pixel centres
+        ys, xs = np.mgrid[0 : 2 * r, 0 : 2 * r] + 0.5  # pixel centres
         mu = (wt * xs).sum() / wt.sum() + int(u) - r
         mv = (wt * ys).sum() / wt.sum() + int(v) - r
         e = math.hypot(mu - u, mv - v) / scale
         worst = max(worst, e)
         print(f"{x:4} {z:5}  {u:7.2f} {v:7.2f}   {mu:7.2f} {mv:7.2f}   {e:6.2f}")
-    print(f"marker check (frame {frame}): worst error {worst:.2f} px (full-size pixels) -> {'PASS' if worst <= 1.5 else 'FAIL'}")
+    print(
+        f"marker check (frame {frame}): worst error {worst:.2f} px (full-size pixels) -> {'PASS' if worst <= 1.5 else 'FAIL'}"
+    )
 
 
 def write_json(c, out, scene, cam):
     from bpy_extras.object_utils import world_to_camera_view
+
     frames = []
     for f in range(N_FRAMES):
         set_camera(c, f)
@@ -397,18 +426,36 @@ def write_json(c, out, scene, cam):
     clip = {
         "name": c.name,
         "complexity": c.complexity,
-        "width": W, "height": H, "fps": FPS, "frames": N_FRAMES,
-        "camera": {"f": c.f, "cx": c.cx, "cy": c.cy, "h": c.cam_h, "theta_deg": c.theta_deg,
-                   "sensor_width_mm": SENSOR, "lens_mm": c.lens,
-                   **({"moves": "frame 0's camera; track.json has the camera of every frame"} if c.cam_move else {})},
+        "width": W,
+        "height": H,
+        "fps": FPS,
+        "frames": N_FRAMES,
+        "camera": {
+            "f": c.f,
+            "cx": c.cx,
+            "cy": c.cy,
+            "h": c.cam_h,
+            "theta_deg": c.theta_deg,
+            "sensor_width_mm": SENSOR,
+            "lens_mm": c.lens,
+            **({"moves": "frame 0's camera; track.json has the camera of every frame"} if c.cam_move else {}),
+        },
         "sun": list(c.sun),
-        "atlas": {"width": W, "height": H + TILE,  # rectangles are [x, y, width, height]
-                  "background": [0, 0, W, H], "color": [0, H, TILE, TILE],
-                  "alpha": [TILE, H, TILE, TILE], "frame_code": [2 * TILE, H, W - 2 * TILE, TILE],
-                  "code_bits": 8, "code_square": 32, "color_premultiplied": True},
-        "loop": LOOP, "object_height": c.obj_height, "reference_z": c.ref_z,
-        "tile": {"origin": [ox, oy], "size": TILE, "foot": [fu - ox, fv - oy],
-                 "px_per_m": c.f / c.zc(0, c.ref_z)},
+        "atlas": {
+            "width": W,
+            "height": H + TILE,  # rectangles are [x, y, width, height]
+            "background": [0, 0, W, H],
+            "color": [0, H, TILE, TILE],
+            "alpha": [TILE, H, TILE, TILE],
+            "frame_code": [2 * TILE, H, W - 2 * TILE, TILE],
+            "code_bits": 8,
+            "code_square": 32,
+            "color_premultiplied": True,
+        },
+        "loop": LOOP,
+        "object_height": c.obj_height,
+        "reference_z": c.ref_z,
+        "tile": {"origin": [ox, oy], "size": TILE, "foot": [fu - ox, fv - oy], "px_per_m": c.f / c.zc(0, c.ref_z)},
         **c.extra_json,
     }
     with open(f"{out}/clip.json", "w") as fh:
@@ -423,16 +470,50 @@ def encode(out):
     for d, n in [("background", N_FRAMES), ("reference", N_FRAMES), ("object", LOOP)]:
         assert len(os.listdir(f"{out}/{d}")) == n, f"{d}: expected {n} frames"
     code = frame_code()
-    graph = (f"[1]split[a][b];[a]premultiply=inplace=1,format=rgb24[c];"
-             f"[b]alphaextract,format=rgb24[al];"
-             f"color=black:s={W - 2 * TILE}x{TILE}:r={FPS},format=rgb24,{code}[code];"
-             f"[c][al][code]hstack=3[bot];[0]format=rgb24[top];[top][bot]vstack,{TO_YUV}[v]")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", *SEQ, f"{out}/background/%04d.png",
-                    "-stream_loop", str(N_FRAMES // LOOP - 1), *SEQ, f"{out}/object/%04d.png",
-                    "-filter_complex", graph, "-map", "[v]", "-frames:v", str(N_FRAMES),
-                    *ENCODE, f"{out}/atlas.mp4"], check=True)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", *SEQ, f"{out}/reference/%04d.png",
-                    "-vf", TO_YUV, *ENCODE, f"{out}/reference.mp4"], check=True)
+    graph = (
+        f"[1]split[a][b];[a]premultiply=inplace=1,format=rgb24[c];"
+        f"[b]alphaextract,format=rgb24[al];"
+        f"color=black:s={W - 2 * TILE}x{TILE}:r={FPS},format=rgb24,{code}[code];"
+        f"[c][al][code]hstack=3[bot];[0]format=rgb24[top];[top][bot]vstack,{TO_YUV}[v]"
+    )
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            *SEQ,
+            f"{out}/background/%04d.png",
+            "-stream_loop",
+            str(N_FRAMES // LOOP - 1),
+            *SEQ,
+            f"{out}/object/%04d.png",
+            "-filter_complex",
+            graph,
+            "-map",
+            "[v]",
+            "-frames:v",
+            str(N_FRAMES),
+            *ENCODE,
+            f"{out}/atlas.mp4",
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            *SEQ,
+            f"{out}/reference/%04d.png",
+            "-vf",
+            TO_YUV,
+            *ENCODE,
+            f"{out}/reference.mp4",
+        ],
+        check=True,
+    )
 
 
 def crop_tiles(c, src, dst, frames, scale):
@@ -441,9 +522,20 @@ def crop_tiles(c, src, dst, frames, scale):
     t = round(TILE * scale)
     os.makedirs(dst, exist_ok=True)
     for f in frames:
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{src}/{f:04d}.png", "-vf",
-                        f"crop={t}:{t}:{round(ox * scale)}:{round(oy * scale)}",
-                        f"{dst}/{f:04d}.png"], check=True)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                f"{src}/{f:04d}.png",
+                "-vf",
+                f"crop={t}:{t}:{round(ox * scale)}:{round(oy * scale)}",
+                f"{dst}/{f:04d}.png",
+            ],
+            check=True,
+        )
 
 
 def backdrop(c, s, L, out, frames, scale):
@@ -455,8 +547,7 @@ def backdrop(c, s, L, out, frames, scale):
     grey.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.9
     bpy.ops.mesh.primitive_plane_add(size=200, location=bl(0, 0, c.ref_z))
     bpy.context.object.data.materials.append(grey)
-    bpy.ops.mesh.primitive_plane_add(size=200, location=bl(0, 0, c.ref_z + 2),
-                                     rotation=(math.radians(90), 0, 0))
+    bpy.ops.mesh.primitive_plane_add(size=200, location=bl(0, 0, c.ref_z + 2), rotation=(math.radians(90), 0, 0))
     bpy.context.object.data.materials.append(grey)
     L.place(0, c.ref_z)
     set_camera(c, 0)
@@ -468,8 +559,21 @@ def backdrop(c, s, L, out, frames, scale):
     crop_tiles(c, tmp, f"{out}/backdrop", loop, scale)
     shutil.rmtree(tmp)
     if len(loop) == LOOP:
-        subprocess.run(["ffmpeg", "-v", "error", "-y", *SEQ, f"{out}/backdrop/%04d.png",
-                        "-vf", TO_YUV, *ENCODE, f"{out}/object_backdrop.mp4"], check=True)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                *SEQ,
+                f"{out}/backdrop/%04d.png",
+                "-vf",
+                TO_YUV,
+                *ENCODE,
+                f"{out}/object_backdrop.mp4",
+            ],
+            check=True,
+        )
         shutil.rmtree(f"{out}/backdrop")
 
 
@@ -484,7 +588,7 @@ def main(c, build, extras=None):
     p.add_argument("--scale", type=float, default=1.0)
     p.add_argument("--only", choices=["background", "reference", "object", "markers", "encode", *extras])
     p.add_argument("--frame-list", help="comma-separated frames instead of 0..N-1 (previews)")
-    a = p.parse_args(sys.argv[sys.argv.index("--") + 1:])
+    a = p.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     out = os.path.abspath(a.out)
     frames = [int(f) for f in a.frame_list.split(",")] if a.frame_list else list(range(a.frames))
 

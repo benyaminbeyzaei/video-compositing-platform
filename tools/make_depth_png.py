@@ -5,6 +5,7 @@ the most precision. The page reads it back with 1/zc = (256 * red + green) / 655
 
 Usage: .venv/bin/python tools/make_depth_png.py data/clips/park-v1/depth/0000.exr data/clips/park-v1/depth/0000.png park-v1
 """
+
 import argparse
 import json
 from pathlib import Path
@@ -15,6 +16,7 @@ from PIL import Image
 
 def read_exr(path):
     import OpenEXR  # only needed for EXR input
+
     return next(iter(OpenEXR.File(str(path)).channels().values())).pixels.astype(np.float64)
 
 

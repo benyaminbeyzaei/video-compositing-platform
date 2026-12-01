@@ -35,6 +35,7 @@ ends the run, --window none needs no screen, --record writes what was shown to a
 The four numbers of step 1 and the occlusion mask of step 3 come from the trained heads,
 which read them off the background video (scene.py); there is no other source to choose.
 """
+
 import argparse
 import queue
 import threading
@@ -54,6 +55,7 @@ MOVE = ("w", "a", "s", "d")
 
 
 # ---------------------------------------------------------------- keys
+
 
 class Keys:
     """Which movement keys are down, and for how long they were down since the last look.
@@ -78,7 +80,7 @@ class Keys:
         with self.lock:
             if key not in self.down_at:
                 self.down_at[key] = t
-                self.banked[key] += max(0.0, self.last - t)       # down before the last sample, which missed it
+                self.banked[key] += max(0.0, self.last - t)  # down before the last sample, which missed it
                 self.changes.append(t)
 
     def up(self, key, t):
@@ -121,6 +123,7 @@ def script_events(script):
 
 # ---------------------------------------------------------------- decoding ahead
 
+
 class Prefetch(threading.Thread):
     """Decodes frames 0, 1, 2, ... of the two looping clips into a small queue.
 
@@ -142,7 +145,7 @@ class Prefetch(threading.Thread):
             while not self.halt.is_set():
                 nb, j = self.scene.frame_indices(n)
                 for i, index in enumerate((nb, j, j)):
-                    if index < last[i]:                         # this clip starts over
+                    if index < last[i]:  # this clip starts over
                         readers[i].close()
                         readers[i], spare[i] = spare[i], self.scene.readers()[i].prime()
                     last[i] = index
@@ -154,7 +157,7 @@ class Prefetch(threading.Thread):
                     except queue.Full:
                         continue
                 n += 1
-        except Exception as e:                      # reported by the main loop
+        except Exception as e:  # reported by the main loop
             self.error = e
         finally:
             for r in readers + spare:
@@ -176,8 +179,10 @@ class Prefetch(threading.Thread):
 #   poll() -> [("down", key, t), ("up", key, t), ("click", u, v, t), ("command", name, t), ("quit",)]
 #   show(frame) with frame uint8 [H, W, 3] in R, G, B order
 
+
 class NullWindow:
     """No screen: frames are dropped. For unattended runs."""
+
     name = "none"
 
     def __init__(self, width, height, title=""):
@@ -198,15 +203,32 @@ class NullWindow:
 
 class TkWindow:
     """Tk canvas with a Pillow image. Needs nothing beyond the standard library and Pillow."""
+
     name = "tk"
-    NAMES = {"w": "w", "a": "a", "s": "s", "d": "d", "up": "w", "left": "a", "down": "s", "right": "d",
-             "r": "r", "q": "q", "escape": "q", "plus": "plus", "equal": "plus", "kp_add": "plus",
-             "minus": "minus", "kp_subtract": "minus"}
-    RELEASE_WAIT = 0.004      # a release is real once no press has followed it for this long
+    NAMES = {
+        "w": "w",
+        "a": "a",
+        "s": "s",
+        "d": "d",
+        "up": "w",
+        "left": "a",
+        "down": "s",
+        "right": "d",
+        "r": "r",
+        "q": "q",
+        "escape": "q",
+        "plus": "plus",
+        "equal": "plus",
+        "kp_add": "plus",
+        "minus": "minus",
+        "kp_subtract": "minus",
+    }
+    RELEASE_WAIT = 0.004  # a release is real once no press has followed it for this long
 
     def __init__(self, width, height, title=""):
         import tkinter as tk
         from PIL import Image, ImageTk
+
         self._image = Image
         self.size = (width, height)
         self.root = tk.Tk()
@@ -220,7 +242,10 @@ class TkWindow:
         self.root.bind("<KeyPress>", self._press)
         self.root.bind("<KeyRelease>", self._release)
         self.root.bind("<FocusOut>", self._blur)
-        self.canvas.bind("<Button-1>", lambda e: self.events.append(("click", float(e.x) + 0.5, float(e.y) + 0.5, time.perf_counter())))
+        self.canvas.bind(
+            "<Button-1>",
+            lambda e: self.events.append(("click", float(e.x) + 0.5, float(e.y) + 0.5, time.perf_counter())),
+        )
         self.root.protocol("WM_DELETE_WINDOW", self._quit)
         self.root.update()
         self.root.focus_force()
@@ -232,7 +257,7 @@ class TkWindow:
         name = self.NAMES.get(e.keysym.lower())
         if name is None:
             return
-        if name in self.pending_up:               # the keyboard's auto-repeat: the key never went up
+        if name in self.pending_up:  # the keyboard's auto-repeat: the key never went up
             del self.pending_up[name]
             return
         if name in self.is_down:
@@ -289,11 +314,13 @@ class TkWindow:
 class GlfwWindow:
     """OpenGL window through GLFW: the frame is a texture on one quad. The window can be
     resized; the picture keeps its shape."""
+
     name = "glfw"
 
     def __init__(self, width, height, title=""):
         import glfw
         from OpenGL import GL
+
         self.glfw, self.GL, self.size = glfw, GL, (width, height)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -305,10 +332,23 @@ class GlfwWindow:
             raise RuntimeError("no OpenGL window on this display")
         glfw.make_context_current(self.win)
         glfw.swap_interval(0)
-        self.names = {glfw.KEY_W: "w", glfw.KEY_A: "a", glfw.KEY_S: "s", glfw.KEY_D: "d", glfw.KEY_UP: "w",
-                      glfw.KEY_LEFT: "a", glfw.KEY_DOWN: "s", glfw.KEY_RIGHT: "d", glfw.KEY_R: "r", glfw.KEY_Q: "q",
-                      glfw.KEY_ESCAPE: "q", glfw.KEY_EQUAL: "plus", glfw.KEY_KP_ADD: "plus", glfw.KEY_MINUS: "minus",
-                      glfw.KEY_KP_SUBTRACT: "minus"}
+        self.names = {
+            glfw.KEY_W: "w",
+            glfw.KEY_A: "a",
+            glfw.KEY_S: "s",
+            glfw.KEY_D: "d",
+            glfw.KEY_UP: "w",
+            glfw.KEY_LEFT: "a",
+            glfw.KEY_DOWN: "s",
+            glfw.KEY_RIGHT: "d",
+            glfw.KEY_R: "r",
+            glfw.KEY_Q: "q",
+            glfw.KEY_ESCAPE: "q",
+            glfw.KEY_EQUAL: "plus",
+            glfw.KEY_KP_ADD: "plus",
+            glfw.KEY_MINUS: "minus",
+            glfw.KEY_KP_SUBTRACT: "minus",
+        }
         self.events, self.closed = [], False
         glfw.set_key_callback(self.win, self._key)
         glfw.set_mouse_button_callback(self.win, self._mouse)
@@ -351,7 +391,7 @@ class GlfwWindow:
         vx, vy, vw, vh, fw, fh = self._view()
         if not (ww and wh and vw and vh):
             return
-        px, py = x * fw / float(ww), y * fh / float(wh)          # cursor in framebuffer pixels, from the top left
+        px, py = x * fw / float(ww), y * fh / float(wh)  # cursor in framebuffer pixels, from the top left
         u = (px - vx) * self.size[0] / float(vw)
         v = (py - (fh - vy - vh)) * self.size[1] / float(vh)
         if 0 <= u < self.size[0] and 0 <= v < self.size[1]:
@@ -385,7 +425,12 @@ class GlfwWindow:
         GL.glClear(GL.GL_COLOR_BUFFER_BIT)
         GL.glViewport(vx, vy, vw, vh)
         GL.glBegin(GL.GL_QUADS)
-        for (tx, ty), (x, y) in (((0.0, 1.0), (-1.0, -1.0)), ((1.0, 1.0), (1.0, -1.0)), ((1.0, 0.0), (1.0, 1.0)), ((0.0, 0.0), (-1.0, 1.0))):
+        for (tx, ty), (x, y) in (
+            ((0.0, 1.0), (-1.0, -1.0)),
+            ((1.0, 1.0), (1.0, -1.0)),
+            ((1.0, 0.0), (1.0, 1.0)),
+            ((0.0, 0.0), (-1.0, 1.0)),
+        ):
             GL.glTexCoord2f(tx, ty)
             GL.glVertex2f(x, y)
         GL.glEnd()
@@ -419,6 +464,7 @@ def open_window(kind, width, height, title, log=print):
 
 
 # ---------------------------------------------------------------- the run
+
 
 class Live:
     """One live run of a scene in a window.
@@ -468,8 +514,10 @@ class Live:
                 back, rgb_t, mask_t = scene.to_device(*item[2:])
                 canvas = scene.canvas(rgb_t, mask_t, item[1])
                 if scene.occluder is not None:
-                    scene.occluder.keep_shares = False            # nothing reads them in the live loop
-                O.composite(back, canvas, scene.matrix(state.X, state.Y), occlusion=scene.hidden_by(back))[0].cpu()   # warm up before the clock starts
+                    scene.occluder.keep_shares = False  # nothing reads them in the live loop
+                O.composite(back, canvas, scene.matrix(state.X, state.Y), occlusion=scene.hidden_by(back))[
+                    0
+                ].cpu()  # warm up before the clock starts
                 self.t0 = time.perf_counter() + 0.05
                 self.keys.sample(self.t0)
                 self.started.set()
@@ -499,9 +547,18 @@ class Live:
                     C = scene.matrix(state.X, state.Y)
                     frame, info = O.composite(back, canvas, C, occlusion=scene.hidden_by(back, canvas, C))
                     frame_np = frame.cpu().numpy()
-                    out = dict(k=k, frame=frame_np, changes=changes, deadline=deadline, t_start=t_start, t_sample=t_sample,
-                               t_done=time.perf_counter(), state=(state.X, state.Y), place=(float(C[0, 2]), float(C[1, 2]), float(C[0, 0])),
-                               magnified=bool(info["magnified"]))
+                    out = dict(
+                        k=k,
+                        frame=frame_np,
+                        changes=changes,
+                        deadline=deadline,
+                        t_start=t_start,
+                        t_sample=t_sample,
+                        t_done=time.perf_counter(),
+                        state=(state.X, state.Y),
+                        place=(float(C[0, 2]), float(C[1, 2]), float(C[0, 0])),
+                        magnified=bool(info["magnified"]),
+                    )
                     while not self.halt.is_set():
                         try:
                             self.frames.put(out, timeout=0.1)
@@ -510,7 +567,7 @@ class Live:
                             continue
                     k += 1
         except Exception as e:
-            if not self.halt.is_set():              # stopping the decoder ends the loop this way; not an error
+            if not self.halt.is_set():  # stopping the decoder ends the loop this way; not an error
                 self.error = e
             self.started.set()
 
@@ -535,7 +592,9 @@ class Live:
         rec_items, rec_thread, rec_dropped = None, None, 0
         if self.record:
             rec_items = queue.Queue(120)
-            rec_thread = threading.Thread(target=self._write, args=(Writer(self.record, scene.W, scene.H, self.fps), rec_items), daemon=True)
+            rec_thread = threading.Thread(
+                target=self._write, args=(Writer(self.record, scene.W, scene.H, self.fps), rec_items), daemon=True
+            )
             rec_thread.start()
         delays, lateness, work_ms, show_ms, track, presents = [], [], [], [], [], []
         script, quit_asked, last_title, magnified = list(self.script), False, 0.0, 0
@@ -562,7 +621,7 @@ class Live:
                         self.commands.put(("place", ev[1], ev[2]))
                     elif ev[0] == "command":
                         self.commands.put((ev[1],))
-                while script and self.t0 + script[0][0] <= now:        # a scripted key event falls due
+                while script and self.t0 + script[0][0] <= now:  # a scripted key event falls due
                     at, what, key = script.pop(0)
                     (self.keys.down if what == "down" else self.keys.up)(key, self.t0 + at)
                 try:
@@ -591,8 +650,10 @@ class Live:
                         span = presents[-1] - presents[max(0, len(presents) - 31)]
                         rate = min(30, len(presents) - 1) / span if span > 0 else 0.0
                         delay = (" | key to picture %.0f ms" % float(np.mean(delays[-20:]))) if delays else ""
-                        window.set_title("compositor live | %.1f frames per second%s | %+.2f m right, %.2f m away | W A S D move, R reset, Q quit"
-                                         % (rate, delay, out["state"][0], out["state"][1]))
+                        window.set_title(
+                            "compositor live | %.1f frames per second%s | %+.2f m right, %.2f m away | W A S D move, R reset, Q quit"
+                            % (rate, delay, out["state"][0], out["state"][1])
+                        )
                     if self.seconds is not None and (out["k"] + 1) / self.fps >= self.seconds:
                         break
                 if not busy:
@@ -615,33 +676,64 @@ class Live:
 
         def stat(values):
             a = np.asarray(values, dtype=np.float64)
-            return dict(n=int(a.size), mean=float(a.mean()), p95=float(np.percentile(a, 95)), max=float(a.max())) if a.size else dict(n=0)
+            return (
+                dict(n=int(a.size), mean=float(a.mean()), p95=float(np.percentile(a, 95)), max=float(a.max()))
+                if a.size
+                else dict(n=0)
+            )
 
-        return dict(window=window.name, frames=len(presents), seconds=float(seconds), target_fps=self.fps,
-                    fps=float((len(presents) - 1) / seconds) if seconds > 0 else 0.0,
-                    late_frames=int(sum(1 for x in lateness if x > 1000.0 / self.fps)),
-                    key_to_picture_ms=stat(delays), after_tick_ms=stat(lateness), compose_ms=stat(work_ms), show_ms=stat(show_ms),
-                    gap_ms=stat(gaps), track=track, magnified_frames=int(magnified), record_dropped=int(rec_dropped),
-                    start=scene.start, start_scale=scene.size, **scene.clip_info)
+        return dict(
+            window=window.name,
+            frames=len(presents),
+            seconds=float(seconds),
+            target_fps=self.fps,
+            fps=float((len(presents) - 1) / seconds) if seconds > 0 else 0.0,
+            late_frames=int(sum(1 for x in lateness if x > 1000.0 / self.fps)),
+            key_to_picture_ms=stat(delays),
+            after_tick_ms=stat(lateness),
+            compose_ms=stat(work_ms),
+            show_ms=stat(show_ms),
+            gap_ms=stat(gaps),
+            track=track,
+            magnified_frames=int(magnified),
+            record_dropped=int(rec_dropped),
+            start=scene.start,
+            start_scale=scene.size,
+            **scene.clip_info,
+        )
 
 
 def report(s):
     """The summary of a run as text lines."""
-    lines = ["%d frames in %.1f s on a %s window: %.1f frames per second (asked for %.0f); %d shown more than a frame late"
-             % (s["frames"], s["seconds"], s["window"], s["fps"], s["target_fps"], s["late_frames"])]
+    lines = [
+        "%d frames in %.1f s on a %s window: %.1f frames per second (asked for %.0f); %d shown more than a frame late"
+        % (s["frames"], s["seconds"], s["window"], s["fps"], s["target_fps"], s["late_frames"])
+    ]
     if s["compose_ms"]["n"]:
-        lines.append("per frame: compositing %.1f ms on average (%.1f at the 95th percentile), showing %.1f ms (%.1f); "
-                     "picture on screen %.1f ms after its tick (%.1f)"
-                     % (s["compose_ms"]["mean"], s["compose_ms"]["p95"], s["show_ms"]["mean"], s["show_ms"]["p95"],
-                        s["after_tick_ms"]["mean"], s["after_tick_ms"]["p95"]))
+        lines.append(
+            "per frame: compositing %.1f ms on average (%.1f at the 95th percentile), showing %.1f ms (%.1f); "
+            "picture on screen %.1f ms after its tick (%.1f)"
+            % (
+                s["compose_ms"]["mean"],
+                s["compose_ms"]["p95"],
+                s["show_ms"]["mean"],
+                s["show_ms"]["p95"],
+                s["after_tick_ms"]["mean"],
+                s["after_tick_ms"]["p95"],
+            )
+        )
     d = s["key_to_picture_ms"]
     if d["n"]:
-        lines.append("from a key going down or up to the picture that shows it: %.0f ms on average, %.0f ms at the 95th percentile, "
-                     "%.0f ms at worst (%d key events)" % (d["mean"], d["p95"], d["max"], d["n"]))
+        lines.append(
+            "from a key going down or up to the picture that shows it: %.0f ms on average, %.0f ms at the 95th percentile, "
+            "%.0f ms at worst (%d key events)" % (d["mean"], d["p95"], d["max"], d["n"])
+        )
     else:
         lines.append("no key events in this run")
     if s["magnified_frames"]:
-        lines.append("the object was shown above its native size in %d frames; detail cannot be added" % s["magnified_frames"])
+        lines.append(
+            "the object was shown above its native size in %d frames; detail cannot be added" % s["magnified_frames"]
+        )
     return lines
 
 
@@ -649,6 +741,7 @@ def stored_take(name):
     """Is this the name of a stored take, rather than a camera, an address or a video file?"""
     import os
     from .takes import find_take
+
     if name.startswith("take:") or os.path.isfile(name):
         return False
     try:
@@ -659,26 +752,55 @@ def stored_take(name):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Live control: W A S D move the object on the ground.")
-    ap.add_argument("--bg", required=True, help="the background: a stored take, or live input: camera (this machine's first camera; "
-                                                "camera:1 the second), a device, a network address or a video file")
-    ap.add_argument("--obj", required=True, help="the object: a stored take, or an object video with an alpha channel, with --obj-alpha, "
-                                                 "or of the object on a plain backdrop")
+    ap.add_argument(
+        "--bg",
+        required=True,
+        help="the background: a stored take, or live input: camera (this machine's first camera; "
+        "camera:1 the second), a device, a network address or a video file",
+    )
+    ap.add_argument(
+        "--obj",
+        required=True,
+        help="the object: a stored take, or an object video with an alpha channel, with --obj-alpha, "
+        "or of the object on a plain backdrop",
+    )
     ap.add_argument("--obj-alpha", default=None, help="live input: a video whose grey value is the object's alpha")
     ap.add_argument("--clip", default=None, help="live input: use a legacy FRAMESxSTEP encoder instead of shared 8+8+1")
-    ap.add_argument("--obj-key", default=None, help="live input: colour of the plain backdrop the object stands on, RRGGBB (default: found "
-                                                    "from the border of the object video's first frame)")
+    ap.add_argument(
+        "--obj-key",
+        default=None,
+        help="live input: colour of the plain backdrop the object stands on, RRGGBB (default: found "
+        "from the border of the object video's first frame)",
+    )
     ap.add_argument("--cam", default="cam1")
     ap.add_argument("--obj-cam", default=None)
-    ap.add_argument("--start", default=None, help="u,v: start pixel of the foot (default: where the background take's own object stood)")
-    ap.add_argument("--size", type=float, default=None, help="start size in output pixels per object pixel (default: real size, from labels)")
+    ap.add_argument(
+        "--start",
+        default=None,
+        help="u,v: start pixel of the foot (default: where the background take's own object stood)",
+    )
+    ap.add_argument(
+        "--size",
+        type=float,
+        default=None,
+        help="start size in output pixels per object pixel (default: real size, from labels)",
+    )
     ap.add_argument("--speed", type=float, default=1.5, help="metres per second on the ground")
     ap.add_argument("--fps", type=float, default=None, help="output frames per second (default: the background's)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--hard", action="store_true", help="binary alpha, no edge cleaning")
-    ap.add_argument("--rescale", action=argparse.BooleanOptionalAction, default=True,
-                    help="take the object's own size change out of its clip (default: on)")
-    ap.add_argument("--window", default="auto", choices=("auto", "glfw", "tk", "none"),
-                    help="auto: an OpenGL window if one opens, otherwise Tk; none: no screen")
+    ap.add_argument(
+        "--rescale",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="take the object's own size change out of its clip (default: on)",
+    )
+    ap.add_argument(
+        "--window",
+        default="auto",
+        choices=("auto", "glfw", "tk", "none"),
+        help="auto: an OpenGL window if one opens, otherwise Tk; none: no screen",
+    )
     ap.add_argument("--keys", default=None, help='key script for an unattended run, for example "d:1,w:2,idle:1"')
     ap.add_argument("--seconds", type=float, default=None, help="end the run after this long")
     ap.add_argument("--camera-track", help="frame-aligned poses and intrinsics for a moving background file")
@@ -690,23 +812,49 @@ def main(argv=None):
     if a.camera_track or not (stored_take(a.bg) and stored_take(a.obj)):
         # live input, or an object video that is not a stored take: the loop for streams
         from . import stream
+
         if a.record:
             ap.error("--record is for two stored takes; a run on live input is not recorded")
-        named = lambda x, cam: "take:%s/%s" % (x, cam) if stored_take(x) else x              # noqa: E731
+        named = lambda x, cam: "take:%s/%s" % (x, cam) if stored_take(x) else x  # noqa: E731
         try:
-            stream.run(named(a.bg, a.cam), named(a.obj, a.obj_cam or a.cam), obj_alpha=a.obj_alpha,
-                       obj_key=stream.colour(a.obj_key) if a.obj_key else None, start=start, size=a.size, speed=a.speed, window=a.window,
-                       keys=a.keys, seconds=a.seconds, device=a.device, rescale=a.rescale,
-                       clip=stream.clip_of(a.clip) if a.clip else None, camera_track=a.camera_track)
+            stream.run(
+                named(a.bg, a.cam),
+                named(a.obj, a.obj_cam or a.cam),
+                obj_alpha=a.obj_alpha,
+                obj_key=stream.colour(a.obj_key) if a.obj_key else None,
+                start=start,
+                size=a.size,
+                speed=a.speed,
+                window=a.window,
+                keys=a.keys,
+                seconds=a.seconds,
+                device=a.device,
+                rescale=a.rescale,
+                clip=stream.clip_of(a.clip) if a.clip else None,
+                camera_track=a.camera_track,
+            )
         except ValueError as e:
             ap.error(str(e))
         return
-    scene = Scene(a.bg, a.obj, cam=a.cam, obj_cam=a.obj_cam, start=start, size=a.size, rescale=a.rescale,
-                  soft=not a.hard, device=a.device)
-    print("the head read the four numbers of step 1 off the background: vanishing line row %.0f, focal length %.0f px, camera %.2f m "
-          "from the ground; step 3 hides what the background covers" % (scene.camera.v0, scene.camera.f, scene.camera.h))
+    scene = Scene(
+        a.bg,
+        a.obj,
+        cam=a.cam,
+        obj_cam=a.obj_cam,
+        start=start,
+        size=a.size,
+        rescale=a.rescale,
+        soft=not a.hard,
+        device=a.device,
+    )
+    print(
+        "the head read the four numbers of step 1 off the background: vanishing line row %.0f, focal length %.0f px, camera %.2f m "
+        "from the ground; step 3 hides what the background covers" % (scene.camera.v0, scene.camera.f, scene.camera.h)
+    )
     window = open_window(a.window, scene.W, scene.H, "compositor live")
-    print("W / S: away from the camera / toward it | A / D: left / right | click: put the foot there | + / -: size | R: start | Q: quit")
+    print(
+        "W / S: away from the camera / toward it | A / D: left / right | click: put the foot there | + / -: size | R: start | Q: quit"
+    )
     summary = Live(scene, window, fps=a.fps, speed=a.speed, keys=a.keys, seconds=a.seconds, record=a.record).run()
     for line in report(summary):
         print(line)

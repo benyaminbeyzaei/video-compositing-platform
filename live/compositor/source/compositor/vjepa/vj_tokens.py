@@ -15,6 +15,7 @@ code:
 --encoder stub replaces the encoder by a fixed random projection (no checkpoint, runs on
 the CPU): for testing the plumbing only.
 """
+
 import argparse
 import json
 import os
@@ -74,14 +75,20 @@ def main():
         if frames is None:
             raise SystemExit("could not read frames from %s" % a.video)
         np.save(a.out, tokens_of(enc, frames, (float(w), float(h)), a.windows, a.clip_frames, a.device))
-        print(json.dumps(dict(width=w, height=h, frames=n, windows=a.windows, cells=CELLS, seconds=round(time.time() - t0, 2))))
+        print(
+            json.dumps(
+                dict(width=w, height=h, frames=n, windows=a.windows, cells=CELLS, seconds=round(time.time() - t0, 2))
+            )
+        )
         return
     with open(a.manifest) as f:
         views = json.load(f)["views"]
     if a.limit:
-        views = views[:a.limit]
+        views = views[: a.limit]
     os.makedirs(a.out, exist_ok=True)
-    feats = np.lib.format.open_memmap(os.path.join(a.out, "tokens.npy"), mode="w+", dtype=np.float16, shape=(len(views), CELLS, 768))
+    feats = np.lib.format.open_memmap(
+        os.path.join(a.out, "tokens.npy"), mode="w+", dtype=np.float16, shape=(len(views), CELLS, 768)
+    )
     ok, failed = [], []
 
     def left_out(v):
@@ -103,16 +110,30 @@ def main():
                     raise RuntimeError("could not read the video")
                 feats[vi] = tokens_of(enc, frames, (float(v["W"]), float(v["H"])), a.windows, a.clip_frames, a.device)
                 ok.append(True)
-            except Exception as e:                              # one bad view must not end the run
+            except Exception as e:  # one bad view must not end the run
                 ok.append(False)
                 failed.append([v["id"], "%s: %s" % (type(e).__name__, e)])
                 print("  failed %s: %s" % (v["id"], failed[-1][1]), flush=True)
     feats.flush()
     with open(os.path.join(a.out, "tokens.json"), "w") as f:
-        json.dump(dict(ids=[v["id"] for v in views], ok=ok, failed=failed, windows=a.windows, clip_frames=a.clip_frames,
-                       encoder=a.encoder, input=list(V.INPUT), grid=[V.INPUT[0] // 16, V.INPUT[1] // 16]), f)
-    print("views %d, read %d, left out %d, failures %d, %.0f s" % (len(views), sum(ok), len(views) - sum(ok) - len(failed), len(failed),
-                                                                 time.time() - t0), flush=True)
+        json.dump(
+            dict(
+                ids=[v["id"] for v in views],
+                ok=ok,
+                failed=failed,
+                windows=a.windows,
+                clip_frames=a.clip_frames,
+                encoder=a.encoder,
+                input=list(V.INPUT),
+                grid=[V.INPUT[0] // 16, V.INPUT[1] // 16],
+            ),
+            f,
+        )
+    print(
+        "views %d, read %d, left out %d, failures %d, %.0f s"
+        % (len(views), sum(ok), len(views) - sum(ok) - len(failed), len(failed), time.time() - t0),
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

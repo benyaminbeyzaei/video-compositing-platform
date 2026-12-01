@@ -11,10 +11,10 @@ from normals import INSIDE, INTERIOR
 from normals.model import DAV2_SMALL
 
 # An NVIDIA GPU first (the cluster), else Apple's (a Mac, torch's "mps"), else the CPU.
-DEVICE = 'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
+DEVICE = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
 # Held by a method's open and step. Apple's GPU crashes when two threads use it at once, and live/server.py does not wait
 # for the step in flight when the page opens another method; an NVIDIA GPU takes both, so nothing is held there.
-LOCK = threading.Lock() if DEVICE == 'mps' else contextlib.nullcontext()
+LOCK = threading.Lock() if DEVICE == "mps" else contextlib.nullcontext()
 SIZE = 518  # the model's input: Depth Anything's processor makes a 512 px square 518 px (a multiple of 14)
 MEAN = torch.tensor([0.485, 0.456, 0.406], device=DEVICE)[:, None, None]
 STD = torch.tensor([0.229, 0.224, 0.225], device=DEVICE)[:, None, None]
@@ -23,6 +23,7 @@ STD = torch.tensor([0.229, 0.224, 0.225], device=DEVICE)[:, None, None]
 @cache  # once per program: live/server.py runs a method's file again on every open
 def depth_net(half=False):
     from transformers import AutoModelForDepthEstimation
+
     net = AutoModelForDepthEstimation.from_pretrained(DAV2_SMALL).eval().to(DEVICE)
     return net.half() if half else net
 
@@ -32,11 +33,11 @@ def disparity(rgba, half=False):
     PIL bicubic resize is torch's bicubic here (a slightly different kernel)."""
     a = rgba[..., 3:].float() / 255
     grey = (rgba[..., :3].float() * a + 128 * (1 - a)).floor()  # as on_grey's cast to uint8
-    x = F.interpolate(grey.permute(2, 0, 1)[None] / 255, size=(SIZE, SIZE), mode='bicubic', align_corners=False)
+    x = F.interpolate(grey.permute(2, 0, 1)[None] / 255, size=(SIZE, SIZE), mode="bicubic", align_corners=False)
     x = (x - MEAN) / STD
     with torch.inference_mode():
         d = depth_net(half)(pixel_values=x.half() if half else x).predicted_depth
-    return F.interpolate(d[:, None].float(), size=rgba.shape[:2], mode='bicubic', align_corners=False)[0, 0]
+    return F.interpolate(d[:, None].float(), size=rgba.shape[:2], mode="bicubic", align_corners=False)[0, 0]
 
 
 def coords(mask):
@@ -45,7 +46,7 @@ def coords(mask):
 
 def nearest(points, targets, chunk=16384):
     """For each point, the distance to and index of the nearest target (exact, in chunks to bound memory)."""
-    out = [torch.cdist(p, targets, compute_mode='donot_use_mm_for_euclid_dist').min(1) for p in points.split(chunk)]
+    out = [torch.cdist(p, targets, compute_mode="donot_use_mm_for_euclid_dist").min(1) for p in points.split(chunk)]
     return torch.cat([o.values for o in out]), torch.cat([o.indices for o in out])
 
 
@@ -76,9 +77,9 @@ def fill_outside(values, mask, band=12):
 def gaussian(x, sigma):
     """scipy's gaussian_filter (truncate 4); the picture's own border is mirrored slightly differently, far from the object."""
     r = int(4 * sigma + 0.5)
-    k = torch.exp(-torch.arange(-r, r + 1, device=x.device, dtype=x.dtype) ** 2 / (2 * sigma * sigma))
+    k = torch.exp(-(torch.arange(-r, r + 1, device=x.device, dtype=x.dtype) ** 2) / (2 * sigma * sigma))
     k = k / k.sum()
-    x = F.pad(x[None, None], (r, r, r, r), mode='reflect')
+    x = F.pad(x[None, None], (r, r, r, r), mode="reflect")
     return F.conv2d(F.conv2d(x, k.view(1, 1, 1, -1)), k.view(1, 1, -1, 1))[0, 0]
 
 
@@ -102,7 +103,7 @@ def inflate(alpha):
 def interior(alpha):
     """distance_transform_edt(alpha > INSIDE) > INTERIOR: every pixel within INTERIOR px (a disc) is inside."""
     r = torch.arange(-INTERIOR, INTERIOR + 1, device=alpha.device)
-    disc = ((r[:, None] ** 2 + r[None] ** 2) <= INTERIOR ** 2).float()
+    disc = ((r[:, None] ** 2 + r[None] ** 2) <= INTERIOR**2).float()
     inside = F.conv2d((alpha > INSIDE).float()[None, None], disc[None, None], padding=INTERIOR)[0, 0]
     return inside >= disc.sum() - 0.5
 
@@ -132,14 +133,15 @@ def pack(rgba, n):
 def upload(pictures):
     """The method's frames (PIL RGBA) as one uint8 tensor on the GPU, once when it opens."""
     import numpy as np
+
     return torch.from_numpy(np.stack([np.asarray(p) for p in pictures])).to(DEVICE)
 
 
 def sync():
     """Waits for the GPU, so a timing covers its work (kernels run asynchronously)."""
-    if DEVICE == 'cuda':
+    if DEVICE == "cuda":
         torch.cuda.synchronize()
-    elif DEVICE == 'mps':
+    elif DEVICE == "mps":
         torch.mps.synchronize()
 
 
@@ -147,7 +149,7 @@ def warm(frames, step):
     """Apple's GPU only: step(frame) once for every frame, when the method opens. It compiles its work again for each new
     tensor size, and the size here follows the number of pixels in the mask, so the first pass through a clip is three
     to four times slower than the later ones (park-v1's fox: 157 then 45 ms a picture for inflate). Nothing elsewhere."""
-    if DEVICE == 'mps':
+    if DEVICE == "mps":
         for frame in frames:
             step(frame)
         sync()

@@ -24,8 +24,10 @@ def write(inputs, out, params, method):
     cam = camera(inputs["camera"], page, params.get("setup"))
     zc = estimate(plate, cam, params.get("cache") or f"{out}/cache", method, params.get("size", DEPTHPRO2))
     inv_zc_max = depth_png(zc, f"{out}/depth/0000.png")
-    json.dump({"camera": made_with(cam), "recipe": recipe(method), "inv_zc_max": inv_zc_max},
-              open(f"{out}/depth/0000.json", "w"))
+    json.dump(
+        {"camera": made_with(cam), "recipe": recipe(method), "inv_zc_max": inv_zc_max},
+        open(f"{out}/depth/0000.json", "w"),
+    )
 
 
 def check(folder):

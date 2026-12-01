@@ -47,19 +47,25 @@ def score(folder, clip):
         "f_pct": (e["f"] / t["f"] - 1) * 100,
         "theta_deg": e["theta_deg"] - t["theta_deg"],
         "h_ratio": r,
-        "foot_mean_px": float(np.mean(foot_err)), "foot_max_px": float(np.max(foot_err)),
-        "height_mean_pct": float(np.mean(height_err)), "height_max_pct": float(np.max(height_err)),
+        "foot_mean_px": float(np.mean(foot_err)),
+        "foot_max_px": float(np.max(foot_err)),
+        "height_mean_pct": float(np.mean(height_err)),
+        "height_max_pct": float(np.max(height_err)),
         "confidence": est.get("confidence", "-"),
     }
 
 
 def main():
     # walk: how far the projected walk lands from the true foot pixel (plan 013's foot error), mean and max over the frames
-    print(f"{'name':24s} {'horizon':>8s} {'f':>7s} {'theta':>7s} {'h ratio':>7s} {'height':>7s} {'walk mean/max':>14s}  confidence")
+    print(
+        f"{'name':24s} {'horizon':>8s} {'f':>7s} {'theta':>7s} {'h ratio':>7s} {'height':>7s} {'walk mean/max':>14s}  confidence"
+    )
     for name in sys.argv[1:]:
         s = score(f"{ROOT}/data/prepared/{name}", truth_of(name))
-        print(f"{name:24s} {s['horizon_px']:+7.1f}px {s['f_pct']:+6.1f}% {s['theta_deg']:+6.2f}d {s['h_ratio']:7.3f} "
-              f"{s['height_mean_pct']:6.1f}% {s['foot_mean_px']:6.1f}/{s['foot_max_px']:5.1f}px  {s['confidence']}")
+        print(
+            f"{name:24s} {s['horizon_px']:+7.1f}px {s['f_pct']:+6.1f}% {s['theta_deg']:+6.2f}d {s['h_ratio']:7.3f} "
+            f"{s['height_mean_pct']:6.1f}% {s['foot_mean_px']:6.1f}/{s['foot_max_px']:5.1f}px  {s['confidence']}"
+        )
 
 
 if __name__ == "__main__":

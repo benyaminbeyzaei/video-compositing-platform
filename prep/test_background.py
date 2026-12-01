@@ -75,11 +75,17 @@ def test_camera_motion():
 
 
 def test_combine():
-    est = {"depthpro_plane": {"f": 1225.0, "roll_deg": 0.4, "h": 0.015, "horizon_v": 264.0},
-           "depthpro_line": {"horizon_v": 262.0}, "dav2_line": {"horizon_v": 266.0},
-           "sky_edge": {"horizon_v": 186.0, "strength_ratio": 46.0}}
+    est = {
+        "depthpro_plane": {"f": 1225.0, "roll_deg": 0.4, "h": 0.015, "horizon_v": 264.0},
+        "depthpro_line": {"horizon_v": 262.0},
+        "dav2_line": {"horizon_v": 266.0},
+        "sky_edge": {"horizon_v": 186.0, "strength_ratio": 46.0},
+    }
     cam, warnings, scale, fields = combine(est, W, H)
-    assert cam["f"] == 1225 and cam["h"] == 0.015 and scale.startswith("depthpro plane") and len(warnings) == 2, (cam, warnings)
+    assert cam["f"] == 1225 and cam["h"] == 0.015 and scale.startswith("depthpro plane") and len(warnings) == 2, (
+        cam,
+        warnings,
+    )
     assert fields == {"confidence": "high", "horizon_spread_px": 80}, fields  # depth rows agree with each other
     assert abs(CY - cam["f"] * math.tan(math.radians(cam["theta_deg"])) - 186) < 1e-9  # theta from the sky edge
     est["sky_edge"]["strength_ratio"] = 1.5  # unclear edge: median of the depth-based rows
@@ -88,7 +94,9 @@ def test_combine():
     est["depthpro_plane"]["f"] = 2174.0  # field of view 33 deg: kept, with a warning
     cam, warnings, _, _ = combine(est, W, H)
     assert cam["f"] == 2174 and "field of view" in warnings[0], warnings
-    est["dav2_line"]["horizon_v"] = 130.0  # depth rows disagree and the sky edge is unclear: low, the estimate unchanged
+    est["dav2_line"]["horizon_v"] = (
+        130.0  # depth rows disagree and the sky edge is unclear: low, the estimate unchanged
+    )
     cam, warnings, scale, fields = combine(est, W, H)
     assert fields == {"confidence": "low", "horizon_spread_px": 134}, fields
     assert cam["f"] == 2174 and cam["h"] == 0.015 and any("uncertain" in x for x in warnings), warnings
@@ -103,8 +111,8 @@ def test_combine():
 
 def test_target_size_keeps_720_lines():
     assert target_size(1920, 1080) == (1280, 720)
-    assert target_size(2560, 1080) == (1706, 720)   # wide: the short side stays 720, sizes even
-    assert target_size(1080, 1920) == (720, 1280)   # portrait
+    assert target_size(2560, 1080) == (1706, 720)  # wide: the short side stays 720, sizes even
+    assert target_size(1080, 1920) == (720, 1280)  # portrait
     assert target_size(1280, 720) == (1280, 720) and target_size(640, 360) == (640, 360)  # never scaled up
 
 

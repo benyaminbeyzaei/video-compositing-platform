@@ -43,17 +43,17 @@ A generative experiment is in progress on a separate branch and is not merged ye
 
 ## Folders
 
-| Folder | What |
-|---|---|
-| `prep/` | from plain videos to page-ready runs: the stages, their methods and the runner ([`prep/README.md`](prep/README.md)) |
-| `configs/` | one file per config: which method each stage uses |
-| `web/` | the client's compose mode (the live page; `web/live/`: objects streamed from a live method) and, in `web/frame/`, its frame mode ([`web/README.md`](web/README.md)) |
-| `live/` | the program a session runs, its methods, and the V-JEPA compositor ([`live/README.md`](live/README.md)) |
-| `app/` | the website over the page ([`app/README.md`](app/README.md)) |
-| `bench/`, `results/` | the frozen benchmark and each config's scores on it (a try that did not work out, `docs/EVALUATION.md`) |
-| `tools/` | evaluation, capture, measurement, checks, demo videos ([`tools/README.md`](tools/README.md)) |
-| `render/` | Blender scripts for the test clips with exact ground truth ([`render/README.md`](render/README.md)) |
-| `docs/` | contracts, evaluation, results, report |
+| Folder               | What                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prep/`              | from plain videos to page-ready runs: the stages, their methods and the runner ([`prep/README.md`](prep/README.md))                                                 |
+| `configs/`           | one file per config: which method each stage uses                                                                                                                   |
+| `web/`               | the client's compose mode (the live page; `web/live/`: objects streamed from a live method) and, in `web/frame/`, its frame mode ([`web/README.md`](web/README.md)) |
+| `live/`              | the program a session runs, its methods, and the V-JEPA compositor ([`live/README.md`](live/README.md))                                                             |
+| `app/`               | the website over the page ([`app/README.md`](app/README.md))                                                                                                        |
+| `bench/`, `results/` | the frozen benchmark and each config's scores on it (a try that did not work out, `docs/EVALUATION.md`)                                                             |
+| `tools/`             | evaluation, capture, measurement, checks, demo videos ([`tools/README.md`](tools/README.md))                                                                        |
+| `render/`            | Blender scripts for the test clips with exact ground truth ([`render/README.md`](render/README.md))                                                                 |
+| `docs/`              | contracts, evaluation, results, report                                                                                                                              |
 
 ## Licence
 

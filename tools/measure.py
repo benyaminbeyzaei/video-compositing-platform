@@ -1,4 +1,5 @@
 """Compare compositor output frames with reference frames and print consistency numbers."""
+
 import argparse
 import json
 import sys
@@ -51,8 +52,10 @@ def error_stats(per_frame):
 def measure(out_dir, ref_dir, track_file=None, times_file=None):
     out, ref = load_frames(out_dir), load_frames(ref_dir)
     if out.shape != ref.shape:
-        sys.exit(f"error: output frames {out.shape[:3]} and reference frames {ref.shape[:3]} "
-                 "differ in count or size (count, height, width)")
+        sys.exit(
+            f"error: output frames {out.shape[:3]} and reference frames {ref.shape[:3]} "
+            "differ in count or size (count, height, width)"
+        )
     n, h, w = out.shape[:3]
     boxes = object_boxes(track_file, n, h, w)
     whole = (0, h, 0, w)
@@ -66,9 +69,13 @@ def measure(out_dir, ref_dir, track_file=None, times_file=None):
         t = json.loads(Path(times_file).read_text())
         ms = np.array(t["frame_ms"], dtype=np.float64)
         median = float(np.median(ms))
-        result["times"] = {"median_ms": median, "p95_ms": float(np.percentile(ms, 95)),
-                           "max_ms": float(ms.max()), "fps": 1000 / median,
-                           "long_share": float((ms > 1.5 * 1000 / t["fps_target"]).mean())}
+        result["times"] = {
+            "median_ms": median,
+            "p95_ms": float(np.percentile(ms, 95)),
+            "max_ms": float(ms.max()),
+            "fps": 1000 / median,
+            "long_share": float((ms > 1.5 * 1000 / t["fps_target"]).mean()),
+        }
     return result
 
 

@@ -7,8 +7,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-INPUT = (384, 672)               # the encoder's picture (rows, columns): 24 x 42 blocks of 16 px
-GRID = (12, 21)                  # the head's grid: the blocks pooled 2 x 2
+INPUT = (384, 672)  # the encoder's picture (rows, columns): 24 x 42 blocks of 16 px
+GRID = (12, 21)  # the head's grid: the blocks pooled 2 x 2
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
 
@@ -55,10 +55,21 @@ def load_encoder(code, ckpt, device):
         if p not in sys.path:
             sys.path.insert(0, p)
     from app.vjepa_2_1.models import vision_transformer
+
     enc = vision_transformer.vit_base(
-        patch_size=16, img_size=(384, 384), num_frames=64, tubelet_size=2, use_sdpa=True, use_SiLU=False,
-        wide_SiLU=True, uniform_power=False, use_rope=True, img_temporal_dim_size=1, interpolate_rope=True,
-        n_output_distillation=1)
+        patch_size=16,
+        img_size=(384, 384),
+        num_frames=64,
+        tubelet_size=2,
+        use_sdpa=True,
+        use_SiLU=False,
+        wide_SiLU=True,
+        uniform_power=False,
+        use_rope=True,
+        img_temporal_dim_size=1,
+        interpolate_rope=True,
+        n_output_distillation=1,
+    )
     sd = torch.load(ckpt, map_location="cpu", weights_only=True)["ema_encoder"]
     enc.load_state_dict({k.replace("module.", "").replace("backbone.", ""): v for k, v in sd.items()}, strict=True)
     enc = enc.to(device).eval()

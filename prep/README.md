@@ -2,18 +2,18 @@
 
 `prep/` prepares a background video and an object video for the live page, reading nothing but the two videos (never a truth file). `prep/run.py` (below, From two video files to the demo) runs the whole preparation with a named **config**; underneath, it is cut into **stages**, each with a fixed output written in `docs/CONTRACTS.md`, and each way of doing a stage is one **method** file `prep/<stage>/<method>.py`.
 
-| Side | Stage | What it makes | Methods |
-|---|---|---|---|
-| background | `plate` | clean plate, atlas video with frame code, size, frame rate, frame count, camera motion | `median` |
-| background | `camera` | focal length, principal point, height, tilt, confidence, the single estimates, warnings | `sky_and_depth`; `moge2`, `geocalib`, `depthpro2`, `vjepa_head` (cluster only: Cluster methods, below) |
-| background | `light` | gain per frame and channel | `ground_ratio` |
-| background | `movers` | things that move, per frame, with the ground row where each touches the ground; or "none" | `auto` (default), `none`, `frame_diff` |
-| background | `rows` | ground row per pixel, for going behind things without a camera | `depth_models`; `depthpro2` (cluster only: Cluster methods, below) |
-| background | `shadow` | sun direction, shadow darkness per channel, shadow mask | `scene` |
-| background | `gbuffer` | depth and normals for relighting the background | `from_depth` |
-| background | `depth` | metric depth picture (used only where the ground rows are not) | `agree`, `fit`; `depthpro2` (cluster only: Cluster methods, below) |
-| object | `matte` | frames with alpha, the picture sheet, foot point and height | `birefnet` |
-| object | `normals` | sheet of surface directions | `inflate`, `model` |
+| Side       | Stage     | What it makes                                                                             | Methods                                                                                                |
+| ---------- | --------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| background | `plate`   | clean plate, atlas video with frame code, size, frame rate, frame count, camera motion    | `median`                                                                                               |
+| background | `camera`  | focal length, principal point, height, tilt, confidence, the single estimates, warnings   | `sky_and_depth`; `moge2`, `geocalib`, `depthpro2`, `vjepa_head` (cluster only: Cluster methods, below) |
+| background | `light`   | gain per frame and channel                                                                | `ground_ratio`                                                                                         |
+| background | `movers`  | things that move, per frame, with the ground row where each touches the ground; or "none" | `auto` (default), `none`, `frame_diff`                                                                 |
+| background | `rows`    | ground row per pixel, for going behind things without a camera                            | `depth_models`; `depthpro2` (cluster only: Cluster methods, below)                                     |
+| background | `shadow`  | sun direction, shadow darkness per channel, shadow mask                                   | `scene`                                                                                                |
+| background | `gbuffer` | depth and normals for relighting the background                                           | `from_depth`                                                                                           |
+| background | `depth`   | metric depth picture (used only where the ground rows are not)                            | `agree`, `fit`; `depthpro2` (cluster only: Cluster methods, below)                                     |
+| object     | `matte`   | frames with alpha, the picture sheet, foot point and height                               | `birefnet`                                                                                             |
+| object     | `normals` | sheet of surface directions                                                               | `inflate`, `model`                                                                                     |
 
 Shared code: `prep/models.py` (DepthPro, Depth Anything V2, Depth Pro 2, MoGe-2 and their cache; each on the GPU when there is one), `prep/cluster.py` (the cluster runtime: Runtimes, below), `prep/metric_depth.py` (the metric depth tied to the camera's ground, used by shadow, gbuffer and depth), `prep/contract.py` (helpers for the checks). `prep/assemble.py` builds the folder the page reads: links to the stages' files and `clip.json`, the only file no stage owns, made from the stages' JSON files; nothing else writes it.
 
@@ -55,15 +55,15 @@ A stage a config does not name, or names with depthpro-dav2's method, takes dept
 
 **A run** is `data/runs/<config>/<video>/`, the folder the page reads, listed as `<config>.<video>` in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). It holds relative links into `data/store/` (never into a checkout) for every file of its stages, `clip.json` (`prep/assemble.py`) and `run.json`: the config as resolved, the key of every stage, and the cost table (every record, the summed `seconds` and the largest `peak_mb`). `cost.seconds` is the sum of the stages' own `seconds`: compute only, with each stage loading its models, and without the time a cluster job waited in the queue or the copying to and from the cluster. A stage two configs share is counted in both runs with the one record it has. Comparing the `keys` of two `run.json` files shows which outputs two configs share. A background run also writes the depth's scale and the video's saved set-up into `web/clips/<config>.<video>.json` (git-ignored), where the page reads them. A background run folder:
 
-| File | What |
-|---|---|
-| `atlas.mp4` | the video (short side scaled down to 720 if larger, never below, even sizes; at most its first 4096 frames) on the top rows, a black band of 512 rows below it, and the frame code (twelve 32 × 32 squares, MSB first; `code_bits: 12` in `clip.json`, rendered clips have 8) at the right end of the band; same settings as `render/README.md` |
-| `plate.png` | the clean plate: per-pixel median over 30 evenly spaced frames |
-| `plate.json`, `camera.json`, `shadow.json` | the plate, camera and shadow stages' own values (`docs/CONTRACTS.md`), from which `prep/assemble.py` builds `clip.json` |
-| `clip.json` | the same shape as a rendered clip's, plus `"prepared": true`, `"input"` (the video's path, size and modification time), `"version"` (1), `"camera"` (estimated once from the plate, then frozen), `"confidence"`, `"horizon_spread_px"`, `"camera_motion_px"`, `"estimates"` (every single estimate), `"scale_source"`, `"warnings"`, and the shadow's direction and darkness estimated from the plate (`"sun"`, `"sun_source"`, `"shadow"`, ...: Shadow from the scene) |
-| `light.json` | how the light changes over the video (Light over time, below): per frame the ground's gain per colour channel relative to frame 0, or `"constant": true` with no frames |
-| `depth/`, `gbuffer/` | the rows, shadow and depth stages' pictures; the G-buffer |
-| `run.json` | the resolved config, the stage keys and the cost table |
+| File                                       | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `atlas.mp4`                                | the video (short side scaled down to 720 if larger, never below, even sizes; at most its first 4096 frames) on the top rows, a black band of 512 rows below it, and the frame code (twelve 32 × 32 squares, MSB first; `code_bits: 12` in `clip.json`, rendered clips have 8) at the right end of the band; same settings as `render/README.md`                                                                                                                          |
+| `plate.png`                                | the clean plate: per-pixel median over 30 evenly spaced frames                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `plate.json`, `camera.json`, `shadow.json` | the plate, camera and shadow stages' own values (`docs/CONTRACTS.md`), from which `prep/assemble.py` builds `clip.json`                                                                                                                                                                                                                                                                                                                                                  |
+| `clip.json`                                | the same shape as a rendered clip's, plus `"prepared": true`, `"input"` (the video's path, size and modification time), `"version"` (1), `"camera"` (estimated once from the plate, then frozen), `"confidence"`, `"horizon_spread_px"`, `"camera_motion_px"`, `"estimates"` (every single estimate), `"scale_source"`, `"warnings"`, and the shadow's direction and darkness estimated from the plate (`"sun"`, `"sun_source"`, `"shadow"`, ...: Shadow from the scene) |
+| `light.json`                               | how the light changes over the video (Light over time, below): per frame the ground's gain per colour channel relative to frame 0, or `"constant": true` with no frames                                                                                                                                                                                                                                                                                                  |
+| `depth/`, `gbuffer/`                       | the rows, shadow and depth stages' pictures; the G-buffer                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `run.json`                                 | the resolved config, the stage keys and the cost table                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 The older folders in `data/prepared/<name>/` have the same files (made by the removed `prep/pair.py`, with the model outputs in `cache/`); they are kept as they are. `prep/run.py --import-caches` copied their `cache/*.npz` into `data/store/models/` once, so the default config did not run the models again.
 
@@ -72,9 +72,17 @@ The older folders in `data/prepared/<name>/` have the same files (made by the re
 A stage's **runtime** is where its command runs. `local` runs `prep/stage.py` here. Any other name is a runtime set up in `runtimes.local.json` at the repository root (git-ignored; copy `runtimes.example.json`):
 
 ```json
-{"cluster": {"helper": "../../.ai/bin/cluster.sh",
-             "setup": "source ~/vc/envs/prep/bin/activate && export HF_HOME=~/.cache/huggingface TORCH_HOME=~/.cache/torch",
-             "time": "01:00:00", "mem": "32G", "cpus": 8, "gpus": 1, "poll_s": 60}}
+{
+  "cluster": {
+    "helper": "../../.ai/bin/cluster.sh",
+    "setup": "source ~/vc/envs/prep/bin/activate && export HF_HOME=~/.cache/huggingface TORCH_HOME=~/.cache/torch",
+    "time": "01:00:00",
+    "mem": "32G",
+    "cpus": 8,
+    "gpus": 1,
+    "poll_s": 60
+  }
+}
 ```
 
 `helper` is a script, relative to the repository root (from a worktree `../../../.ai/bin/cluster.sh`); `ssh_host` is the ssh name of the cluster's login host, used only by the live GPU session's port forward (`live/README.md`); `live_tier` is that session's tier, `paid` (the default) or `free` (`live/README.md`); `setup` is the shell line the job runs first (activate the environment, point the model caches at the downloaded weights); `time`, `mem`, `cpus`, `gpus` are the job's limits (the defaults shown); `poll_s` how often to look whether the job is done. Partition, account, quality of service and GPU type are the helper's business. With no settings file, a config that names a runtime stops with what to create.
@@ -83,11 +91,11 @@ A stage's **runtime** is where its command runs. `local` runs `prep/stage.py` he
 
 **A helper** is any executable taking four commands; another cluster needs only another small script:
 
-| command | does |
-|---|---|
-| `check` | the login works (prints something, exit 0) |
-| `sync <name> <folder>` | copies the folder to the run `<name>` on the cluster (replacing what was there) |
-| `submit <name> <script>` | submits the script (a path inside the run) from its folder and prints the job id |
+| command                      | does                                                                                                       |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `check`                      | the login works (prints something, exit 0)                                                                 |
+| `sync <name> <folder>`       | copies the folder to the run `<name>` on the cluster (replacing what was there)                            |
+| `submit <name> <script>`     | submits the script (a path inside the run) from its folder and prints the job id                           |
 | `fetch <name> <path> <dest>` | copies the file or folder `<path>` of the run into the local folder `<dest>`; fails when it does not exist |
 
 `.ai/bin/cluster.sh` in the project root (outside this repository) is the helper for the MLP cluster. `tools/test_cluster_helper.sh` is a fake one for tests: the "cluster" is a local folder and `submit` runs the script with bash, on the CPU.
@@ -108,23 +116,23 @@ Tests: `prep/test_cluster.py` runs the light stage of park-v1 here and through t
 
 These methods cannot be installed on the development laptop (installing from source is blocked here), so they run only on the cluster. They first ran in plan 034, all on one NVIDIA L40S (48 GB) of the MLP cluster, on the five benchmark backgrounds; every run passed its contract check. `prep/test_cluster_methods.py` checks what each does with a model's output on made-up data.
 
-| config | stages and methods | model, source (read 2026-11-21) | licence | weights |
-|---|---|---|---|---|
-| `camera-moge2` | camera `moge2`: `sky_and_depth` with MoGe-2's metric depth and focal length (`intrinsics[0, 0]` is in image widths) in DepthPro's place | Microsoft MoGe-2, `Ruicheng/moge-2-vitl` (param `model`; also `-vitl-normal`, `-vitb-normal`, `-vits-normal`), `github.com/microsoft/MoGe` at commit `74fbce05` | code MIT (DINOv2 part Apache 2.0); weights MIT (model cards) | 1.31 GB (`model.pt`) |
-| `camera-geocalib` | camera `geocalib`: focal length and gravity from one picture; tilt and roll from gravity, height not measured, so a stated 1.6 m (`scale_source`: `default 1.6 m (GeoCalib gives no height)`), the only constant any camera method uses; a horizon below the picture (no ground in view) is kept with a warning (VERSION 3; VERSION 2 of plan 034 put a level camera there); confidence high when the gravity uncertainty is at most 1 deg and the focal length's at most 10 % (guessed limits) | GeoCalib `pinhole` weights (param `weights`: `pinhole` or `distorted`), `github.com/cvg/GeoCalib` tag v1.0 | code Apache-2.0; weights CC-BY-4.0 | 110 MB (`geocalib-pinhole.tar` in `$TORCH_HOME/hub/geocalib/`) |
-| `camera-vjepa` | camera `vjepa_head` (plan 050): a frozen V-JEPA 2.1 video model reads every 8th frame of the plate's `atlas.mp4` (two clips of 16 such frames, the first and the last), a small head turns its features into the horizon, roll, focal length and camera height, averaged over the two clips; adapted from a teammate's standalone compositor; the head was trained on rendered street scenes only; roll is kept in `estimates` and warned about above 2 deg, not used; a picture that is not 16:9 is seen as its centre 16:9 crop; confidence high when the two clips' horizons are within 10 px, h in 0.3 to 7 m and the tilt in -5 to 40 deg (the head's training range; guessed limits). Also runs on the laptop's CPU with the weights in `data/weights/torch/` | V-JEPA 2.1 ViT-B/16 (86.8 M parameters, frozen) plus a 0.93 M-parameter head, `github.com/facebookresearch/vjepa2` at commit `204698b` | code MIT; weights listed in that repository (Meta's V-JEPA 2 model cards say MIT); the head (`prep/camera/vjepa/head.pt`) has no stated licence | 1.66 GB checkpoint (`vjepa2_1_vitb_dist_vitG_384.pt` in `$TORCH_HOME/hub/checkpoints/`, code in `$TORCH_HOME/vjepa2`), plus the 3.9 MB `head.pt` in the repository |
-| `depthpro2` | camera, rows and depth `depthpro2`: `sky_and_depth`, `depth_models` and `agree` with Depth Pro 2 in DepthPro's place (shadow and gbuffer keep DepthPro) | Apple Depth Pro 2, size `depthpro2-l` (param `size`; also `-s`, `-b`, `-h`), `github.com/apple-aiml-research/ml-depth-pro-2` at commit `aa389cbb` | code: the repository's `LICENSE` (Apple); weights: Apple Machine Learning Research Model licence, research only, non-commercial (fits this university project) | 1.34 GB + 94 MB field-of-view estimator, from Apple's CDN into `$TORCH_HOME/hub/checkpoints/` (the presets do not load the Hub repos `apple/DepthPro2-L` and `-focal`) |
+| config            | stages and methods                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | model, source (read 2026-11-21)                                                                                                                                 | licence                                                                                                                                                        | weights                                                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `camera-moge2`    | camera `moge2`: `sky_and_depth` with MoGe-2's metric depth and focal length (`intrinsics[0, 0]` is in image widths) in DepthPro's place                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Microsoft MoGe-2, `Ruicheng/moge-2-vitl` (param `model`; also `-vitl-normal`, `-vitb-normal`, `-vits-normal`), `github.com/microsoft/MoGe` at commit `74fbce05` | code MIT (DINOv2 part Apache 2.0); weights MIT (model cards)                                                                                                   | 1.31 GB (`model.pt`)                                                                                                                                                   |
+| `camera-geocalib` | camera `geocalib`: focal length and gravity from one picture; tilt and roll from gravity, height not measured, so a stated 1.6 m (`scale_source`: `default 1.6 m (GeoCalib gives no height)`), the only constant any camera method uses; a horizon below the picture (no ground in view) is kept with a warning (VERSION 3; VERSION 2 of plan 034 put a level camera there); confidence high when the gravity uncertainty is at most 1 deg and the focal length's at most 10 % (guessed limits)                                                                                                                                                                                                                                                                     | GeoCalib `pinhole` weights (param `weights`: `pinhole` or `distorted`), `github.com/cvg/GeoCalib` tag v1.0                                                      | code Apache-2.0; weights CC-BY-4.0                                                                                                                             | 110 MB (`geocalib-pinhole.tar` in `$TORCH_HOME/hub/geocalib/`)                                                                                                         |
+| `camera-vjepa`    | camera `vjepa_head` (plan 050): a frozen V-JEPA 2.1 video model reads every 8th frame of the plate's `atlas.mp4` (two clips of 16 such frames, the first and the last), a small head turns its features into the horizon, roll, focal length and camera height, averaged over the two clips; adapted from a teammate's standalone compositor; the head was trained on rendered street scenes only; roll is kept in `estimates` and warned about above 2 deg, not used; a picture that is not 16:9 is seen as its centre 16:9 crop; confidence high when the two clips' horizons are within 10 px, h in 0.3 to 7 m and the tilt in -5 to 40 deg (the head's training range; guessed limits). Also runs on the laptop's CPU with the weights in `data/weights/torch/` | V-JEPA 2.1 ViT-B/16 (86.8 M parameters, frozen) plus a 0.93 M-parameter head, `github.com/facebookresearch/vjepa2` at commit `204698b`                          | code MIT; weights listed in that repository (Meta's V-JEPA 2 model cards say MIT); the head (`prep/camera/vjepa/head.pt`) has no stated licence                | 1.66 GB checkpoint (`vjepa2_1_vitb_dist_vitG_384.pt` in `$TORCH_HOME/hub/checkpoints/`, code in `$TORCH_HOME/vjepa2`), plus the 3.9 MB `head.pt` in the repository     |
+| `depthpro2`       | camera, rows and depth `depthpro2`: `sky_and_depth`, `depth_models` and `agree` with Depth Pro 2 in DepthPro's place (shadow and gbuffer keep DepthPro)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Apple Depth Pro 2, size `depthpro2-l` (param `size`; also `-s`, `-b`, `-h`), `github.com/apple-aiml-research/ml-depth-pro-2` at commit `aa389cbb`               | code: the repository's `LICENSE` (Apple); weights: Apple Machine Learning Research Model licence, research only, non-commercial (fits this university project) | 1.34 GB + 94 MB field-of-view estimator, from Apple's CDN into `$TORCH_HOME/hub/checkpoints/` (the presets do not load the Hub repos `apple/DepthPro2-L` and `-focal`) |
 
 **Against depthpro-dav2** (`tools/evaluate.py --compare depthpro-dav2 <config>`, bench v3, plan 036: every method's own camera, all model stages on one NVIDIA L40S; lower is better except the order score; plan 047 removed the other scores from the table and the result files; bold: the best of the configs scored on every background; camera-vjepa from plan 050, on the free tier's L40S):
 
-| score | default | camera-moge2 | camera-geocalib | depthpro2 | camera-vjepa |
-|---|---|---|---|---|---|
-| camera.horizon_px | **13.14** | 13.67 | 8.47 \* | 23.04 | 34.92 |
-| camera.tilt_deg | 2.54 | **1.35** | 1.89 \* | 2.12 | 1.99 |
-| camera.f_pct | 38.14 | 11.19 | 25.76 \* | 43.15 | **7.74** |
-| camera.walk_px | 146.6 | 55.7 | 88.2 \* | 150.3 | **55.1** |
-| end_to_end.box | 7.49 | 7.65 | 7.75 | 8.19 | **6.71** |
-| rows.order_pct (stills) | 94.4 | same | same | not scored | same |
+| score                   | default   | camera-moge2 | camera-geocalib | depthpro2  | camera-vjepa |
+| ----------------------- | --------- | ------------ | --------------- | ---------- | ------------ |
+| camera.horizon_px       | **13.14** | 13.67        | 8.47 \*         | 23.04      | 34.92        |
+| camera.tilt_deg         | 2.54      | **1.35**     | 1.89 \*         | 2.12       | 1.99         |
+| camera.f_pct            | 38.14     | 11.19        | 25.76 \*        | 43.15      | **7.74**     |
+| camera.walk_px          | 146.6     | 55.7         | 88.2 \*         | 150.3      | **55.1**     |
+| end_to_end.box          | 7.49      | 7.65         | 7.75            | 8.19       | **6.71**     |
+| rows.order_pct (stills) | 94.4      | same         | same            | not scored | same         |
 
 - **depth-fit** (not in the table) equals depthpro-dav2 in every camera and hiding score; it differs in the depth on the stills (order 90.5 % against 94.1, edge 23.5 px against 4.4) and in the final picture of park-dolly-v1 (box 5.95 against 6.82).
 - **The default's own camera** is worse than the standard camera it used to fall back to: on park its focal length is 2174 (true 1244, 75 % off), where the old 55 deg start happened to give 1229. Its height on the three lawns is 0.01 to 0.07 m (true 1.6 m): the plane fit sees the lawn as a floor just below the lens. The lawn cases have no object, so the final picture does not show it.
@@ -135,17 +143,17 @@ These methods cannot be installed on the development laptop (installing from sou
 
 **GPU costs** (from the records, NVIDIA L40S; seconds are the stage process's wall time, so the first stage of a kind on a fresh node includes about 1 minute of loading torch and the weights from the network home, the second number):
 
-| stage, method | seconds, warm to cold | per frame | GPU memory: torch peak, process (MB) | laptop CPU |
-|---|---|---|---|---|
-| camera `sky_and_depth` (DepthPro, DAV2 Metric Base) | 11 to 75 | | 3776, 6292 | (its models came from the cache) |
-| camera `moge2` | 20 to 58 | | 2910, 3756 | not installable |
-| camera `geocalib` | 5 to 34 | | 501, 626 to 1170 | not installable |
-| camera `depthpro2` | 10 to 41 | | 2952, 4630 | not installable |
-| camera `vjepa_head` (V-JEPA 2.1 ViT-B and head, two clips) | 84 to 445 | | 549, 1260 | 45 to 70 (14 cores, FP32) |
-| rows `depthpro2` (with DAV2 Large) | 7 to 50 | | 1846, 2946 | not installable |
-| rows `depth_models` (models from the job's cache) | 1 to 3 | | none | 1.6 to 18 |
-| matte `birefnet` (30 frames) | 17 to 61 | 0.55 to 2.04 | none (ONNX), 15812 | 533 s, 17.8 per frame |
-| normals `model` (30 frames) | 22 to 23 | 0.74 to 0.77 | 209, 798 | 30 s, 1.0 per frame |
+| stage, method                                              | seconds, warm to cold | per frame    | GPU memory: torch peak, process (MB) | laptop CPU                       |
+| ---------------------------------------------------------- | --------------------- | ------------ | ------------------------------------ | -------------------------------- |
+| camera `sky_and_depth` (DepthPro, DAV2 Metric Base)        | 11 to 75              |              | 3776, 6292                           | (its models came from the cache) |
+| camera `moge2`                                             | 20 to 58              |              | 2910, 3756                           | not installable                  |
+| camera `geocalib`                                          | 5 to 34               |              | 501, 626 to 1170                     | not installable                  |
+| camera `depthpro2`                                         | 10 to 41              |              | 2952, 4630                           | not installable                  |
+| camera `vjepa_head` (V-JEPA 2.1 ViT-B and head, two clips) | 84 to 445             |              | 549, 1260                            | 45 to 70 (14 cores, FP32)        |
+| rows `depthpro2` (with DAV2 Large)                         | 7 to 50               |              | 1846, 2946                           | not installable                  |
+| rows `depth_models` (models from the job's cache)          | 1 to 3                |              | none                                 | 1.6 to 18                        |
+| matte `birefnet` (30 frames)                               | 17 to 61              | 0.55 to 2.04 | none (ONNX), 15812                   | 533 s, 17.8 per frame            |
+| normals `model` (30 frames)                                | 22 to 23              | 0.74 to 0.77 | 209, 798                             | 30 s, 1.0 per frame              |
 
 All three jobs of plan 034 together used 0.45 GPU-hours (about 27 minutes), smoke tests included. Plan 036 made every prepared config's model stages on the five backgrounds in one job of 0.47 GPU-hours (28 minutes, smoke test included; job 3745098 on an L40S); rows, matte and normals were reused from plan 034 by key. Outputs made on the GPU equal the laptop's up to rounding: DepthPro's depth has a median relative difference of 0.1 to 0.6 %, focal lengths agree within 1 px, the cut-out's alpha within 1 of 255 except a few edge pixels. Only the rows stage's ground threshold can tip: on lawn-cloud-v1 the laptop found no ground and the GPU 27.5 %.
 
@@ -161,58 +169,58 @@ Every run of five configs on every video the catalogue names, made again on 2026
 
 "Prepared frames per second" is frames / preparation seconds, to set beside the video's own frame rate: no config prepares as fast as the video plays.
 
-| config | video | frames | video fps | preparation (s) | prepared frames per second | GPU |
-|---|---|---|---|---|---|---|
-| `camera-moge2` | `lawn-cloud-v1` | 150 | 30 | 64 | 2.4 | NVIDIA L40S |
-| `depth-fit` | `lawn-cloud-v1` | 150 | 30 | 71 | 2.1 | NVIDIA L40S |
-| `depthpro-dav2` | `lawn-cloud-v1` | 150 | 30 | 71 | 2.1 | NVIDIA L40S |
-| `depthpro2` | `lawn-cloud-v1` | 150 | 30 | 54 | 2.8 | NVIDIA L40S |
-| `camera-moge2` | `lawn-sunmove-v1` | 150 | 30 | 58 | 2.6 | NVIDIA L40S |
-| `depth-fit` | `lawn-sunmove-v1` | 150 | 30 | 70 | 2.1 | NVIDIA L40S |
-| `depthpro-dav2` | `lawn-sunmove-v1` | 150 | 30 | 71 | 2.1 | NVIDIA L40S |
-| `depthpro2` | `lawn-sunmove-v1` | 150 | 30 | 51 | 2.9 | NVIDIA L40S |
-| `camera-moge2` | `lawn-v1` | 150 | 30 | 66 | 2.3 | NVIDIA L40S |
-| `depth-fit` | `lawn-v1` | 150 | 30 | 69 | 2.2 | NVIDIA L40S |
-| `depthpro-dav2` | `lawn-v1` | 150 | 30 | 69 | 2.2 | NVIDIA L40S |
-| `depthpro2` | `lawn-v1` | 150 | 30 | 51 | 3 | NVIDIA L40S |
-| `camera-geocalib` | `meadow-v1` | 150 | 30 | 172 | 0.87 | NVIDIA L40S |
-| `camera-moge2` | `meadow-v1` | 150 | 30 | 189 | 0.79 | NVIDIA L40S |
-| `depth-fit` | `meadow-v1` | 150 | 30 | 208 | 0.72 | NVIDIA L40S |
-| `depthpro-dav2` | `meadow-v1` | 150 | 30 | 208 | 0.72 | NVIDIA L40S |
-| `depthpro2` | `meadow-v1` | 150 | 30 | 171 | 0.88 | NVIDIA L40S |
-| `camera-geocalib` | `garden-dark-v1` | 150 | 25 | 50 | 3 | NVIDIA L40S |
-| `camera-moge2` | `garden-dark-v1` | 150 | 25 | 78 | 1.9 | NVIDIA L40S |
-| `depth-fit` | `garden-dark-v1` | 150 | 25 | 50 | 3 | NVIDIA L40S |
-| `depthpro-dav2` | `garden-dark-v1` | 150 | 25 | 50 | 3 | NVIDIA L40S |
-| `depthpro2` | `garden-dark-v1` | 150 | 25 | 51 | 2.9 | NVIDIA L40S |
-| `camera-geocalib` | `park-dolly-v1` | 150 | 30 | 125 | 1.2 | NVIDIA L40S |
-| `camera-moge2` | `park-dolly-v1` | 150 | 30 | 129 | 1.2 | NVIDIA L40S |
-| `depth-fit` | `park-dolly-v1` | 150 | 30 | 123 | 1.2 | NVIDIA L40S |
-| `depthpro-dav2` | `park-dolly-v1` | 150 | 30 | 124 | 1.2 | NVIDIA L40S |
-| `depthpro2` | `park-dolly-v1` | 150 | 30 | 123 | 1.2 | NVIDIA L40S |
-| `camera-geocalib` | `park-movers-v1` | 150 | 30 | 132 | 1.1 | NVIDIA L40S |
-| `camera-moge2` | `park-movers-v1` | 150 | 30 | 140 | 1.1 | NVIDIA L40S |
-| `depth-fit` | `park-movers-v1` | 150 | 30 | 142 | 1.1 | NVIDIA L40S |
-| `depthpro-dav2` | `park-movers-v1` | 150 | 30 | 143 | 1.1 | NVIDIA L40S |
-| `depthpro2` | `park-movers-v1` | 150 | 30 | 123 | 1.2 | NVIDIA L40S |
-| `camera-geocalib` | `park-pullback-v1` | 150 | 30 | 116 | 1.3 | NVIDIA L40S |
-| `camera-moge2` | `park-pullback-v1` | 150 | 30 | 123 | 1.2 | NVIDIA L40S |
-| `depth-fit` | `park-pullback-v1` | 150 | 30 | 140 | 1.1 | NVIDIA L40S |
-| `depthpro-dav2` | `park-pullback-v1` | 150 | 30 | 142 | 1.1 | NVIDIA L40S |
-| `depthpro2` | `park-pullback-v1` | 150 | 30 | 98 | 1.5 | NVIDIA L40S |
-| `camera-geocalib` | `park-v1` | 150 | 30 | 188 | 0.8 | NVIDIA L40S |
-| `camera-moge2` | `park-v1` | 150 | 30 | 220 | 0.68 | NVIDIA L40S |
-| `depth-fit` | `park-v1` | 150 | 30 | 302 | 0.5 | NVIDIA L40S |
-| `depthpro-dav2` | `park-v1` | 150 | 30 | 304 | 0.49 | NVIDIA L40S |
-| `depthpro2` | `park-v1` | 150 | 30 | 147 | 1 | NVIDIA L40S |
-| `camera-geocalib` | `garden-v1` | 150 | 25 | 47 | 3.2 | NVIDIA L40S |
-| `camera-moge2` | `garden-v1` | 150 | 25 | 51 | 2.9 | NVIDIA L40S |
-| `depth-fit` | `garden-v1` | 150 | 25 | 48 | 3.1 | NVIDIA L40S |
-| `depthpro-dav2` | `garden-v1` | 150 | 25 | 49 | 3.1 | NVIDIA L40S |
-| `depthpro2` | `garden-v1` | 150 | 25 | 50 | 3 | NVIDIA L40S |
-| every config (shared) | `meadow-v1-obj` | 30 | 30 | 92 | 0.32 | NVIDIA L40S |
-| every config (shared) | `park-v1-obj` | 30 | 30 | 143 | 0.21 | NVIDIA L40S |
-| every config (shared) | `person-v1-obj` | 90 | 25 | 79 | 1.1 | NVIDIA L40S |
+| config                | video              | frames | video fps | preparation (s) | prepared frames per second | GPU         |
+| --------------------- | ------------------ | ------ | --------- | --------------- | -------------------------- | ----------- |
+| `camera-moge2`        | `lawn-cloud-v1`    | 150    | 30        | 64              | 2.4                        | NVIDIA L40S |
+| `depth-fit`           | `lawn-cloud-v1`    | 150    | 30        | 71              | 2.1                        | NVIDIA L40S |
+| `depthpro-dav2`       | `lawn-cloud-v1`    | 150    | 30        | 71              | 2.1                        | NVIDIA L40S |
+| `depthpro2`           | `lawn-cloud-v1`    | 150    | 30        | 54              | 2.8                        | NVIDIA L40S |
+| `camera-moge2`        | `lawn-sunmove-v1`  | 150    | 30        | 58              | 2.6                        | NVIDIA L40S |
+| `depth-fit`           | `lawn-sunmove-v1`  | 150    | 30        | 70              | 2.1                        | NVIDIA L40S |
+| `depthpro-dav2`       | `lawn-sunmove-v1`  | 150    | 30        | 71              | 2.1                        | NVIDIA L40S |
+| `depthpro2`           | `lawn-sunmove-v1`  | 150    | 30        | 51              | 2.9                        | NVIDIA L40S |
+| `camera-moge2`        | `lawn-v1`          | 150    | 30        | 66              | 2.3                        | NVIDIA L40S |
+| `depth-fit`           | `lawn-v1`          | 150    | 30        | 69              | 2.2                        | NVIDIA L40S |
+| `depthpro-dav2`       | `lawn-v1`          | 150    | 30        | 69              | 2.2                        | NVIDIA L40S |
+| `depthpro2`           | `lawn-v1`          | 150    | 30        | 51              | 3                          | NVIDIA L40S |
+| `camera-geocalib`     | `meadow-v1`        | 150    | 30        | 172             | 0.87                       | NVIDIA L40S |
+| `camera-moge2`        | `meadow-v1`        | 150    | 30        | 189             | 0.79                       | NVIDIA L40S |
+| `depth-fit`           | `meadow-v1`        | 150    | 30        | 208             | 0.72                       | NVIDIA L40S |
+| `depthpro-dav2`       | `meadow-v1`        | 150    | 30        | 208             | 0.72                       | NVIDIA L40S |
+| `depthpro2`           | `meadow-v1`        | 150    | 30        | 171             | 0.88                       | NVIDIA L40S |
+| `camera-geocalib`     | `garden-dark-v1`   | 150    | 25        | 50              | 3                          | NVIDIA L40S |
+| `camera-moge2`        | `garden-dark-v1`   | 150    | 25        | 78              | 1.9                        | NVIDIA L40S |
+| `depth-fit`           | `garden-dark-v1`   | 150    | 25        | 50              | 3                          | NVIDIA L40S |
+| `depthpro-dav2`       | `garden-dark-v1`   | 150    | 25        | 50              | 3                          | NVIDIA L40S |
+| `depthpro2`           | `garden-dark-v1`   | 150    | 25        | 51              | 2.9                        | NVIDIA L40S |
+| `camera-geocalib`     | `park-dolly-v1`    | 150    | 30        | 125             | 1.2                        | NVIDIA L40S |
+| `camera-moge2`        | `park-dolly-v1`    | 150    | 30        | 129             | 1.2                        | NVIDIA L40S |
+| `depth-fit`           | `park-dolly-v1`    | 150    | 30        | 123             | 1.2                        | NVIDIA L40S |
+| `depthpro-dav2`       | `park-dolly-v1`    | 150    | 30        | 124             | 1.2                        | NVIDIA L40S |
+| `depthpro2`           | `park-dolly-v1`    | 150    | 30        | 123             | 1.2                        | NVIDIA L40S |
+| `camera-geocalib`     | `park-movers-v1`   | 150    | 30        | 132             | 1.1                        | NVIDIA L40S |
+| `camera-moge2`        | `park-movers-v1`   | 150    | 30        | 140             | 1.1                        | NVIDIA L40S |
+| `depth-fit`           | `park-movers-v1`   | 150    | 30        | 142             | 1.1                        | NVIDIA L40S |
+| `depthpro-dav2`       | `park-movers-v1`   | 150    | 30        | 143             | 1.1                        | NVIDIA L40S |
+| `depthpro2`           | `park-movers-v1`   | 150    | 30        | 123             | 1.2                        | NVIDIA L40S |
+| `camera-geocalib`     | `park-pullback-v1` | 150    | 30        | 116             | 1.3                        | NVIDIA L40S |
+| `camera-moge2`        | `park-pullback-v1` | 150    | 30        | 123             | 1.2                        | NVIDIA L40S |
+| `depth-fit`           | `park-pullback-v1` | 150    | 30        | 140             | 1.1                        | NVIDIA L40S |
+| `depthpro-dav2`       | `park-pullback-v1` | 150    | 30        | 142             | 1.1                        | NVIDIA L40S |
+| `depthpro2`           | `park-pullback-v1` | 150    | 30        | 98              | 1.5                        | NVIDIA L40S |
+| `camera-geocalib`     | `park-v1`          | 150    | 30        | 188             | 0.8                        | NVIDIA L40S |
+| `camera-moge2`        | `park-v1`          | 150    | 30        | 220             | 0.68                       | NVIDIA L40S |
+| `depth-fit`           | `park-v1`          | 150    | 30        | 302             | 0.5                        | NVIDIA L40S |
+| `depthpro-dav2`       | `park-v1`          | 150    | 30        | 304             | 0.49                       | NVIDIA L40S |
+| `depthpro2`           | `park-v1`          | 150    | 30        | 147             | 1                          | NVIDIA L40S |
+| `camera-geocalib`     | `garden-v1`        | 150    | 25        | 47              | 3.2                        | NVIDIA L40S |
+| `camera-moge2`        | `garden-v1`        | 150    | 25        | 51              | 2.9                        | NVIDIA L40S |
+| `depth-fit`           | `garden-v1`        | 150    | 25        | 48              | 3.1                        | NVIDIA L40S |
+| `depthpro-dav2`       | `garden-v1`        | 150    | 25        | 49              | 3.1                        | NVIDIA L40S |
+| `depthpro2`           | `garden-v1`        | 150    | 25        | 50              | 3                          | NVIDIA L40S |
+| every config (shared) | `meadow-v1-obj`    | 30     | 30        | 92              | 0.32                       | NVIDIA L40S |
+| every config (shared) | `park-v1-obj`      | 30     | 30        | 143             | 0.21                       | NVIDIA L40S |
+| every config (shared) | `person-v1-obj`    | 90     | 25        | 79              | 1.1                        | NVIDIA L40S |
 
 Not made: `camera-geocalib` on `lawn-v1` failed again in its shadow stage (`ValueError: array of sample points is empty` from `np.interp` in `prep/metric_depth.py`): GeoCalib puts the horizon below the picture on the lawns, so there is no ground to measure (Cluster methods, above). `lawn-cloud-v1` and `lawn-sunmove-v1` failed the same way in plan 036 and were not tried again.
 
@@ -220,13 +228,13 @@ Not made: `camera-geocalib` on `lawn-v1` failed again in its shadow stage (`Valu
 
 Read on 2026-11-13 from each model's Hugging Face card and, where the card says nothing, the upstream repository (`data/weights/` holds only the weights, no licence files).
 
-| model | weights from | licence, as stated | what we use it for |
-|---|---|---|---|
-| BiRefNet (general, ONNX export) | `onnx-community/BiRefNet-ONNX` (an export of `ZhengPeng7/BiRefNet`) | MIT (model card) | cutting the object out of its video (matte stage, `birefnet` method) |
-| Apple DepthPro | `apple/DepthPro-hf` | Apple's own terms, not an open-source licence: the card's text says "Apple-ASCL", its metadata tag `apple-amlr`; the upstream `apple/ml-depth-pro` README puts the weights under its `LICENSE` file (Apple sample-code terms). Read that file before any use beyond the course | focal length, tilt, camera height and a horizon row from the clean plate (camera stage); half of the default depth (`prep/metric_depth.py`: depth and gbuffer stages) and the ground rows |
-| Depth Anything V2 Metric Outdoor Base | `depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf` | CC-BY-NC-4.0, **non-commercial**: the card states no licence; the upstream `DepthAnything/Depth-Anything-V2` README says the Base, Large and Giant models are CC-BY-NC-4.0 | a horizon row (camera stage); the depth for occlusion and the G-buffer with the `fit` method |
-| Depth Anything V2 Large | `depth-anything/Depth-Anything-V2-Large-hf` | CC-BY-NC-4.0, **non-commercial** (model card, read 2026-11-14; the upstream README agrees) | half of the default depth for occlusion and the G-buffer (`prep/metric_depth.py`: depth and gbuffer stages) and the ground rows |
-| Depth Anything V2 Small | `depth-anything/Depth-Anything-V2-Small-hf` | Apache-2.0 (model card; the upstream README agrees) | the object's normals (normals stage, `model` method) |
+| model                                 | weights from                                                        | licence, as stated                                                                                                                                                                                                                                                             | what we use it for                                                                                                                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| BiRefNet (general, ONNX export)       | `onnx-community/BiRefNet-ONNX` (an export of `ZhengPeng7/BiRefNet`) | MIT (model card)                                                                                                                                                                                                                                                               | cutting the object out of its video (matte stage, `birefnet` method)                                                                                                                      |
+| Apple DepthPro                        | `apple/DepthPro-hf`                                                 | Apple's own terms, not an open-source licence: the card's text says "Apple-ASCL", its metadata tag `apple-amlr`; the upstream `apple/ml-depth-pro` README puts the weights under its `LICENSE` file (Apple sample-code terms). Read that file before any use beyond the course | focal length, tilt, camera height and a horizon row from the clean plate (camera stage); half of the default depth (`prep/metric_depth.py`: depth and gbuffer stages) and the ground rows |
+| Depth Anything V2 Metric Outdoor Base | `depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf`           | CC-BY-NC-4.0, **non-commercial**: the card states no licence; the upstream `DepthAnything/Depth-Anything-V2` README says the Base, Large and Giant models are CC-BY-NC-4.0                                                                                                     | a horizon row (camera stage); the depth for occlusion and the G-buffer with the `fit` method                                                                                              |
+| Depth Anything V2 Large               | `depth-anything/Depth-Anything-V2-Large-hf`                         | CC-BY-NC-4.0, **non-commercial** (model card, read 2026-11-14; the upstream README agrees)                                                                                                                                                                                     | half of the default depth for occlusion and the G-buffer (`prep/metric_depth.py`: depth and gbuffer stages) and the ground rows                                                           |
+| Depth Anything V2 Small               | `depth-anything/Depth-Anything-V2-Small-hf`                         | Apache-2.0 (model card; the upstream README agrees)                                                                                                                                                                                                                            | the object's normals (normals stage, `model` method)                                                                                                                                      |
 
 The SAM 2.1 weights in `data/weights/` (`facebook/sam2.1-hiera-large`, Apache 2.0) are no longer used since plan 020.
 
@@ -272,12 +280,12 @@ Time on the development laptop's CPU: DepthPro about 7 min alone (12 min while o
 
 All on the clean plate, camera conventions as in `render/README.md` (horizon row `v = cy − f·tan θ`, `cx, cy` = picture centre):
 
-| Key | Method | Gives |
-|---|---|---|
-| `depthpro_plane` | Apple DepthPro (metric depth and focal length); RANSAC plane through the 3D points of the lower 40% of the picture | f, θ, roll, h, horizon row, inlier share |
-| `depthpro_line` | on flat ground 1/depth is linear in the row and zero at the horizon: line through DepthPro's 1/depth per row | horizon row |
-| `dav2_line` | the same line fit on Depth Anything V2 (metric, outdoor) | horizon row |
-| `sky_edge` | the row where the row-mean colour changes most, among rows whose change spans at least 60 % of the width (16 column blocks; a block agrees when its own change within 3 rows is at least half the row's), ignoring the top and bottom 4 % of rows and dark one-colour rows (letterbox bars); how many times stronger it is than any other row change (0 when no row spans the width) | horizon row |
+| Key              | Method                                                                                                                                                                                                                                                                                                                                                                               | Gives                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- |
+| `depthpro_plane` | Apple DepthPro (metric depth and focal length); RANSAC plane through the 3D points of the lower 40% of the picture                                                                                                                                                                                                                                                                   | f, θ, roll, h, horizon row, inlier share |
+| `depthpro_line`  | on flat ground 1/depth is linear in the row and zero at the horizon: line through DepthPro's 1/depth per row                                                                                                                                                                                                                                                                         | horizon row                              |
+| `dav2_line`      | the same line fit on Depth Anything V2 (metric, outdoor)                                                                                                                                                                                                                                                                                                                             | horizon row                              |
+| `sky_edge`       | the row where the row-mean colour changes most, among rows whose change spans at least 60 % of the width (16 column blocks; a block agrees when its own change within 3 rows is at least half the row's), ignoring the top and bottom 4 % of rows and dark one-colour rows (letterbox bars); how many times stronger it is than any other row change (0 when no row spans the width) | horizon row                              |
 
 **Confidence** (`"confidence"` in `clip.json`): `high` when the sky edge is clear (strength ratio at least 3) and a depth-based row lies within 25 px of it, or when the depth-based rows agree within 25 px; otherwise `low`. `"horizon_spread_px"` is the distance between the highest and the lowest horizon estimate.
 
@@ -289,13 +297,13 @@ No second opinion on f could be added: no single-image calibration model install
 
 `score_background.py` finds the truth from the prepared video's name (`data/prepared/inputs/lawn-v1.mp4` scores against `data/clips/lawn-v1/`), or else from the prepared name, and prints per name the horizon row, f, θ and object height errors, h_est / h_true, how far the walk lands from the true foot pixel (mean / max over the frames), and the confidence. Plan 017's results (prepared as `data/prepared/p017-<clip>/`):
 
-| clip | horizon | f | θ | object height | walk lands mean / max | confidence |
-|---|---|---|---|---|---|---|
-| lawn-v1 | +0.9 px | −1.6 % | +0.08° | 1.6 % | 4.5 / 7.6 px | high |
-| meadow-v1 | +0.6 px | **+80.7 %** | −2.69° | 81.7 % | 261.4 / 473.0 px | high |
-| park-v1 | +13.9 px | −1.2 % (was +74.7 %) | −0.51° | 1.2 % | 10.8 / 11.6 px (was 244.5 / 328.2) | low |
-| lawn-cloud-v1 | +0.9 px | −9.4 % | +0.78° | 9.4 % | 30.5 / 48.8 px | high |
-| lawn-sunmove-v1 | +0.9 px | +1.4 % | −0.15° | 1.4 % | 5.4 / 8.0 px | high |
+| clip            | horizon  | f                    | θ      | object height | walk lands mean / max              | confidence |
+| --------------- | -------- | -------------------- | ------ | ------------- | ---------------------------------- | ---------- |
+| lawn-v1         | +0.9 px  | −1.6 %               | +0.08° | 1.6 %         | 4.5 / 7.6 px                       | high       |
+| meadow-v1       | +0.6 px  | **+80.7 %**          | −2.69° | 81.7 %        | 261.4 / 473.0 px                   | high       |
+| park-v1         | +13.9 px | −1.2 % (was +74.7 %) | −0.51° | 1.2 %         | 10.8 / 11.6 px (was 244.5 / 328.2) | low        |
+| lawn-cloud-v1   | +0.9 px  | −9.4 %               | +0.78° | 9.4 %         | 30.5 / 48.8 px                     | high       |
+| lawn-sunmove-v1 | +0.9 px  | +1.4 %               | −0.15° | 1.4 %         | 5.4 / 8.0 px                       | high       |
 
 meadow's f (39° field of view) is inside the limits, so it is still 1.8 times too long and the confidence says high: the confidence speaks about the horizon only. The limits and the 25 px are tuned on our own renders, which share similar lenses.
 
@@ -313,11 +321,11 @@ The light stage (`prep/light/ground_ratio.py`) reads the plate stage's `atlas.mp
 
 The former `prep/score_light.py` (removed in plan 047) turned the gain into k with the clip's measured darkness and printed the largest difference to the true `light.json` and the lag, and for each capture folder the object-box error over all frames and frames 60 to 90 and the extra flicker. Plan 019 prepared each rendered background's video as a plain one (`data/prepared/p019-cloud-bg/`, `p019-sunmove-bg/`, `p019-lawn-bg/`):
 
-| clip | light.json | largest difference in sun strength | lag |
-|---|---|---|---|
-| lawn-cloud-v1 (sun 1.0 → 0.25 → 1.0) | changing | 0.026 at frame 104 (mean 0.013) | 0 frames |
-| lawn-sunmove-v1 (turns 60°, strength constant) | changing, read as up to 1.29 | 0.292 at frame 149 | |
-| lawn-v1 (steady) | constant | | |
+| clip                                           | light.json                   | largest difference in sun strength | lag      |
+| ---------------------------------------------- | ---------------------------- | ---------------------------------- | -------- |
+| lawn-cloud-v1 (sun 1.0 → 0.25 → 1.0)           | changing                     | 0.026 at frame 104 (mean 0.013)    | 0 frames |
+| lawn-sunmove-v1 (turns 60°, strength constant) | changing, read as up to 1.29 | 0.292 at frame 149                 |          |
+| lawn-v1 (steady)                               | constant                     |                                    |          |
 
 The old estimator (`tools/estimate_light.py`, plan 008, removed) got 0.007 on the cloud clip from the lossless PNG frames; on the re-encoded video a plain mean of the lower half gives 0.016 to 0.022, so most of the gap is the video encoding. On the garden video, the darkened copy below aside, the light really changes: the whole picture gets 17 % brighter (linear) between frames 0 and 60, and the estimate follows it (gain up to 1.15).
 
@@ -351,71 +359,71 @@ Monocular depth is softer than a rendered depth pass, so use a wider edge on the
 
 The bake-off script `prep/score_depth.py` (removed in plan 047; it is in the git history) scored depth candidates on still pictures with exact depth, `data/clips/depth-test-v1/<scene>/` (`background/0000.png`, `depth/0000.exr`, `occluders/0000.png`, `clip.json`; rendered by `render/park_v1.py --depthtest <scene>`, `render/README.md`): **park-v1** (a trunk at 9 m, a bench at 6.7 m); **two-trunks** (trunks at 6.5 m and 11.5 m, the near one partly in front of the far one); **bench-box** (a bench seen end-on, a low box at 4.6 m); **pole-bush** (an 8 cm pole, a small leafy tree); **low-wide** (camera 1.0 m high, 4°, 20 mm lens, a tree and a bench near the picture's edges); and **garden**, the real garden plate with no truth, for looking at only. Measures, each against the exact depth after the candidate's own alignment:
 
-| measure | what |
-|---|---|
-| ordering % | for object depths every 0.25 m from 3 m to 15 m, the share of occluder pixels on the correct side (nearer or farther than the object), averaged: **the number that matters most** |
-| edge px | for the same depths, the page's hiding mask at visibility 0.5 (nearer than the object and more than 1.5 × band off the ground, band 0.06) against the true one (occluders only, the grass tufts left out): mean distance between the two boundaries both ways, each capped at 50 px |
-| occluder / ground med, p90 % | `|z − z_true| / z_true` on occluder pixels and on true ground pixels |
-| normal ° | the gbuffer stage's normals from this depth against those from the exact depth, on occluder pixels |
-| pass share error, flips off | a 0.4 × 0.6 m card walked 3 m along a line 0.6 m behind and 0.6 m in front of each occluder in 0.1 m steps, with the page's soft test: mean difference of the visible share to the truth's (exact depth, band 0.015), and the difference in visibility flips (counted as `tools/occlusion_pass.mjs` does) |
+| measure                      | what                                                                                                                                                                                                                                                                                                      |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ordering %                   | for object depths every 0.25 m from 3 m to 15 m, the share of occluder pixels on the correct side (nearer or farther than the object), averaged: **the number that matters most**                                                                                                                         |
+| edge px                      | for the same depths, the page's hiding mask at visibility 0.5 (nearer than the object and more than 1.5 × band off the ground, band 0.06) against the true one (occluders only, the grass tufts left out): mean distance between the two boundaries both ways, each capped at 50 px                       |
+| occluder / ground med, p90 % | `                                                                                                                                                                                                                                                                                                         | z − z_true | / z_true` on occluder pixels and on true ground pixels |
+| normal °                     | the gbuffer stage's normals from this depth against those from the exact depth, on occluder pixels                                                                                                                                                                                                        |
+| pass share error, flips off  | a 0.4 × 0.6 m card walked 3 m along a line 0.6 m behind and 0.6 m in front of each occluder in 0.1 m steps, with the page's soft test: mean difference of the visible share to the truth's (exact depth, band 0.015), and the difference in visibility flips (counted as `tools/occlusion_pass.mjs` does) |
 
 It cached each model's output on every still in `data/prepared/p021-depth-test/`, which `prep/score_rows.py` still reads for `rows.order_pct`. Marigold needed `diffusers` (never in `requirements.txt`).
 
 **1. Models**, each with the old scale-and-offset fit, averaged over the five scenes (time per picture on the development laptop's CPU, 6 threads; peak memory of the whole run):
 
-| model | ordering % | edge px | occluder med / p90 % | ground med / p90 % | normal ° | pass share error | flips off | s per picture | peak GB |
-|---|---|---|---|---|---|---|---|---|---|
-| Depth Anything V2 Small | 92.9 | 13.00 | 5.4 / 26.3 | 1.8 / 32.4 | 44.0 | 0.012 | 3.8 | 1.3 | 0.8 |
-| Depth Anything V2 Base | 93.5 | 12.70 | 5.5 / 22.8 | 1.8 / 27.4 | 40.5 | 0.009 | 3.8 | 3.6 | 1.4 |
-| Depth Anything V2 Large | 93.6 | 11.80 | 5.2 / 21.9 | 1.5 / 26.8 | 39.1 | 0.008 | 3.2 | 11.5 | 2.8 |
-| Depth Anything V2 Metric Outdoor Base (the old default) | 90.5 | 23.48 | 15.0 / 34.7 | 2.7 / 52.6 | 54.0 | 0.064 | 3.6 | 4.9 | 1.4 |
-| Depth Anything V2 Metric Outdoor Large | 91.0 | 19.79 | 14.2 / 34.3 | 1.9 / 45.3 | 52.8 | 0.023 | 3.2 | 12.0 | 2.8 |
-| Apple DepthPro | **94.4** | **8.49** | 6.9 / 22.5 | 1.7 / 27.1 | 40.2 | 0.010 | 3.4 | 759 | 9.0 |
-| ZoeDepth (`Intel/zoedepth-nyu-kitti`) | 91.9 | 20.96 | 14.3 / 26.2 | 3.6 / 30.7 | 56.4 | 0.056 | 3.2 | 5.9 | 2.6 |
-| DPT-Large (`Intel/dpt-large`) | 90.0 | 17.72 | 10.5 / 36.8 | 2.1 / 44.6 | 51.4 | 0.018 | 4.4 | 2.4 | 2.4 |
-| Marigold depth v1.1 (`diffusers`, 1 step, ensemble 1) | 89.2 | 46.57 | 16.3 / 31.7 | 26.5 / 83.5 | 53.5 | 0.714 | 7.4 | 22.9 | 6.9 |
+| model                                                   | ordering % | edge px  | occluder med / p90 % | ground med / p90 % | normal ° | pass share error | flips off | s per picture | peak GB |
+| ------------------------------------------------------- | ---------- | -------- | -------------------- | ------------------ | -------- | ---------------- | --------- | ------------- | ------- |
+| Depth Anything V2 Small                                 | 92.9       | 13.00    | 5.4 / 26.3           | 1.8 / 32.4         | 44.0     | 0.012            | 3.8       | 1.3           | 0.8     |
+| Depth Anything V2 Base                                  | 93.5       | 12.70    | 5.5 / 22.8           | 1.8 / 27.4         | 40.5     | 0.009            | 3.8       | 3.6           | 1.4     |
+| Depth Anything V2 Large                                 | 93.6       | 11.80    | 5.2 / 21.9           | 1.5 / 26.8         | 39.1     | 0.008            | 3.2       | 11.5          | 2.8     |
+| Depth Anything V2 Metric Outdoor Base (the old default) | 90.5       | 23.48    | 15.0 / 34.7          | 2.7 / 52.6         | 54.0     | 0.064            | 3.6       | 4.9           | 1.4     |
+| Depth Anything V2 Metric Outdoor Large                  | 91.0       | 19.79    | 14.2 / 34.3          | 1.9 / 45.3         | 52.8     | 0.023            | 3.2       | 12.0          | 2.8     |
+| Apple DepthPro                                          | **94.4**   | **8.49** | 6.9 / 22.5           | 1.7 / 27.1         | 40.2     | 0.010            | 3.4       | 759           | 9.0     |
+| ZoeDepth (`Intel/zoedepth-nyu-kitti`)                   | 91.9       | 20.96    | 14.3 / 26.2          | 3.6 / 30.7         | 56.4     | 0.056            | 3.2       | 5.9           | 2.6     |
+| DPT-Large (`Intel/dpt-large`)                           | 90.0       | 17.72    | 10.5 / 36.8          | 2.1 / 44.6         | 51.4     | 0.018            | 4.4       | 2.4           | 2.4     |
+| Marigold depth v1.1 (`diffusers`, 1 step, ensemble 1)   | 89.2       | 46.57    | 16.3 / 31.7          | 26.5 / 83.5        | 53.5     | 0.714            | 7.4       | 22.9          | 6.9     |
 
 All nine loaded from plain weights; none was skipped. DPT-Large's loader reports one fusion layer's weights as missing (a layer the original DPT never uses). Marigold gives depth up to an unknown scale and offset (0 near, 1 far), not inverse depth, so neither alignment below suits it (with the monotone remap 1/depth explodes near the camera: ordering 68.1 %); it is out. The relative Depth Anything models beat the metric ones once tied to the ground.
 
 **2. Alignment** on the best three (and Marigold): the monotone remap against the old fit.
 
-| candidate | ordering % | edge px | occluder med / p90 % | ground med / p90 % | normal ° | pass share error | flips off |
-|---|---|---|---|---|---|---|---|
-| DepthPro, fit | 94.4 | 8.49 | 6.9 / 22.5 | 1.7 / 27.1 | 40.2 | 0.010 | 3.4 |
-| DepthPro, monotone | 94.2 | 8.05 | 6.8 / 23.9 | 0.8 / 6.5 | 40.0 | 0.012 | 3.4 |
-| Large, fit | 93.6 | 11.80 | 5.2 / 21.9 | 1.5 / 26.8 | 39.1 | 0.008 | 3.2 |
-| Large, monotone | 93.5 | 9.00 | 4.9 / 22.6 | 0.5 / 3.1 | 39.0 | 0.009 | 3.0 |
-| Base, fit | 93.5 | 12.70 | 5.5 / 22.8 | 1.8 / 27.4 | 40.5 | 0.009 | 3.8 |
-| Base, monotone | 93.3 | 8.90 | 5.5 / 24.9 | 0.5 / 2.5 | 40.3 | 0.008 | 3.4 |
+| candidate          | ordering % | edge px | occluder med / p90 % | ground med / p90 % | normal ° | pass share error | flips off |
+| ------------------ | ---------- | ------- | -------------------- | ------------------ | -------- | ---------------- | --------- |
+| DepthPro, fit      | 94.4       | 8.49    | 6.9 / 22.5           | 1.7 / 27.1         | 40.2     | 0.010            | 3.4       |
+| DepthPro, monotone | 94.2       | 8.05    | 6.8 / 23.9           | 0.8 / 6.5          | 40.0     | 0.012            | 3.4       |
+| Large, fit         | 93.6       | 11.80   | 5.2 / 21.9           | 1.5 / 26.8         | 39.1     | 0.008            | 3.2       |
+| Large, monotone    | 93.5       | 9.00    | 4.9 / 22.6           | 0.5 / 3.1          | 39.0     | 0.009            | 3.0       |
+| Base, fit          | 93.5       | 12.70   | 5.5 / 22.8           | 1.8 / 27.4         | 40.5     | 0.009            | 3.8       |
+| Base, monotone     | 93.3       | 8.90    | 5.5 / 24.9           | 0.5 / 2.5          | 40.3     | 0.008            | 3.4       |
 
 The remap cuts the edge error by 5 to 30 % and the ground's 90th percentile from about 27 % to 3 to 7 %, at 0.1 to 0.2 points of ordering. **Kept**: the ground is what the page's ground rule tests against, and with the old fit Depth Anything's ground beside park-v1's trunk was 6 % too near (plan 012's third flip, gone below). A remap that also depends on the image column (variant iii) was not built in plan 021: after the remap the ground's error in the right third minus the left third is within ±1.9 % on every scene for Depth Anything, and for DepthPro −3.1 % and −3.0 % on two scenes, +0.1 to −1.3 % on the rest. Plan 022 tried it: each model's remapped depth times a factor linear in the image column, fitted by least squares to the flat ground's `zc` over the estimate (per column the median over the found ground), before the mean. It removes the trend (DepthPro −3.1 → +0.6 % on low-wide, −3.0 → 0.0 % on pole-bush) and on the recipe's average moves ordering 94.1 → 94.2 % but edges 4.37 → 4.44 px; per scene edges get worse on pole-bush (8.29 → 10.24 px) and bench-box (1.50 → 1.83 px, ordering 99.2 → 99.0 %), better on low-wide (6.51 → 4.55 px, ordering 93.7 → 94.2 %), unchanged on park-v1 and two-trunks. **Not kept**, the code removed.
 
 **3. Layering by ground contact** (in the former `score_depth.py`, `regions()` and `layer()`): pixels whose aligned `1/zc` is more than 5 % above the flat ground's and nearer than 100 m, grouped into connected regions cut at 10 % steps in `1/zc`; each region's foot is its lowest pixel, walked down while the pixel below looks more like the thing than like the ground. A region or column takes the flat ground's depth at its foot. Guards found necessary on the stills: the pixel below the foot must be within 5 % of the ground's depth (otherwise sky between leaves and shadows became "things"); a contact more than 1.15 times off the region's median model depth is not believed (a bench behind a row of grass otherwise takes the grass's foot; 1.1 and 1.25 tried); and only pixels within 1.15 of the contact take it.
 
-| candidate | ordering % | edge px | occluder med / p90 % | normal ° | pass share error | flips off |
-|---|---|---|---|---|---|---|
-| Large, monotone | 93.5 | 9.00 | 4.9 / 22.6 | 39.0 | 0.009 | 3.0 |
-| + one depth per region | 92.9 | 6.15 | 6.0 / 29.2 | 44.1 | 0.009 | 2.6 |
-| + one depth per column | 93.3 | 6.35 | 5.7 / 23.9 | 45.8 | 0.017 | 3.0 |
-| + per region, minimum with the model | 93.3 | 10.37 | 5.4 / 23.5 | 44.5 | 0.009 | 3.0 |
-| + per column, minimum with the model | 93.6 | 9.69 | 4.7 / 22.6 | 40.0 | 0.008 | 3.0 |
-| DepthPro, monotone | 94.2 | 8.05 | 6.8 / 23.9 | 40.0 | 0.012 | 3.4 |
-| + one depth per region | 94.2 | 8.86 | 7.0 / 24.6 | 45.1 | 0.012 | 2.6 |
-| + one depth per column | 93.8 | 9.30 | 7.8 / 25.2 | 46.1 | 0.020 | 2.6 |
+| candidate                            | ordering % | edge px | occluder med / p90 % | normal ° | pass share error | flips off |
+| ------------------------------------ | ---------- | ------- | -------------------- | -------- | ---------------- | --------- |
+| Large, monotone                      | 93.5       | 9.00    | 4.9 / 22.6           | 39.0     | 0.009            | 3.0       |
+| + one depth per region               | 92.9       | 6.15    | 6.0 / 29.2           | 44.1     | 0.009            | 2.6       |
+| + one depth per column               | 93.3       | 6.35    | 5.7 / 23.9           | 45.8     | 0.017            | 3.0       |
+| + per region, minimum with the model | 93.3       | 10.37   | 5.4 / 23.5           | 44.5     | 0.009            | 3.0       |
+| + per column, minimum with the model | 93.6       | 9.69    | 4.7 / 22.6           | 40.0     | 0.008            | 3.0       |
+| DepthPro, monotone                   | 94.2       | 8.05    | 6.8 / 23.9           | 40.0     | 0.012            | 3.4       |
+| + one depth per region               | 94.2       | 8.86    | 7.0 / 24.6           | 45.1     | 0.012            | 2.6       |
+| + one depth per column               | 93.8       | 9.30    | 7.8 / 25.2           | 46.1     | 0.020            | 2.6       |
 
 **Not kept.** Per region cuts Large's edge error by a third, but costs ordering on four of the five scenes and is worse on edges on bench-box and low-wide; on DepthPro it helps nothing. Most ordering errors are within 2 px of an occluder's edge (60 to 80 % of them, except bench-box), which contact depth does not touch, and the foot found is a little too high (the model blurs into the ground near it), so the contact depth comes out a few % too far. Per column breaks on park-v1's bench: the columns between its legs see the far ground under the seat. A control, each region flattened to its own median model depth, was much worse (Base: ordering 89.3 %, edges 17.2 px), so the contact itself is what helps the edges.
 
 **4. Edges, 5. agreement:**
 
-| candidate | ordering % | edge px | occluder med / p90 % | ground med / p90 % | normal ° | pass share error | flips off |
-|---|---|---|---|---|---|---|---|
-| DepthPro, monotone | 94.2 | 8.05 | 6.8 / 23.9 | 0.8 / 6.5 | 40.0 | 0.012 | 3.4 |
-| + guided filter r 2, eps 1e-4 | 93.7 | 8.40 | 7.4 / 25.4 | 0.8 / 6.6 | 41.1 | 0.013 | 3.4 |
-| + guided filter r 2, then layering per region | 93.7 | 9.39 | 7.4 / 26.1 | 0.8 / 6.6 | 46.2 | 0.013 | 3.0 |
-| + guided filter r 4, eps 1e-3 | 92.7 | 7.92 | 8.7 / 29.0 | 0.8 / 6.8 | 46.9 | 0.015 | 3.8 |
-| + guided filter r 4, then layering per region | 92.7 | 9.09 | 9.2 / 29.6 | 0.8 / 6.8 | 50.3 | 0.015 | 3.4 |
-| **mean 1/zc of DepthPro and Large, monotone** | 94.1 | **4.37** | 4.6 / 22.3 | 0.6 / 4.1 | **36.5** | 0.009 | 3.4 |
-| median of DepthPro, Large and Base, monotone | 93.8 | 8.63 | 4.8 / 21.2 | 0.4 / 2.5 | 38.5 | 0.008 | 3.0 |
+| candidate                                     | ordering % | edge px  | occluder med / p90 % | ground med / p90 % | normal ° | pass share error | flips off |
+| --------------------------------------------- | ---------- | -------- | -------------------- | ------------------ | -------- | ---------------- | --------- |
+| DepthPro, monotone                            | 94.2       | 8.05     | 6.8 / 23.9           | 0.8 / 6.5          | 40.0     | 0.012            | 3.4       |
+| + guided filter r 2, eps 1e-4                 | 93.7       | 8.40     | 7.4 / 25.4           | 0.8 / 6.6          | 41.1     | 0.013            | 3.4       |
+| + guided filter r 2, then layering per region | 93.7       | 9.39     | 7.4 / 26.1           | 0.8 / 6.6          | 46.2     | 0.013            | 3.0       |
+| + guided filter r 4, eps 1e-3                 | 92.7       | 7.92     | 8.7 / 29.0           | 0.8 / 6.8          | 46.9     | 0.015            | 3.8       |
+| + guided filter r 4, then layering per region | 92.7       | 9.09     | 9.2 / 29.6           | 0.8 / 6.8          | 50.3     | 0.015            | 3.4       |
+| **mean 1/zc of DepthPro and Large, monotone** | 94.1       | **4.37** | 4.6 / 22.3           | 0.6 / 4.1          | **36.5** | 0.009            | 3.4       |
+| median of DepthPro, Large and Base, monotone  | 93.8       | 8.63     | 4.8 / 21.2           | 0.4 / 2.5          | 38.5     | 0.008            | 3.0       |
 
 The guided filter (on `1/zc`, the grey plate as the guide, box filters in `scipy`) is worse at every setting tried (on Large too: r 2 to 8, eps 1e-4 to 1e-2): it smooths the depth more than it snaps it. **Agreement of two models is kept**: against DepthPro alone it halves the edge error on average and is better or equal on edges in every scene (low-wide 22.0 → 6.5 px), with the best occluder error and normals; ordering is 0.1 points lower on average, 1.4 lower on low-wide, 0.8 on two-trunks and 0.6 on park-v1, 2.7 higher on pole-bush.
 
@@ -423,27 +431,27 @@ The guided filter (on `1/zc`, the grey plate as the guide, box filters in `scipy
 
 **The default against the old method, per scene** (`--table final`):
 
-| scene | ordering %, old → new | edge px | occluder med % | normal ° | pass share error | flips off |
-|---|---|---|---|---|---|---|
-| bench-box | 98.2 → 99.2 | 19.14 → 1.50 | 3.9 → 1.0 | 38.9 → 14.6 | 0.037 → 0.012 | 8 → 8 |
-| low-wide | 92.3 → 93.7 | 32.70 → 6.51 | 11.1 → 6.8 | 55.7 → 42.1 | 0.037 → 0.021 | 3 → 5 |
-| park-v1 | 93.4 → 95.6 | 21.21 → 2.30 | 8.9 → 2.0 | 49.6 → 29.4 | 0.045 → 0.005 | 3 → 4 |
-| pole-bush | 83.6 → 94.0 | 19.05 → 8.29 | 27.9 → 5.7 | 66.9 → 50.4 | 0.004 → 0.002 | 0 → 0 |
-| two-trunks | 85.1 → 88.2 | 25.30 → 3.27 | 23.1 → 7.7 | 59.1 → 46.0 | 0.196 → 0.006 | 4 → 0 |
-| average | 90.5 → **94.1** | 23.48 → **4.37** | 15.0 → 4.6 | 54.0 → 36.5 | 0.064 → 0.009 | 3.6 → 3.4 |
+| scene      | ordering %, old → new | edge px          | occluder med % | normal °    | pass share error | flips off |
+| ---------- | --------------------- | ---------------- | -------------- | ----------- | ---------------- | --------- |
+| bench-box  | 98.2 → 99.2           | 19.14 → 1.50     | 3.9 → 1.0      | 38.9 → 14.6 | 0.037 → 0.012    | 8 → 8     |
+| low-wide   | 92.3 → 93.7           | 32.70 → 6.51     | 11.1 → 6.8     | 55.7 → 42.1 | 0.037 → 0.021    | 3 → 5     |
+| park-v1    | 93.4 → 95.6           | 21.21 → 2.30     | 8.9 → 2.0      | 49.6 → 29.4 | 0.045 → 0.005    | 3 → 4     |
+| pole-bush  | 83.6 → 94.0           | 19.05 → 8.29     | 27.9 → 5.7     | 66.9 → 50.4 | 0.004 → 0.002    | 0 → 0     |
+| two-trunks | 85.1 → 88.2           | 25.30 → 3.27     | 23.1 → 7.7     | 59.1 → 46.0 | 0.196 → 0.006    | 4 → 0     |
+| average    | 90.5 → **94.1**       | 23.48 → **4.37** | 15.0 → 4.6     | 54.0 → 36.5 | 0.064 → 0.009    | 3.6 → 3.4 |
 
 Better on ordering and edges in every scene. In the simulated passes the flip count moves further from the truth on low-wide and park-v1 (the page's own passes on park-v1, below, went from 3 to 2 flips, as with exact depth).
 
 **On the page** (`data/prepared/p021-*`, the camera set to the truth, `&band=0.06`; plan 012's commands):
 
-| test | old (`--method fit`) | new | exact depth |
-|---|---|---|---|
-| park-v1 (prepared plate), overlap-region error over 91 frames | 3.146 | 3.137 | 3.068 |
-| park-v1, pass behind the trunk (Z 9.6): flips | 3 | **2** | 2 |
-| park-v1, pass in front (Z 8.4): visible share | 1.000 everywhere | 1.000 everywhere | 1.000 |
-| two-trunks, fox 0.15 → 0.25 m right at Z 7.1: visible share | 0.738, 0.700 | 0.635, 0.588 | 0.634, 0.586 |
-| the same at Z 9.5 | 0.746, 0.567 | 0.742, 0.554 | 0.742, 0.566 |
-| the same at Z 12.5 | 0.214, 0.158 | 1.000, 0.752 | 1.000, 0.765 |
+| test                                                          | old (`--method fit`) | new              | exact depth  |
+| ------------------------------------------------------------- | -------------------- | ---------------- | ------------ |
+| park-v1 (prepared plate), overlap-region error over 91 frames | 3.146                | 3.137            | 3.068        |
+| park-v1, pass behind the trunk (Z 9.6): flips                 | 3                    | **2**            | 2            |
+| park-v1, pass in front (Z 8.4): visible share                 | 1.000 everywhere     | 1.000 everywhere | 1.000        |
+| two-trunks, fox 0.15 → 0.25 m right at Z 7.1: visible share   | 0.738, 0.700         | 0.635, 0.588     | 0.634, 0.586 |
+| the same at Z 9.5                                             | 0.746, 0.567         | 0.742, 0.554     | 0.742, 0.566 |
+| the same at Z 12.5                                            | 0.214, 0.158         | 1.000, 0.752     | 1.000, 0.765 |
 
 With the old depth the trunk at 6.5 m hid the fox at 12.5 m almost entirely; it should be fully visible at the first position. The scripted park-v1 walk is too easy to tell depths apart (the overlap error barely moves), as plan 012 found.
 
@@ -503,7 +511,7 @@ and without the layer (`web/README.md`, Moving things).
 
 ## Ground rows for occlusion (plan 024)
 
-The object goes behind things by comparing **image rows**, not metres, so it needs no camera. On flat ground, farther means higher in the picture, so every point of the scene can be described by the row at which the ground is as far away as that point: its *ground row*. For the object this is exactly the row of its foot on screen. For a background pixel it comes from the depth models: on ground pixels both the model's value and the pixel's own row are known, which gives a monotone curve from model value to row; applied to any pixel it gives a lawn pixel its own row and a tree trunk the row where it meets the lawn. The page hides an object pixel where the background's ground row lies below the object's foot row (nearer) by more than a soft band, and the background pixel is not ground itself; a wrong camera then draws the object at the wrong size, but it still goes behind the right things, and correcting the horizon or the field of view needs nothing recomputed.
+The object goes behind things by comparing **image rows**, not metres, so it needs no camera. On flat ground, farther means higher in the picture, so every point of the scene can be described by the row at which the ground is as far away as that point: its _ground row_. For the object this is exactly the row of its foot on screen. For a background pixel it comes from the depth models: on ground pixels both the model's value and the pixel's own row are known, which gives a monotone curve from model value to row; applied to any pixel it gives a lawn pixel its own row and a tree trunk the row where it meets the lawn. The page hides an object pixel where the background's ground row lies below the object's foot row (nearer) by more than a soft band, and the background pixel is not ground itself; a wrong camera then draws the object at the wrong size, but it still goes behind the right things, and correcting the horizon or the field of view needs nothing recomputed.
 
 The rows stage (`prep/rows/depth_models.py`) writes `depth/rows.png` (16 bits, high byte red, low byte green: row × 16 + 1, pixel centres at row + 0.5; 0 = beyond the found ground, sky or far backdrop, never in front) and `depth/rows.json` (`recipe`, `scale`, `rows_ok`, `reason`, `leftover_rows` per model, `ground_share`). It does not depend on the camera, so a saved set-up or a camera height does not make it again. About 2 s with both models' outputs cached; Depth Anything V2 Large adds about 20 s (3 GB) on a background whose cache lacks it. How it is made (`ground_rows`, `rows_from_models` in `prep/rows/depth_models.py`), for DepthPro and Depth Anything V2 Large separately:
 
@@ -516,15 +524,15 @@ The page's band (`web/main.js`): 3 rows, or 1 % of the distance to the horizon r
 
 **Ordering** (the former `prep/score_depth.py --table rows`; the share of occluder pixels on the correct side of an object placed every 0.25 m from 3 m to 15 m, as in the table above). The ground-row test needs the true camera only to put the test object's foot on its row; it has no camera input otherwise, so a wrong camera cannot change it. The metric test with a wrong camera (focal length × 1.8, as the meadow estimate was, and the horizon 15 rows lower or higher): once with the depth made with that camera and the page using it too (the object on the same screen row), once with the depth made with it and the camera then corrected on the page, which leaves the depth stale:
 
-| scene | leftover rows on the ground, median: DepthPro, Depth Anything V2 Large | ground % of the picture | ground row | metric, true camera | metric, f × 1.8, horizon +15 rows | the same, then corrected on the page | metric, f × 1.8, horizon −15 rows | the same, then corrected on the page |
-|---|---|---|---|---|---|---|---|---|
-| bench-box | 0.6, 0.83 | 51.9 | 99.1 | 99.2 | 99.2 | 61.9 | 99.2 | 68.2 |
-| low-wide | 2.0, 0.58 | 41.4 | 94.5 | 93.4 | 93.5 | 44.5 | 93.3 | 64.9 |
-| park-v1 | 0.6, 0.67 | 54.7 | 95.9 | 95.4 | 95.4 | 50.2 | 95.4 | 56.4 |
-| pole-bush | 2.6, 0.75 | 58.3 | 94.0 | 93.8 | 93.8 | 47.0 | 93.0 | 54.4 |
-| two-trunks | 0.89, 0.96 | 60.8 | 88.5 | 88.1 | 88.1 | 52.5 | 88.0 | 56.7 |
-| **average** | | | **94.4** | **94.0** | **94.0** | **51.2** | **93.8** | **60.1** |
-| garden (no truth) | 3.0, 0.9 | 18.0 | | | | | | |
+| scene             | leftover rows on the ground, median: DepthPro, Depth Anything V2 Large | ground % of the picture | ground row | metric, true camera | metric, f × 1.8, horizon +15 rows | the same, then corrected on the page | metric, f × 1.8, horizon −15 rows | the same, then corrected on the page |
+| ----------------- | ---------------------------------------------------------------------- | ----------------------- | ---------- | ------------------- | --------------------------------- | ------------------------------------ | --------------------------------- | ------------------------------------ |
+| bench-box         | 0.6, 0.83                                                              | 51.9                    | 99.1       | 99.2                | 99.2                              | 61.9                                 | 99.2                              | 68.2                                 |
+| low-wide          | 2.0, 0.58                                                              | 41.4                    | 94.5       | 93.4                | 93.5                              | 44.5                                 | 93.3                              | 64.9                                 |
+| park-v1           | 0.6, 0.67                                                              | 54.7                    | 95.9       | 95.4                | 95.4                              | 50.2                                 | 95.4                              | 56.4                                 |
+| pole-bush         | 2.6, 0.75                                                              | 58.3                    | 94.0       | 93.8                | 93.8                              | 47.0                                 | 93.0                              | 54.4                                 |
+| two-trunks        | 0.89, 0.96                                                             | 60.8                    | 88.5       | 88.1                | 88.1                              | 52.5                                 | 88.0                              | 56.7                                 |
+| **average**       |                                                                        |                         | **94.4**   | **94.0**            | **94.0**                          | **51.2**                             | **93.8**                          | **60.1**                             |
+| garden (no truth) | 3.0, 0.9                                                               | 18.0                    |            |                     |                                   |                                      |                                   |                                      |
 
 On the prepared backgrounds: `eval-park-bg` 0.5 and 0.65 rows, 54.3 % ground; `eval-meadow-bg` 1.33 and 0.47 rows, 45.1 %; `p017-garden` 3.0 and 0.9 rows, 18.0 %; all usable.
 
@@ -536,14 +544,14 @@ The metric test barely moves while the page keeps the camera the depth was made 
 
 The shadow stage (`prep/shadow/scene.py`) estimates the object's first shadow from the shadows already in the clean plate: which way they point and how dark they are. The camera it was made with is stored as `"shadow_recipe"` with `RECIPE` = `{"method": "shadow", "version": 1}`; `prep/run.py` makes it again when a saved set-up's `f` and `theta_deg` or a camera height change, since the direction depends on the camera. It reads `plate.png`, `depth/rows.png`, the camera and `prep/metric_depth.py`'s metric depth of the plate (the cached models: about a minute, most of it the search), and writes into `shadow.json`, which `prep/assemble.py` copies into `clip.json`:
 
-| Key | What |
-|---|---|
-| `"sun"` | unit vector from the ground towards the sun, or `null` when no direction was found (the page then keeps its default) |
-| `"sun_source"` | `"estimated"` or `"default"`; with `"default"`, `"sun_reason"` says why |
-| `"sun_confidence"` | `"high"` (both cues agree within 20°), `"medium"` (no second cue), `"low"` (they disagree; the march is used) |
-| `"sun_estimates"` | both cues with their numbers, the share of dark ground, which was chosen and why |
-| `"shadow"`, `"shadow_source"` | shadowed ÷ lit per colour channel (sRGB values, like `tools/shadow_ratio.py`), `"estimated"` or `"default"` (0.65) |
-| `"shadow_warnings"` | a darkness outside 0.2 to 0.95 (not used) or darker in blue than in red (unusual under a sky) |
+| Key                           | What                                                                                                                 |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `"sun"`                       | unit vector from the ground towards the sun, or `null` when no direction was found (the page then keeps its default) |
+| `"sun_source"`                | `"estimated"` or `"default"`; with `"default"`, `"sun_reason"` says why                                              |
+| `"sun_confidence"`            | `"high"` (both cues agree within 20°), `"medium"` (no second cue), `"low"` (they disagree; the march is used)        |
+| `"sun_estimates"`             | both cues with their numbers, the share of dark ground, which was chosen and why                                     |
+| `"shadow"`, `"shadow_source"` | shadowed ÷ lit per colour channel (sRGB values, like `tools/shadow_ratio.py`), `"estimated"` or `"default"` (0.65)   |
+| `"shadow_warnings"`           | a darkness outside 0.2 to 0.95 (not used) or darker in blue than in red (unusual under a sky)                        |
 
 `depth/shadow_mask.png` keeps the dark regions found. The page takes the darkness from `clip.json` when `web/clips/<bg>.json` has none (`web/README.md`); a saved set-up always wins.
 
@@ -561,27 +569,27 @@ The estimate is made once on the plate, the clip's typical light; `light.json` k
 
 **Results with the true camera** (the former `prep/score_shadow.py`, removed in plan 047): the five `park-sunturn-v1` stills (the park with the sun turned 0 to 60°) and the five depth-test scenes, each read as a plain picture (picture, ground rows and metric depth from the models' cached outputs in `data/prepared/p021-depth-test/`, true camera). The sun-turn stills reuse the park-v1 still's model outputs: same scene and camera (still 0 is that still, pixel for pixel). All five depth-test scenes have the same sun, and the depth-test park still is the first sun-turn still, so the table has nine rows.
 
-| still | true compass / height | march: compass / height (score, peak) | its error | base cue: compass / height | its error | chosen, confidence | darkness r g b |
-|---|---|---|---|---|---|---|---|
-| park-sunturn 0° | 144.8 / 33.6 | 132 / 35 (0.27, 9.5) | 12.8 / +1.4 | 150 / 21 | 4.7 / −12.4 | march, high | 0.667 0.667 0.770 |
-| park-sunturn 15° | 159.8 / 33.6 | 147 / 37 (0.29, 9.8) | 12.8 / +3.4 | 156 / 20 | 3.8 / −13.3 | march, high | 0.705 0.717 0.803 |
-| park-sunturn 30° | 174.8 / 33.6 | 158 / 43 (0.26, 6.9) | 16.8 / +9.4 | 172 / 21 | 3.0 / −12.8 | march, high | 0.731 0.750 0.820 |
-| park-sunturn 45° | 189.8 / 33.6 | 195 / 38 (0.30, 5.4) | 5.2 / +4.4 | 197 / 21 | 7.1 / −12.7 | march, high | 0.709 0.713 0.803 |
-| park-sunturn 60° | 204.8 / 33.6 | 219 / 37 (0.31, 5.7) | 14.2 / +3.4 | 210 / 20 | 4.7 / −13.2 | march, high | 0.696 0.691 0.774 |
-| two-trunks | 144.8 / 33.6 | 136 / 32 (0.25, 25.3) | 8.8 / −1.6 | 142 / 18 | 2.8 / −15.4 | march, high | 0.645 0.652 0.767 |
-| bench-box | 144.8 / 33.6 | 137 / 35 (0.37, 4.0) | 7.8 / +1.4 | 150 / 21 | 5.2 / −12.3 | march, high | 0.529 0.548 0.644 |
-| pole-bush | 144.8 / 33.6 | 132 / 42 (0.24, 31.1) | 12.8 / +8.4 | 295 / 10 | 149.9 / −23.3 | march, low (163° apart) | 0.791 0.805 0.882 |
-| low-wide | 144.8 / 33.6 | **70 / 12** (0.45, 13.0) | **74.8 / −21.6** | 128 / 9 | 16.6 / −24.9 | march, low (58° apart) | 0.617 0.604 0.571 |
+| still            | true compass / height | march: compass / height (score, peak) | its error        | base cue: compass / height | its error     | chosen, confidence      | darkness r g b    |
+| ---------------- | --------------------- | ------------------------------------- | ---------------- | -------------------------- | ------------- | ----------------------- | ----------------- |
+| park-sunturn 0°  | 144.8 / 33.6          | 132 / 35 (0.27, 9.5)                  | 12.8 / +1.4      | 150 / 21                   | 4.7 / −12.4   | march, high             | 0.667 0.667 0.770 |
+| park-sunturn 15° | 159.8 / 33.6          | 147 / 37 (0.29, 9.8)                  | 12.8 / +3.4      | 156 / 20                   | 3.8 / −13.3   | march, high             | 0.705 0.717 0.803 |
+| park-sunturn 30° | 174.8 / 33.6          | 158 / 43 (0.26, 6.9)                  | 16.8 / +9.4      | 172 / 21                   | 3.0 / −12.8   | march, high             | 0.731 0.750 0.820 |
+| park-sunturn 45° | 189.8 / 33.6          | 195 / 38 (0.30, 5.4)                  | 5.2 / +4.4       | 197 / 21                   | 7.1 / −12.7   | march, high             | 0.709 0.713 0.803 |
+| park-sunturn 60° | 204.8 / 33.6          | 219 / 37 (0.31, 5.7)                  | 14.2 / +3.4      | 210 / 20                   | 4.7 / −13.2   | march, high             | 0.696 0.691 0.774 |
+| two-trunks       | 144.8 / 33.6          | 136 / 32 (0.25, 25.3)                 | 8.8 / −1.6       | 142 / 18                   | 2.8 / −15.4   | march, high             | 0.645 0.652 0.767 |
+| bench-box        | 144.8 / 33.6          | 137 / 35 (0.37, 4.0)                  | 7.8 / +1.4       | 150 / 21                   | 5.2 / −12.3   | march, high             | 0.529 0.548 0.644 |
+| pole-bush        | 144.8 / 33.6          | 132 / 42 (0.24, 31.1)                 | 12.8 / +8.4      | 295 / 10                   | 149.9 / −23.3 | march, low (163° apart) | 0.791 0.805 0.882 |
+| low-wide         | 144.8 / 33.6          | **70 / 12** (0.45, 13.0)              | **74.8 / −21.6** | 128 / 9                    | 16.6 / −24.9  | march, low (58° apart)  | 0.617 0.604 0.571 |
 
 The march is within 15° of compass on 7 of the 9 (16.8° on one) and within 10° of height on 8. On low-wide it is wrong: the row of dark low plants across the lawn reads as shadow, and a low sun from the right lets the bench's shadow fall into it; the base cue disagrees, so the confidence says low. The base cue is within 8° of compass wherever its region is a real shadow, but its height is always 12 to 25° too low (the tree's crown leaves the picture, so the measured height is short) and on pole-bush it took a tuft region. The darkness of the park's shadows comes out lighter than the fox's measured shadow (0.585 0.595 0.686): +0.08, +0.07, +0.08 on the park still; bench-box, whose shadows are solid, comes within 0.06.
 
 **The whole path from a plain video** (the estimated camera):
 
-| background | direction | darkness | true |
-|---|---|---|---|
-| `eval-park-bg` | 125.0 / 33.0, low (the base cue, 150.5°, is 26° away): 19.8° / −0.6° off | 0.654 0.663 0.763 (within 0.08 of the truth in each channel) | 144.8 / 33.6; 0.585 0.595 0.686 |
+| background       | direction                                                                          | darkness                                                                    | true                                      |
+| ---------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------- |
+| `eval-park-bg`   | 125.0 / 33.0, low (the base cue, 150.5°, is 26° away): 19.8° / −0.6° off           | 0.654 0.663 0.763 (within 0.08 of the truth in each channel)                | 144.8 / 33.6; 0.585 0.595 0.686           |
 | `eval-meadow-bg` | not found ("no clear direction (best match 0.00, 0.00 times the median)"): default | 0.569 0.597 0.582 from the dark gaps between grass tufts, not from a shadow | none in view; the fox's 0.444 0.519 0.600 |
-| `p017-garden` | 36.0 / 40.0 (sun in front, from the right), low: the base cue says 141° | 0.831 0.860 0.792 | no truth |
+| `p017-garden`    | 36.0 / 40.0 (sun in front, from the right), low: the base cue says 141°            | 0.831 0.860 0.792                                                           | no truth                                  |
 
 On the garden a third of the lawn is darker than the rest (soft light, uneven grass): the direction is not to be trusted and the pale darkness is the only sure part; the object's shadow there points towards the camera and is barely visible.
 
@@ -596,12 +604,12 @@ prep/.venv/bin/python prep/stage.py gbuffer from_depth --in plate=data/clips/par
 prep/.venv/bin/python prep/stage.py gbuffer from_depth --in plate=data/clips/park-v1 --in camera=data/clips/park-v1 --out data/clips/park-v1 --params '{"exact": true}'
 ```
 
-| File | What |
-|---|---|
-| `depth.png` | zc per pixel in the depth PNG format (`tools/make_depth_png.py`): `prep/metric_depth.py`'s estimate (`depth_method`, default `agree`) on `plate.png` (or a rendered clip's `background/0000.png`); ground pixels set to the flat ground's depth; sky and far pixels infinitely far, so they cast no shadow |
-| `normal.png` | world normals as n × 0.5 + 0.5 (X right, Y up, Z forward) from the depth's slope after a 5 px median, each slope taken from the neighbour on the side of the smaller step so it never reaches across a depth edge; ground exactly (0, 1, 0). Alpha 0: no surface to light (sky, beyond 12 m); otherwise 1 + 254 × the picture's brightness over the lit ground's at that row (75th percentile, 9 px median), so the page can tell a real shadow from a false one |
-| `gbuffer.json` | per kind (`estimated`, `exact`) the depth scale and file names |
-| `depth_exact.png`, `normal_exact.png` | with `"exact": true`: the same from a rendered clip's `depth/0000.exr`, for comparison (`?gbuffer=exact`) |
+| File                                  | What                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `depth.png`                           | zc per pixel in the depth PNG format (`tools/make_depth_png.py`): `prep/metric_depth.py`'s estimate (`depth_method`, default `agree`) on `plate.png` (or a rendered clip's `background/0000.png`); ground pixels set to the flat ground's depth; sky and far pixels infinitely far, so they cast no shadow                                                                                                                                                       |
+| `normal.png`                          | world normals as n × 0.5 + 0.5 (X right, Y up, Z forward) from the depth's slope after a 5 px median, each slope taken from the neighbour on the side of the smaller step so it never reaches across a depth edge; ground exactly (0, 1, 0). Alpha 0: no surface to light (sky, beyond 12 m); otherwise 1 + 254 × the picture's brightness over the lit ground's at that row (75th percentile, 9 px median), so the page can tell a real shadow from a false one |
+| `gbuffer.json`                        | per kind (`estimated`, `exact`) the depth scale and file names                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `depth_exact.png`, `normal_exact.png` | with `"exact": true`: the same from a rendered clip's `depth/0000.exr`, for comparison (`?gbuffer=exact`)                                                                                                                                                                                                                                                                                                                                                        |
 
 - **What is estimated:** the depth and the normals, from the colour picture alone (plus the estimated camera). Nothing else: no albedo (the page relights by ratios).
 - **Ground:** below the horizon, and zc within 5 % of the flat ground's, or 1/zc rising up the picture at least 0.35 times as fast as the flat ground's. The second rule is needed because Depth Anything squeezes far ground nearer (on park-v1 its median error is 0.8 % in the lowest rows, 11 % in the middle, 60 % near the horizon) but it still recedes, and a standing thing does not. Against the exact depth's ground on park-v1 (5 % rule), the slope rule alone finds 94.5 % of it.
@@ -642,10 +650,10 @@ Hiding behind things uses the ground rows, which need no camera, so it is on fro
 
 The matte stage (`prep/matte/`, method `birefnet`) takes nothing but an object video (the object in its own scene, fixed camera, no mask) and cuts the object out for the live page into its out folder. It never reads a truth file. The video is taken as one loop.
 
-| File | What |
-|---|---|
-| `object/0000.png` … | the cut-out per frame: colour with the old backdrop colour removed at the edge, soft alpha; straight alpha like a rendered clip's `object/` |
-| `object_sheet.png` | the same frames packed by `tools/make_sheet.py` (premultiplied colour, exact alpha, 8 columns) |
+| File                                                         | What                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `object/0000.png` …                                          | the cut-out per frame: colour with the old backdrop colour removed at the edge, soft alpha; straight alpha like a rendered clip's `object/`                                                                                                                                                                                                      |
+| `object_sheet.png`                                           | the same frames packed by `tools/make_sheet.py` (premultiplied colour, exact alpha, 8 columns)                                                                                                                                                                                                                                                   |
 | `matte.json` (copied into `clip.json` by `prep/assemble.py`) | `loop`, `object_height` (1.0 m and `"height_source": "default"` unless the `height` param is given: a video does not show real size), `tile.foot` (middle of the lowest mask row, median over the frames, so it cannot wobble), `tile.px_per_m` (median mask height in px / `object_height`), `object_sheet`, `"sun": null`, and the method used |
 
 ## Run
@@ -662,8 +670,8 @@ Method `birefnet`; param `height` (m). Model runs use at most 6 CPU threads (`TH
 
 ## The methods
 
-| method | How | Time on the development laptop's CPU (a Blender render running beside it) |
-|---|---|---|
+| method     | How                                                                                                  | Time on the development laptop's CPU (a Blender render running beside it)                                     |
+| ---------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `birefnet` | BiRefNet (general weights, ONNX export `onnx-community/BiRefNet-ONNX`, MIT) per frame at 1024 × 1024 | about 17 s per frame (plan 020, nothing else running; plan 011 measured 18 min for 30 frames beside a render) |
 
 Then `pymatting`'s `estimate_foreground_ml` removes the old backdrop colour from the edge pixels.
@@ -674,16 +682,16 @@ The `sam2` method, the time filter and the option to keep the video's edge colou
 
 Measured with the former `prep/score_object.py` against the exact object of our two rendered clips (30 frames each). alpha: mean |alpha error| (0-255) over the tile; a.edge: the same in the edge band (true alpha strictly between 0 and 255, widened by 3 px); flick: mean change of the alpha error between neighbouring frames (lower is steadier); colour, c.edge: error of the premultiplied colour (0-255); foot: px from the true `tile.foot`; shadow: share of the true shadow area kept.
 
-| clip | method | alpha | a.edge | flick | colour | c.edge | foot | shadow |
-|---|---|---|---|---|---|---|---|---|
-| meadow-v1 | key | 1.13 | 43.97 | 0.712 | 0.61 | 18.74 | 25.3 | 0.0% |
-| meadow-v1 | **birefnet** | 0.22 | **12.07** | **0.216** | 0.40 | **10.90** | 26.0 | 0.1% |
-| meadow-v1 | birefnet + time filter | 0.26 | 14.05 | 0.248 | 0.41 | 11.37 | 26.0 | 0.1% |
-| meadow-v1 | sam2 + time filter | 0.25 | 13.74 | 0.299 | 0.49 | 15.71 | 27.5 | 0.0% |
-| park-v1 | key | 1.25 | 67.38 | 0.439 | 0.42 | 19.23 | 16.6 | 0.0% |
-| park-v1 | **birefnet** | 0.19 | **13.39** | 0.167 | 0.26 | **9.90** | 18.0 | 0.4% |
-| park-v1 | birefnet + time filter | 0.20 | 13.75 | 0.156 | 0.26 | 9.94 | 17.7 | 0.2% |
-| park-v1 | sam2 + time filter | 0.28 | 20.13 | 0.276 | 0.35 | 16.03 | 18.7 | 0.0% |
+| clip      | method                 | alpha | a.edge    | flick     | colour | c.edge    | foot | shadow |
+| --------- | ---------------------- | ----- | --------- | --------- | ------ | --------- | ---- | ------ |
+| meadow-v1 | key                    | 1.13  | 43.97     | 0.712     | 0.61   | 18.74     | 25.3 | 0.0%   |
+| meadow-v1 | **birefnet**           | 0.22  | **12.07** | **0.216** | 0.40   | **10.90** | 26.0 | 0.1%   |
+| meadow-v1 | birefnet + time filter | 0.26  | 14.05     | 0.248     | 0.41   | 11.37     | 26.0 | 0.1%   |
+| meadow-v1 | sam2 + time filter     | 0.25  | 13.74     | 0.299     | 0.49   | 15.71     | 27.5 | 0.0%   |
+| park-v1   | key                    | 1.25  | 67.38     | 0.439     | 0.42   | 19.23     | 16.6 | 0.0%   |
+| park-v1   | **birefnet**           | 0.19  | **13.39** | 0.167     | 0.26   | **9.90**  | 18.0 | 0.4%   |
+| park-v1   | birefnet + time filter | 0.20  | 13.75     | 0.156     | 0.26   | 9.94      | 17.7 | 0.2%   |
+| park-v1   | sam2 + time filter     | 0.28  | 20.13     | 0.276     | 0.35   | 16.03     | 18.7 | 0.0%   |
 
 **Default: `birefnet` without the time filter.** It has the lowest edge error on both clips and the lowest flicker on meadow; on park the time filter lowers flicker a little (0.156 against 0.167) but raises the edge error, and on meadow it makes both worse, because the legs move fast and the median lags behind them. SAM 2.1 alone tracks the whole object, but its edge is a mask's, coarser than BiRefNet's. The planned video method was SAM 2.1 followed by MatAnyone 2 for the soft edge, on the cluster GPU. MatAnyone 2 is installable only from GitHub source (not on PyPI), which is not allowed on the development laptop, so it was not tried; without it nothing needs a GPU, so SAM 2.1 ran on the CPU. These numbers say nothing about MatAnyone 2. The key is fast and drops the shadow, but it also drops the grey parts of the fox (legs, chest, tail tip), which look like shadow in colour.
 
@@ -697,12 +705,12 @@ List a prepared object as `{"name": "<name>", "path": "data/prepared/<name>", "k
 
 Measured with `tools/measure.py` against each clip's `reference/` (the extra flicker with a measure it had until plan 047; 150 frames; prepared with `--height 0.6`, the true size):
 
-| clip | object | error, object box | extra flicker, mean |
-|---|---|---|---|
-| meadow-v1 | exact (rendered) | 7.65 | 0.224 |
-| meadow-v1 | prepared (birefnet) | 9.04 | −1.486 |
-| park-v1 | exact (rendered) | 4.67 | −0.050 |
-| park-v1 | prepared (birefnet) | 5.88 | −0.562 |
+| clip      | object              | error, object box | extra flicker, mean |
+| --------- | ------------------- | ----------------- | ------------------- |
+| meadow-v1 | exact (rendered)    | 7.65              | 0.224               |
+| meadow-v1 | prepared (birefnet) | 9.04              | −1.486              |
+| park-v1   | exact (rendered)    | 4.67              | −0.050              |
+| park-v1   | prepared (birefnet) | 5.88              | −0.562              |
 
 On meadow the prepared object is drawn about 10% smaller than the rendered one (181.7 px/m against 162.8): its pixels per metre come from the mask's height, the rendered clip's from the 3D model. On park the two scales agree (152.5 against 152.3), so there the higher box error comes mostly from the foot point, 18 px from the true one (see above), which shifts the whole object. Why the prepared object's extra flicker is lower than the exact one's on both clips is not explained; a smaller or shifted object inside the fixed box is a guess.
 
@@ -716,20 +724,20 @@ prep/.venv/bin/python prep/stage.py normals model --in matte=data/clips/lawn-sun
 prep/.venv/bin/python prep/test_normals.py                                                                                   # prints ok
 ```
 
-| method | How |
-|---|---|
-| `inflate` | the mask blown up like a balloon: height = a sphere's profile over the distance to the mask's edge (radius = the largest distance), smoothed, normals from its slope. No model. |
-| `model` | Depth Anything V2 Small (`depth-anything/Depth-Anything-V2-Small-hf` in `transformers`, plain weights, Apache 2.0, about 100 MB) on each picture over mid-grey gives relative inverse depth; its unknown scale is set so its spread inside the mask equals the inflated surface's; normals from its slope; then each pixel more than 3 px inside the mask becomes the mean of its frame and the two neighbours (the loop wraps). `--no-smooth` skips that. |
+| method    | How                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inflate` | the mask blown up like a balloon: height = a sphere's profile over the distance to the mask's edge (radius = the largest distance), smoothed, normals from its slope. No model.                                                                                                                                                                                                                                                                            |
+| `model`   | Depth Anything V2 Small (`depth-anything/Depth-Anything-V2-Small-hf` in `transformers`, plain weights, Apache 2.0, about 100 MB) on each picture over mid-grey gives relative inverse depth; its unknown scale is set so its spread inside the mask equals the inflated surface's; normals from its slope; then each pixel more than 3 px inside the mask becomes the mean of its frame and the two neighbours (the loop wraps). `--no-smooth` skips that. |
 
 The card faces the camera, so normals are turned by the camera's tilt from `clip.json` (`camera.theta_deg`; a prepared object has none and is taken as level).
 
 On `lawn-sunmove-v1` (mean angle to the engine's normals inside the mask; flicker = mean angle between neighbouring frames, inside the mask's interior; the engine's own normals change 1.30° per frame because the robot walks):
 
-| normals | mean angle | flicker |
-|---|---|---|
-| flat card facing the camera | 41.10° | |
-| `inflate` | 23.42° | |
-| `model`, no time mean | 29.58° | 1.09° |
-| `model` | 29.57° | 0.73° |
+| normals                     | mean angle | flicker |
+| --------------------------- | ---------- | ------- |
+| flat card facing the camera | 41.10°     |         |
+| `inflate`                   | 23.42°     |         |
+| `model`, no time mean       | 29.58°     | 1.09°   |
+| `model`                     | 29.57°     | 0.73°   |
 
 Tried and not kept: the metric Depth Anything V2 (Outdoor Base, the one the camera stage uses) with its depth in metres, 67° (its depth inside the cut-out spans about 1 m, far too steep; 38.7° at best with a hand-picked scale); a dedicated normal model (the ones known to work, such as StableNormal or Marigold, need GitHub code or a diffusion run per frame, minutes on the CPU).

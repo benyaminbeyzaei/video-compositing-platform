@@ -14,9 +14,12 @@ def birefnet_alpha(frames):
     """Alpha per frame from the BiRefNet model (ONNX export, onnxruntime) at its 1024 x 1024 input size."""
     import onnxruntime
     from huggingface_hub import hf_hub_download
+
     opts = onnxruntime.SessionOptions()
     opts.intra_op_num_threads = THREADS
-    providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in onnxruntime.get_available_providers()]
+    providers = [
+        p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in onnxruntime.get_available_providers()
+    ]
     if "CUDAExecutionProvider" in providers:
         onnxruntime.preload_dlls()  # the CUDA and cuDNN libraries of torch's pip packages; else ORT falls back to the CPU
     model = onnxruntime.InferenceSession(hf_hub_download(*BIREFNET), opts, providers=providers)

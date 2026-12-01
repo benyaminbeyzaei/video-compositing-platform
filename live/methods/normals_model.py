@@ -7,12 +7,12 @@ from collections import deque
 import given_mask  # live/server.py puts live/methods/ and prep/ on the path
 from normals_inflate import tilt
 
-TITLE = 'Surface directions from a depth model'
+TITLE = "Surface directions from a depth model"
 VERSION = 2
-KIND = 'object_layer'
+KIND = "object_layer"
 FPS = 30
-OPTIONS = ('clip', 'window', 'half')
-WINDOW = 3   # frames in the running mean, as many as the prepared method's centred mean
+OPTIONS = ("clip", "window", "half")
+WINDOW = 3  # frames in the running mean, as many as the prepared method's centred mean
 HALF = False  # half precision: no faster on an L40S at one picture per step, 0.46 deg off (live/README.md)
 theta, frames, gpu, half, history = 0.0, None, None, HALF, deque(maxlen=WINDOW)
 
@@ -20,6 +20,7 @@ theta, frames, gpu, half, history = 0.0, None, None, HALF, deque(maxlen=WINDOW)
 def preload():
     """Called by live/server.py when the program starts, so the first open does not wait for torch and the weights."""
     import _normals_gpu
+
     _normals_gpu.depth_net(HALF)
 
 
@@ -27,14 +28,18 @@ def open(request):
     """request: {"clip"} as given_mask, "window" (frames in the running mean, default WINDOW), "half" (default HALF)."""
     global theta, frames, gpu, half, history
     import _normals_gpu as gpu
+
     info = given_mask.open(request)
     with gpu.LOCK:
-        frames, theta, half = gpu.upload(given_mask.frames), tilt(request), bool(request.get('half', HALF))
+        frames, theta, half = gpu.upload(given_mask.frames), tilt(request), bool(request.get("half", HALF))
         for _ in range(3):  # warm-up on a plain grey picture, so the first frame does not pay for it
             gpu.disparity(frames[0] * 0 + 128, half)
-        gpu.warm(frames, lambda rgba: gpu.pack(rgba, gpu.to_world(gpu.from_depth(gpu.disparity(rgba, half), rgba[..., 3]), theta)))
-    history = deque(maxlen=int(request.get('window', WINDOW)))
-    return {**info, 'panels': ['colour', 'alpha', 'normals'], 'half': half}
+        gpu.warm(
+            frames,
+            lambda rgba: gpu.pack(rgba, gpu.to_world(gpu.from_depth(gpu.disparity(rgba, half), rgba[..., 3]), theta)),
+        )
+    history = deque(maxlen=int(request.get("window", WINDOW)))
+    return {**info, "panels": ["colour", "alpha", "normals"], "half": half}
 
 
 def step(t, keys):
@@ -49,4 +54,4 @@ def step(t, keys):
         c = time.perf_counter()
         picture = gpu.pack(rgba, n)
     ms = lambda x, y: round((y - x) * 1000, 2)
-    return picture, {'model_ms': ms(a, b), 'normals_ms': ms(b, c), 'pack_ms': ms(c, time.perf_counter())}
+    return picture, {"model_ms": ms(a, b), "normals_ms": ms(b, c), "pack_ms": ms(c, time.perf_counter())}

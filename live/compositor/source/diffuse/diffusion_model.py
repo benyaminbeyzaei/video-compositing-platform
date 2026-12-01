@@ -83,8 +83,9 @@ class VideoDenoiser(nn.Module):
         self.lighting_projection = None
         if lighting:
             inputs = math.prod((LIGHTING_SHAPE[0] // 4, LIGHTING_SHAPE[1] // 4, LIGHTING_SHAPE[2]))
-            self.lighting_projection = nn.Sequential(nn.Linear(inputs, embedding), nn.SiLU(),
-                                                      nn.Linear(embedding, embedding))
+            self.lighting_projection = nn.Sequential(
+                nn.Linear(inputs, embedding), nn.SiLU(), nn.Linear(embedding, embedding)
+            )
             nn.init.zeros_(self.lighting_projection[-1].weight)
             nn.init.zeros_(self.lighting_projection[-1].bias)
         self.jepa_projection = None
@@ -131,7 +132,7 @@ class ResidualDiffusion:
     def __init__(self, device, timesteps=1000):
         self.timesteps = timesteps
         # Cosine cumulative schedule. The final time used for sampling is nearly pure noise.
-        phase = ((torch.arange(timesteps + 1, dtype=torch.float64) / timesteps + 0.008) / 1.008)
+        phase = (torch.arange(timesteps + 1, dtype=torch.float64) / timesteps + 0.008) / 1.008
         curve = (phase * math.pi / 2).cos().square()
         alpha_bar = (curve[1:] / curve[0]).clamp(min=1e-6).float().to(device)
         self.alpha = alpha_bar.sqrt()
@@ -148,8 +149,9 @@ class ResidualDiffusion:
         return alpha * residual + sigma * noise, time
 
     @torch.inference_mode()
-    def sample(self, model, condition, pasted, edit, steps, generator=None, *,
-               initial_noise=None, lighting=None, jepa=None):
+    def sample(
+        self, model, condition, pasted, edit, steps, generator=None, *, initial_noise=None, lighting=None, jepa=None
+    ):
         """Deterministic DDIM updates given a fixed initial noise tensor."""
         if initial_noise is None:
             initial_noise = torch.randn(pasted.shape, device=pasted.device, generator=generator)

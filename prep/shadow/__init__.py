@@ -5,8 +5,20 @@ from contract import ContractError, check_made_with, picture, read_json, within
 
 
 def check(folder):
-    s = read_json(folder, "shadow.json", ["sun", "sun_source", "sun_confidence", "shadow", "shadow_source",
-                                          "sun_estimates", "shadow_warnings", "shadow_recipe"])
+    s = read_json(
+        folder,
+        "shadow.json",
+        [
+            "sun",
+            "sun_source",
+            "sun_confidence",
+            "shadow",
+            "shadow_source",
+            "sun_estimates",
+            "shadow_warnings",
+            "shadow_recipe",
+        ],
+    )
     where = f"{folder}/shadow.json"
     if s["sun"] is not None and (len(s["sun"]) != 3 or abs(math.hypot(*s["sun"]) - 1) > 1e-3 or s["sun"][1] <= 0):
         raise ContractError(f"{where}: sun {s['sun']} is not a unit vector pointing up")

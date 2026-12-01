@@ -9,6 +9,7 @@ As with takes.py, everything here is a training label or a reference for checks;
 it is a run-time input of the compositor. A Place answers to the few calls of takes.Take
 that the label code of step 3 makes on a background (rgb, depth, ground_pixels, n, W, H).
 """
+
 import glob
 import json
 import os
@@ -18,7 +19,7 @@ import numpy as np
 from . import ground as G
 from .takes import DATA, GROUND_TAGS, CC, read_frames
 
-REJECT = ("ground_roi_too_small",)       # the collection's own flags under which a view has no usable ground
+REJECT = ("ground_roi_too_small",)  # the collection's own flags under which a view has no usable ground
 
 
 def place_dirs():
@@ -39,6 +40,7 @@ def read_png(path):
     """An 8-bit colour PNG as uint8 [H, W, 3] in B, G, R order (the order the depth and
     instance decoders of the collection expect)."""
     from PIL import Image
+
     return np.asarray(Image.open(path).convert("RGB"))[..., ::-1]
 
 
@@ -50,8 +52,8 @@ def fit_ground(depth, ground, f, cx, cy, tol=0.02, trials=300, seed=0, rows=(0.4
     percentile of their distance from it in metres)."""
     H, W = depth.shape
     use = ground.copy()
-    use[:int(rows[0] * H)] = False
-    use[int(rows[1] * H):] = False
+    use[: int(rows[0] * H)] = False
+    use[int(rows[1] * H) :] = False
     use &= np.isfinite(depth) & (depth > 0.05) & (depth < 200.0)
     vs, us = np.nonzero(use)
     if len(vs) < 500:
@@ -74,7 +76,7 @@ def fit_ground(depth, ground, f, cx, cy, tol=0.02, trials=300, seed=0, rows=(0.4
             best, best_n = abc, n_in
     if best is None:
         return None, 0.0, float("nan")
-    for _ in range(3):                                           # least squares on the agreeing pixels, twice tightened
+    for _ in range(3):  # least squares on the agreeing pixels, twice tightened
         inl = np.abs(A @ best - q) <= tol * q
         if inl.sum() < 100:
             break
@@ -106,8 +108,8 @@ class Place:
         self.fps = float(self.meta["fps"])
         self.W, self.H = int(self.meta["width"]), int(self.meta["height"])
         self.reference = int(self.meta["reference_video_index"])
-        self.lossless = False                                    # the colour video is lossy; depth and tags of the reference frame are exact
-        self.kind = None                                         # no object
+        self.lossless = False  # the colour video is lossy; depth and tags of the reference frame are exact
+        self.kind = None  # no object
 
     def cams(self):
         return sorted(self.meta["views"])
@@ -148,12 +150,25 @@ class Place:
         lab = (self.meta["views"][cam].get("geometry") or {}).get("labels")
         if not lab:
             return None
-        return G.GroundCamera(v0=float(lab["v0"]), r=float(lab["line_tilt_rad"]), f=float(lab["f_px"]), h=float(lab["h_m"]),
-                              cx=float(lab["cx"]), cy=float(lab["cy"]))
+        return G.GroundCamera(
+            v0=float(lab["v0"]),
+            r=float(lab["line_tilt_rad"]),
+            f=float(lab["f_px"]),
+            h=float(lab["h_m"]),
+            cx=float(lab["cx"]),
+            cy=float(lab["cy"]),
+        )
 
     def own_label(self, cam, **kw):
         """The four numbers from this module's own plane fit to the reference depth:
         (GroundCamera or None, share of ground pixels on the plane, their 95th percentile
         distance from it in metres)."""
         k = self.intrinsics(cam)
-        return fit_ground(self.depth("bg", cam, [self.reference])[0], self.ground_pixels(cam, self.reference), k["fx"], k["cx"], k["cy"], **kw)
+        return fit_ground(
+            self.depth("bg", cam, [self.reference])[0],
+            self.ground_pixels(cam, self.reference),
+            k["fx"],
+            k["cx"],
+            k["cy"],
+            **kw,
+        )

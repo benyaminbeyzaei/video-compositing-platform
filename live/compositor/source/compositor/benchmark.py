@@ -36,6 +36,7 @@ Usage (from the repository root):
 Results: data/compositor_benchmark/ (replay.csv, groups.csv, sensitivity.csv,
 sensitivity_detail.csv, crosscheck.csv, tables_a.txt, tables_b.txt, tables_c.txt).
 """
+
 import argparse
 import csv
 import glob
@@ -54,22 +55,42 @@ from .video import terminal_kept
 
 OUT = os.path.join(DATA, "compositor_benchmark")
 LOSSY = os.path.join(DATA, "icf_review", "collection150_20261114")
-MIN_PX = 50                  # smallest mask that is measured (as checks.measure)
-SHARE_MIN_TRAVEL = 50.0      # px; a per-frame share of travel is only formed beyond this
-FLAT_M, GENTLE_M, PROBLEM_M = 0.02, 0.10, 0.50      # classes of recorded height range
-JUMP_M = 0.30                # a height step between two frames larger than this is a jump
-ELEVATED_M = 2.0             # recorded ground height this far above the viewpoint's ground: not on the ground
-POSE_DEV_M = 0.01            # foreground run displaced from the composite (collect/foreground_eligibility.py)
+MIN_PX = 50  # smallest mask that is measured (as checks.measure)
+SHARE_MIN_TRAVEL = 50.0  # px; a per-frame share of travel is only formed beyond this
+FLAT_M, GENTLE_M, PROBLEM_M = 0.02, 0.10, 0.50  # classes of recorded height range
+JUMP_M = 0.30  # a height step between two frames larger than this is a jump
+ELEVATED_M = 2.0  # recorded ground height this far above the viewpoint's ground: not on the ground
+POSE_DEV_M = 0.01  # foreground run displaced from the composite (collect/foreground_eligibility.py)
 MOTION = {"sideways": "across", "towards": "depth", "away": "depth", "lshape": "lu", "diagonal": "zigzag"}
 SOURCES = ("level", "depth", "path")
 MODES = ("near", "first", "pairs", "lead10")
-STATS = ("frames", "travel_px", "dist_m", "scale_min", "height_mean", "height_max", "height_bias",
-         "foot_mean", "foot_max", "share", "share_worst", "width_mean", "width_max")
-METRICS = (("height_mean", "height % mean"), ("height_max", "height % worst"), ("foot_mean", "foot px mean"),
-           ("foot_max", "foot px worst"), ("share", "share % mean"), ("share_worst", "share % worst"))
+STATS = (
+    "frames",
+    "travel_px",
+    "dist_m",
+    "scale_min",
+    "height_mean",
+    "height_max",
+    "height_bias",
+    "foot_mean",
+    "foot_max",
+    "share",
+    "share_worst",
+    "width_mean",
+    "width_max",
+)
+METRICS = (
+    ("height_mean", "height % mean"),
+    ("height_max", "height % worst"),
+    ("foot_mean", "foot px mean"),
+    ("foot_max", "foot px worst"),
+    ("share", "share % mean"),
+    ("share_worst", "share % worst"),
+)
 
 
 # ---------------------------------------------------------------- small helpers
+
 
 class Report:
     """Prints and keeps a copy in a text file."""
@@ -135,6 +156,7 @@ def qc_index():
 
 # ---------------------------------------------------------------- stage: measure
 
+
 def _runs(idx):
     """Number of runs of consecutive indices (1 for one solid span)."""
     return 1 + int(np.count_nonzero(np.diff(idx) > 1))
@@ -144,8 +166,23 @@ def mask_stats(path, w, h):
     """Per frame of a mask stream: [pixels, x0, x1, y0, y1, mean column + 0.5, column runs,
     row runs]; x1 and y1 are one past the last pixel, as in checks.measure. The whole
     stream is decoded in order by an ffmpeg of its own (no frame selection)."""
-    cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-threads", "2", "-i", path, "-vsync", "0",
-           "-f", "rawvideo", "-pix_fmt", "gray", "-"]
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-threads",
+        "2",
+        "-i",
+        path,
+        "-vsync",
+        "0",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "gray",
+        "-",
+    ]
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     centres = np.arange(w) + 0.5
     rows = []
@@ -176,8 +213,23 @@ def frames_at(path, w, h, indices, pix_fmt="gray"):
     no select filter). uint8 [n, h, w] or [n, h, w, 3]."""
     ch = 1 if pix_fmt == "gray" else 3
     want = {int(i) for i in indices}
-    cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-threads", "2", "-i", path, "-vsync", "0",
-           "-f", "rawvideo", "-pix_fmt", pix_fmt, "-"]
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-threads",
+        "2",
+        "-i",
+        path,
+        "-vsync",
+        "0",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        pix_fmt,
+        "-",
+    ]
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     got, k, last = {}, 0, max(want)
     try:
@@ -203,16 +255,31 @@ def _measure_one(take_dir):
     try:
         t = Take(take_dir)
         obj = np.asarray(t.record["object"], dtype=np.float64)
-        fg = (t.runs["fg"].get("fg") or {})
+        fg = t.runs["fg"].get("fg") or {}
         roles = {c["name"]: c.get("role") for c in t.spec.get("cameras", [])}
         o = t.spec["object"]
-        meta = dict(take=t.id, dir=os.path.relpath(t.dir, os.path.dirname(DATA)), dataset="lossless" if t.lossless else "lossy",
-                    n=t.n, fps=t.fps, W=t.W, H=t.H, kind=t.kind, object=o.get("name"), motion_raw=o.get("motion"),
-                    motion=MOTION.get(o.get("motion"), o.get("motion")), map=t.spec.get("map"), scene=t.spec.get("scene"),
-                    viewpoint=t.spec.get("viewpoint_id"), occlusion=t.spec.get("occlusion") is not None,
-                    second_actor=t.spec.get("second_actor") is not None, parked_car=t.spec.get("parked_car") is not None,
-                    fg_pose_max_dev_m=fg.get("object_pose_max_dev_m"),
-                    fg_pose_frames_over_1cm=len(fg.get("object_pose_frames_over_1cm") or []), cams={})
+        meta = dict(
+            take=t.id,
+            dir=os.path.relpath(t.dir, os.path.dirname(DATA)),
+            dataset="lossless" if t.lossless else "lossy",
+            n=t.n,
+            fps=t.fps,
+            W=t.W,
+            H=t.H,
+            kind=t.kind,
+            object=o.get("name"),
+            motion_raw=o.get("motion"),
+            motion=MOTION.get(o.get("motion"), o.get("motion")),
+            map=t.spec.get("map"),
+            scene=t.spec.get("scene"),
+            viewpoint=t.spec.get("viewpoint_id"),
+            occlusion=t.spec.get("occlusion") is not None,
+            second_actor=t.spec.get("second_actor") is not None,
+            parked_car=t.spec.get("parked_car") is not None,
+            fg_pose_max_dev_m=fg.get("object_pose_max_dev_m"),
+            fg_pose_frames_over_1cm=len(fg.get("object_pose_frames_over_1cm") or []),
+            cams={},
+        )
         arrays = {"obj": obj, "ground_z": np.array([t.object_ground_point(i)[2] for i in range(t.n)])}
         for cam in sorted(t.meta["intrinsics"]):
             k = t.meta["intrinsics"][cam]
@@ -236,7 +303,7 @@ def _measure_one(take_dir):
             try:
                 c["depth"] = camera_numbers(t.camera(cam, "depth"))
                 c["depth_fit"] = {kk: float(vv) for kk, vv in t.last_fit.items()}
-            except Exception as e:                     # the fit can fail where ground tags are lossy
+            except Exception as e:  # the fit can fail where ground tags are lossy
                 c["depth"] = None
                 c["depth_error"] = "%s: %s" % (type(e).__name__, e)
         os.makedirs(os.path.join(OUT, "measure"), exist_ok=True)
@@ -252,6 +319,7 @@ def stage_measure(args):
     dirs = take_dirs()
     if args.takes:
         from .takes import take_dirs as every_take
+
         dirs = [d for d in every_take() if os.path.basename(d) in set(args.takes)]
     if not args.redo:
         dirs = [d for d in dirs if not os.path.isfile(os.path.join(OUT, "measure", os.path.basename(d) + ".json"))]
@@ -288,7 +356,7 @@ def _contact_one(take_id):
                 continue
             idx = idx[np.unique(np.linspace(0, len(idx) - 1, 9).astype(int))]
             g = camera_from(c["level"])
-            n = g.basis()[0]                                   # world down in camera coordinates
+            n = g.basis()[0]  # world down in camera coordinates
             depth = t.depth("bg", cam, [meta["n"] // 2])[0]
             gz = arr["ground_z"]
             gaps = []
@@ -302,8 +370,12 @@ def _contact_one(take_id):
                 # the height of the camera above the background point
                 gaps.append(float(n @ p) - (c["pose"][2] - float(gz[i])))
             if gaps:
-                out["cams"][cam] = dict(gap_median_m=float(np.median(gaps)), gap_min_m=float(np.min(gaps)),
-                                        gap_max_m=float(np.max(gaps)), samples=len(gaps))
+                out["cams"][cam] = dict(
+                    gap_median_m=float(np.median(gaps)),
+                    gap_min_m=float(np.min(gaps)),
+                    gap_max_m=float(np.max(gaps)),
+                    samples=len(gaps),
+                )
         return take_id, out, None
     except Exception as e:
         return take_id, None, "%s: %s" % (type(e).__name__, e)
@@ -347,13 +419,22 @@ def load_measures(only=None):
 
 # ---------------------------------------------------------------- the replay itself
 
+
 def frame_measures(stats, W, H):
     """Foot, size and usability per frame from mask_stats rows (as checks.measure)."""
     px, x0, x1, y0, y1, u = (stats[:, i] for i in range(6))
     present = px >= MIN_PX
     usable = present & (x0 > 1) & (y0 > 1) & (x1 < W - 1) & (y1 < H - 1)
-    return dict(u=u, v=y1.astype(np.float64), height=y1 - y0, width=x1 - x0, present=present, usable=usable,
-                col_runs=stats[:, 6], row_runs=stats[:, 7])
+    return dict(
+        u=u,
+        v=y1.astype(np.float64),
+        height=y1 - y0,
+        width=x1 - x0,
+        present=present,
+        usable=usable,
+        col_runs=stats[:, 6],
+        row_runs=stats[:, 7],
+    )
 
 
 def path_camera(P, level, min_extent=0.25):
@@ -392,13 +473,18 @@ def pair_errors(g, X, Y, m, refs, targets):
         Yt = Ys[:, None] + Y[targets][None, :] - Y[refs][:, None]
         pu, pv, _ = g.to_pixel(Xt, Yt)
         s = g.line_distance(pu, pv) / d_ref[:, None]
-        e = dict(pu=pu, pv=pv, s=s,
-                 foot=np.hypot(pu - u[targets][None, :], pv - v[targets][None, :]),
-                 travel=np.hypot(u[targets][None, :] - ur[:, None], v[targets][None, :] - vr[:, None]),
-                 height=100.0 * (s * hgt[refs][:, None] - hgt[targets][None, :]) / hgt[targets][None, :],
-                 width=100.0 * (s * wid[refs][:, None] - wid[targets][None, :]) / wid[targets][None, :],
-                 dist=np.hypot(X[targets][None, :] - X[refs][:, None], Y[targets][None, :] - Y[refs][:, None]),
-                 dX=X[targets][None, :] - X[refs][:, None], dY=Y[targets][None, :] - Y[refs][:, None])
+        e = dict(
+            pu=pu,
+            pv=pv,
+            s=s,
+            foot=np.hypot(pu - u[targets][None, :], pv - v[targets][None, :]),
+            travel=np.hypot(u[targets][None, :] - ur[:, None], v[targets][None, :] - vr[:, None]),
+            height=100.0 * (s * hgt[refs][:, None] - hgt[targets][None, :]) / hgt[targets][None, :],
+            width=100.0 * (s * wid[refs][:, None] - wid[targets][None, :]) / wid[targets][None, :],
+            dist=np.hypot(X[targets][None, :] - X[refs][:, None], Y[targets][None, :] - Y[refs][:, None]),
+            dX=X[targets][None, :] - X[refs][:, None],
+            dY=Y[targets][None, :] - Y[refs][:, None],
+        )
     bad = (refs[:, None] == targets[None, :]) | ~(d_ref > 0)[:, None]
     for a in e.values():
         a[bad] = np.nan
@@ -415,15 +501,22 @@ def summary(e, prefix):
         return out
     ha, wa = np.abs(e["height"][ok]), np.abs(e["width"][ok])
     far = ok & (travel >= SHARE_MIN_TRAVEL)
-    out.update({
-        prefix + "_travel_px": float(travel[ok].max()), prefix + "_dist_m": float(e["dist"][ok].max()),
-        prefix + "_scale_min": float(e["s"][ok].min()),
-        prefix + "_height_mean": float(ha.mean()), prefix + "_height_max": float(ha.max()),
-        prefix + "_height_bias": float(e["height"][ok].mean()),
-        prefix + "_foot_mean": float(foot[ok].mean()), prefix + "_foot_max": float(foot[ok].max()),
-        prefix + "_share": 100.0 * float(foot[ok].sum()) / max(1e-9, float(travel[ok].sum())),
-        prefix + "_share_worst": 100.0 * float((foot[far] / travel[far]).max()) if far.any() else float("nan"),
-        prefix + "_width_mean": float(wa.mean()), prefix + "_width_max": float(wa.max())})
+    out.update(
+        {
+            prefix + "_travel_px": float(travel[ok].max()),
+            prefix + "_dist_m": float(e["dist"][ok].max()),
+            prefix + "_scale_min": float(e["s"][ok].min()),
+            prefix + "_height_mean": float(ha.mean()),
+            prefix + "_height_max": float(ha.max()),
+            prefix + "_height_bias": float(e["height"][ok].mean()),
+            prefix + "_foot_mean": float(foot[ok].mean()),
+            prefix + "_foot_max": float(foot[ok].max()),
+            prefix + "_share": 100.0 * float(foot[ok].sum()) / max(1e-9, float(travel[ok].sum())),
+            prefix + "_share_worst": 100.0 * float((foot[far] / travel[far]).max()) if far.any() else float("nan"),
+            prefix + "_width_mean": float(wa.mean()),
+            prefix + "_width_max": float(wa.max()),
+        }
+    )
     return out
 
 
@@ -436,7 +529,7 @@ def _check_against_class(g, m, X, Y, ref, targets, e):
             continue
         u, v, s = pb.place(pb.start[0] + X[i] - X[ref], pb.start[1] + Y[i] - Y[ref])
         if not np.isfinite(u) and not np.isfinite(e["pu"][0, j]):
-            continue                             # behind the camera in both
+            continue  # behind the camera in both
         if not (abs(u - e["pu"][0, j]) < 1e-6 and abs(v - e["pv"][0, j]) < 1e-6 and abs(s - e["s"][0, j]) < 1e-9):
             raise AssertionError("vectorised replay differs from ground.PathB")
 
@@ -453,8 +546,11 @@ def evaluate(g, P, m, n):
     with np.errstate(invalid="ignore"):
         d = g.line_distance(m["u"], m["v"])
     below = usable & (d > 0)
-    out.update(off_plane_max_m=float(np.abs(off[idx]).max()), off_plane_mean_m=float(off[idx].mean()),
-               above_line=int((usable & ~below).sum()))
+    out.update(
+        off_plane_max_m=float(np.abs(off[idx]).max()),
+        off_plane_mean_m=float(off[idx].mean()),
+        above_line=int((usable & ~below).sum()),
+    )
     ib = np.flatnonzero(below)
     if len(ib) < 2:
         out["status"] = "fewer than two usable frames below the vanishing line"
@@ -463,8 +559,11 @@ def evaluate(g, P, m, n):
     # mask height is proportional to the foot's distance below the vanishing line
     gx, gy = g.to_ground(m["u"][ib], m["v"][ib])
     b = m["height"][ib] / d[ib]
-    out.update(anchor_x_range_m=float(np.ptp(gx - X[ib])), anchor_y_range_m=float(np.ptp(gy - Y[ib])),
-               size_law_spread_pct=100.0 * float(b.max() / b.min() - 1.0))
+    out.update(
+        anchor_x_range_m=float(np.ptp(gx - X[ib])),
+        anchor_y_range_m=float(np.ptp(gy - Y[ib])),
+        size_law_spread_pct=100.0 * float(b.max() / b.min() - 1.0),
+    )
     near = ib[int(np.argmax(m["height"][ib]))]
     e = pair_errors(g, X, Y, m, [near], idx)
     _check_against_class(g, m, X, Y, near, idx, e)
@@ -484,7 +583,10 @@ def evaluate(g, P, m, n):
     out["refs_n"] = int(len(refs))
     for name, a in (("height_mean", h_ref), ("foot_mean", f_ref), ("share", s_ref)):
         out["refs_%s_min" % name], out["refs_%s_med" % name], out["refs_%s_max" % name] = (
-            float(a.min()), float(np.median(a)), float(a.max()))
+            float(a.min()),
+            float(np.median(a)),
+            float(a.max()),
+        )
     # as checks.replay samples: every 10th frame, the tallest of them as reference
     s10 = np.arange(0, n, 10)
     u10 = s10[usable[s10]]
@@ -496,6 +598,7 @@ def evaluate(g, P, m, n):
 
 
 # ---------------------------------------------------------------- stage: a
+
 
 def travel_bias(g, P, m):
     """Signed error of the on-screen travel: (predicted travel along the measured travel) /
@@ -511,10 +614,15 @@ def travel_bias(g, P, m):
     tu = m["u"][idx][None, :] - m["u"][refs][:, None]
     tv = m["v"][idx][None, :] - m["v"][refs][:, None]
     with np.errstate(invalid="ignore", divide="ignore"):
-        along = 100.0 * (((e["pu"] - m["u"][refs][:, None]) * tu + (e["pv"] - m["v"][refs][:, None]) * tv) / (tu ** 2 + tv ** 2) - 1.0)
+        along = 100.0 * (
+            ((e["pu"] - m["u"][refs][:, None]) * tu + (e["pv"] - m["v"][refs][:, None]) * tv) / (tu**2 + tv**2) - 1.0
+        )
         ok = np.isfinite(e["foot"]) & (e["travel"] >= SHARE_MIN_TRAVEL)
-        sel = {"all": ok, "sideways": ok & (np.abs(e["dX"]) >= 2.0 * np.abs(e["dY"])),
-               "depth": ok & (np.abs(e["dY"]) >= 2.0 * np.abs(e["dX"]))}
+        sel = {
+            "all": ok,
+            "sideways": ok & (np.abs(e["dX"]) >= 2.0 * np.abs(e["dY"])),
+            "depth": ok & (np.abs(e["dY"]) >= 2.0 * np.abs(e["dX"])),
+        }
     return {k: (float(along[v].mean()) if v.sum() >= 20 else float("nan")) for k, v in sel.items()}
 
 
@@ -522,7 +630,11 @@ def take_ground(arr):
     z = arr["ground_z"]
     zr = float(z.max() - z.min())
     zj = float(np.abs(np.diff(z)).max()) if len(z) > 1 else 0.0
-    cls = "flat" if zr <= FLAT_M else ("2 to 10 cm" if zr <= GENTLE_M else ("10 to 50 cm" if zr <= PROBLEM_M else "over 50 cm"))
+    cls = (
+        "flat"
+        if zr <= FLAT_M
+        else ("2 to 10 cm" if zr <= GENTLE_M else ("10 to 50 cm" if zr <= PROBLEM_M else "over 50 cm"))
+    )
     return zr, zj, cls
 
 
@@ -559,19 +671,39 @@ def build_rows(measures):
             level = camera_from(c["level"])
             usable = m["usable"]
             hu = m["height"][usable]
-            base = dict(take=meta["take"], dataset=meta["dataset"], cam=cam, role=c.get("role"), object=meta["object"],
-                        motion=meta["motion"], motion_raw=meta["motion_raw"], map=meta["map"], scene=meta["scene"],
-                        viewpoint=meta["viewpoint"], qc_group=group, qc_checks=checks, flags=";".join(flags),
-                        clean=int(not flags), z_range_m=zr, z_jump_m=zj, ground_class=cls, rise_m=rise,
-                        gap_median_m=((contact.get(meta["take"]) or {}).get("cams") or {}).get(cam, {}).get("gap_median_m"),
-                        fov_deg=c.get("fov_deg"),
-                        n_frames=meta["n"], n_present=int(m["present"].sum()), n_usable=int(usable.sum()),
-                        usable_share=float(usable.mean()),
-                        height_px_min=float(hu.min()) if len(hu) else float("nan"),
-                        height_px_med=float(np.median(hu)) if len(hu) else float("nan"),
-                        height_px_max=float(hu.max()) if len(hu) else float("nan"),
-                        fg_pose_max_dev_m=meta["fg_pose_max_dev_m"],
-                        split_share=float(((m["col_runs"] > 1) | (m["row_runs"] > 1))[usable].mean()) if len(hu) else float("nan"))
+            base = dict(
+                take=meta["take"],
+                dataset=meta["dataset"],
+                cam=cam,
+                role=c.get("role"),
+                object=meta["object"],
+                motion=meta["motion"],
+                motion_raw=meta["motion_raw"],
+                map=meta["map"],
+                scene=meta["scene"],
+                viewpoint=meta["viewpoint"],
+                qc_group=group,
+                qc_checks=checks,
+                flags=";".join(flags),
+                clean=int(not flags),
+                z_range_m=zr,
+                z_jump_m=zj,
+                ground_class=cls,
+                rise_m=rise,
+                gap_median_m=((contact.get(meta["take"]) or {}).get("cams") or {}).get(cam, {}).get("gap_median_m"),
+                fov_deg=c.get("fov_deg"),
+                n_frames=meta["n"],
+                n_present=int(m["present"].sum()),
+                n_usable=int(usable.sum()),
+                usable_share=float(usable.mean()),
+                height_px_min=float(hu.min()) if len(hu) else float("nan"),
+                height_px_med=float(np.median(hu)) if len(hu) else float("nan"),
+                height_px_max=float(hu.max()) if len(hu) else float("nan"),
+                fg_pose_max_dev_m=meta["fg_pose_max_dev_m"],
+                split_share=float(((m["col_runs"] > 1) | (m["row_runs"] > 1))[usable].mean())
+                if len(hu)
+                else float("nan"),
+            )
             for source in SOURCES:
                 row = dict(base, source=source)
                 if source == "level":
@@ -582,12 +714,15 @@ def build_rows(measures):
                         rows.append(row)
                         continue
                     g = camera_from(c["depth"])
-                    row.update(depth_points=c["depth_fit"]["points"], depth_inlier_share=c["depth_fit"]["inlier_share"],
-                               depth_residual=c["depth_fit"]["median_rel_residual"])
+                    row.update(
+                        depth_points=c["depth_fit"]["points"],
+                        depth_inlier_share=c["depth_fit"]["inlier_share"],
+                        depth_residual=c["depth_fit"]["median_rel_residual"],
+                    )
                 else:
                     try:
                         g, row["path_kind"] = path_camera(P, level)
-                    except ValueError as e:            # a recorded path that no ground plane fits (height jumps)
+                    except ValueError as e:  # a recorded path that no ground plane fits (height jumps)
                         row["status"] = "no path label: %s" % e
                         rows.append(row)
                         continue
@@ -595,9 +730,18 @@ def build_rows(measures):
                     row["status"] = "label numbers not usable (v0 %.3g, h %.3g)" % (g.v0, g.h)
                     rows.append(row)
                     continue
-                row.update(v0=g.v0, r_deg=math.degrees(g.r), f=g.f, h=g.h, tilt_deg=math.degrees(g.tilt),
-                           dv0_vs_level=g.v0 - level.v0, dh_pct_vs_level=100.0 * (g.h / level.h - 1.0),
-                           normal_angle_vs_level_deg=math.degrees(math.acos(min(1.0, max(-1.0, float(g.basis()[0] @ level.basis()[0]))))))
+                row.update(
+                    v0=g.v0,
+                    r_deg=math.degrees(g.r),
+                    f=g.f,
+                    h=g.h,
+                    tilt_deg=math.degrees(g.tilt),
+                    dv0_vs_level=g.v0 - level.v0,
+                    dh_pct_vs_level=100.0 * (g.h / level.h - 1.0),
+                    normal_angle_vs_level_deg=math.degrees(
+                        math.acos(min(1.0, max(-1.0, float(g.basis()[0] @ level.basis()[0]))))
+                    ),
+                )
                 row.update(evaluate(g, P, m, meta["n"]))
                 rows.append(row)
             if "height_jump" in flags:
@@ -607,23 +751,77 @@ def build_rows(measures):
                 zm = float(np.median(zg))
                 m2 = dict(m, usable=usable & (np.abs(zg - zm) <= JUMP_M))
                 g = G.GroundCamera.from_pose({"fx": level.f, "cx": level.cx, "cy": level.cy}, c["pose"], zm)
-                row = dict(base, source="level_nojump", n_usable=int(m2["usable"].sum()), v0=g.v0, r_deg=math.degrees(g.r),
-                           f=g.f, h=g.h, tilt_deg=math.degrees(g.tilt), dv0_vs_level=g.v0 - level.v0,
-                           dh_pct_vs_level=100.0 * (g.h / level.h - 1.0))
+                row = dict(
+                    base,
+                    source="level_nojump",
+                    n_usable=int(m2["usable"].sum()),
+                    v0=g.v0,
+                    r_deg=math.degrees(g.r),
+                    f=g.f,
+                    h=g.h,
+                    tilt_deg=math.degrees(g.tilt),
+                    dv0_vs_level=g.v0 - level.v0,
+                    dh_pct_vs_level=100.0 * (g.h / level.h - 1.0),
+                )
                 row.update(evaluate(g, P, m2, meta["n"]))
                 rows.append(row)
     return rows, excluded
 
 
 def row_fields():
-    f = ["take", "dataset", "cam", "role", "source", "object", "motion", "motion_raw", "map", "scene", "viewpoint",
-         "qc_group", "qc_checks", "flags", "clean", "status", "ground_class", "z_range_m", "z_jump_m", "rise_m",
-         "gap_median_m", "fov_deg",
-         "v0", "r_deg", "f", "h", "tilt_deg", "dv0_vs_level", "dh_pct_vs_level", "normal_angle_vs_level_deg",
-         "depth_points", "depth_inlier_share", "depth_residual", "path_kind", "off_plane_max_m", "off_plane_mean_m",
-         "n_frames", "n_present", "n_usable", "usable_share", "above_line", "height_px_min", "height_px_med",
-         "height_px_max", "anchor_x_range_m", "anchor_y_range_m", "size_law_spread_pct", "fg_pose_max_dev_m", "split_share",
-         "near_ref", "first_ref"]
+    f = [
+        "take",
+        "dataset",
+        "cam",
+        "role",
+        "source",
+        "object",
+        "motion",
+        "motion_raw",
+        "map",
+        "scene",
+        "viewpoint",
+        "qc_group",
+        "qc_checks",
+        "flags",
+        "clean",
+        "status",
+        "ground_class",
+        "z_range_m",
+        "z_jump_m",
+        "rise_m",
+        "gap_median_m",
+        "fov_deg",
+        "v0",
+        "r_deg",
+        "f",
+        "h",
+        "tilt_deg",
+        "dv0_vs_level",
+        "dh_pct_vs_level",
+        "normal_angle_vs_level_deg",
+        "depth_points",
+        "depth_inlier_share",
+        "depth_residual",
+        "path_kind",
+        "off_plane_max_m",
+        "off_plane_mean_m",
+        "n_frames",
+        "n_present",
+        "n_usable",
+        "usable_share",
+        "above_line",
+        "height_px_min",
+        "height_px_med",
+        "height_px_max",
+        "anchor_x_range_m",
+        "anchor_y_range_m",
+        "size_law_spread_pct",
+        "fg_pose_max_dev_m",
+        "split_share",
+        "near_ref",
+        "first_ref",
+    ]
     for mode in MODES:
         f += ["%s_%s" % (mode, s) for s in STATS]
     f.append("refs_n")
@@ -680,8 +878,14 @@ def stage_a(args):
     clean = [r for r in lvl if r["clean"]]
 
     rep.p("PART A. Replay accuracy of path B with label numbers")
-    rep.p("takes measured: %d (%d lossless, %d lossy)" % (len(measures), sum(m["dataset"] == "lossless" for m, _ in measures),
-                                                            sum(m["dataset"] == "lossy" for m, _ in measures)))
+    rep.p(
+        "takes measured: %d (%d lossless, %d lossy)"
+        % (
+            len(measures),
+            sum(m["dataset"] == "lossless" for m, _ in measures),
+            sum(m["dataset"] == "lossy" for m, _ in measures),
+        )
+    )
     n_cam = sum(1 for r in rows if r["source"] == "level")
     rep.p("static pinhole take-cameras: %d; cameras left out: %d" % (n_cam, len(excluded)))
     for reason in sorted({e[3] for e in excluded}):
@@ -690,26 +894,59 @@ def stage_a(args):
     bad = [r for r in rows if r["source"] == "level" and r.get("status") != "ok"]
     rep.p("take-cameras that cannot be evaluated with level labels: %d" % len(bad))
     for r in bad:
-        rep.p("  %s %s (%s, %s): %s; usable frames %d of %d, mask present in %d" % (
-            r["take"], r["cam"], r["role"], r["object"], r.get("status"), r["n_usable"], r["n_frames"], r["n_present"]))
+        rep.p(
+            "  %s %s (%s, %s): %s; usable frames %d of %d, mask present in %d"
+            % (
+                r["take"],
+                r["cam"],
+                r["role"],
+                r["object"],
+                r.get("status"),
+                r["n_usable"],
+                r["n_frames"],
+                r["n_present"],
+            )
+        )
     flagged = [r for r in lvl if not r["clean"]]
     rep.p("flagged take-cameras (reported separately): %d; clean: %d" % (len(flagged), len(clean)))
-    for fl, text in (("fg_displaced", "foreground run displaced from the composite by more than 1 cm"),
-                     ("height_jump", "recorded height range over %.1f m, with steps of more than %.1f m between two frames" % (PROBLEM_M, JUMP_M)),
-                     ("height_slope", "recorded height range over %.1f m, no such step" % PROBLEM_M),
-                     ("off_ground", "recorded ground height more than %.0f m above the viewpoint's ground" % ELEVATED_M)):
+    for fl, text in (
+        ("fg_displaced", "foreground run displaced from the composite by more than 1 cm"),
+        (
+            "height_jump",
+            "recorded height range over %.1f m, with steps of more than %.1f m between two frames"
+            % (PROBLEM_M, JUMP_M),
+        ),
+        ("height_slope", "recorded height range over %.1f m, no such step" % PROBLEM_M),
+        ("off_ground", "recorded ground height more than %.0f m above the viewpoint's ground" % ELEVATED_M),
+    ):
         ts = sorted({r["take"] for r in rows if fl in r["flags"].split(";")})
-        rep.p("  %s (%s): %d takes: %s" % (fl, text, len(ts), " ".join(t.replace("s20261115_", "").replace("_r000", "") for t in ts)))
+        rep.p(
+            "  %s (%s): %d takes: %s"
+            % (fl, text, len(ts), " ".join(t.replace("s20261115_", "").replace("_r000", "") for t in ts))
+        )
     rep.p("Each cell: median / 90th percentile / worst over the take-cameras of the group.")
-    rep.p("height %: |predicted - measured| mask height, per cent of measured. foot px: distance predicted - measured foot.")
-    rep.p("share %: mean = sum of foot errors / sum of on-screen travel; worst = largest foot error / travel over frames")
+    rep.p(
+        "height %: |predicted - measured| mask height, per cent of measured. foot px: distance predicted - measured foot."
+    )
+    rep.p(
+        "share %: mean = sum of foot errors / sum of on-screen travel; worst = largest foot error / travel over frames"
+    )
     rep.p("         that travelled at least %d px from the reference." % SHARE_MIN_TRAVEL)
 
     objects = ["bin", "car", "pedestrian"]
     allg = [("all", lambda r: True)]
-    group_table(rep, "A1. Clean take-cameras, level labels, reference = tallest mask (near), all frames", clean,
-                allg + by("object", objects) + by("dataset", ["lossless", "lossy"]) + by("cam", rows=clean)
-                + by("role", rows=clean) + by("ground_class", ["flat", "2 to 10 cm", "10 to 50 cm"]), sink=sink)
+    group_table(
+        rep,
+        "A1. Clean take-cameras, level labels, reference = tallest mask (near), all frames",
+        clean,
+        allg
+        + by("object", objects)
+        + by("dataset", ["lossless", "lossy"])
+        + by("cam", rows=clean)
+        + by("role", rows=clean)
+        + by("ground_class", ["flat", "2 to 10 cm", "10 to 50 cm"]),
+        sink=sink,
+    )
     cross = []
     for o in objects:
         for cam in ("cam1", "cam2", "cam3"):
@@ -726,23 +963,50 @@ def stage_a(args):
         for mo in sorted({r["motion"] for r in clean if r["object"] == o}):
             mot.append(("%s %s" % (o, mo), (lambda r, o=o, mo=mo: r["object"] == o and r["motion"] == mo)))
     group_table(rep, "A1c. The same, by object and motion type (old names mapped to new)", clean, mot, sink=sink)
-    group_table(rep, "A1d. The same, lossy takes by review group", [r for r in clean if r["dataset"] == "lossy"],
-                by("qc_group", rows=[r for r in clean if r["dataset"] == "lossy"]), sink=sink)
+    group_table(
+        rep,
+        "A1d. The same, lossy takes by review group",
+        [r for r in clean if r["dataset"] == "lossy"],
+        by("qc_group", rows=[r for r in clean if r["dataset"] == "lossy"]),
+        sink=sink,
+    )
 
-    for mode, text in (("first", "reference = first usable frame, all frames"),
-                       ("pairs", "every 10th usable frame as reference, all pairs pooled"),
-                       ("lead10", "as checks.replay: every 10th frame, tallest of them as reference")):
-        group_table(rep, "A2 (%s). Clean take-cameras, level labels, %s" % (mode, text), clean,
-                    allg + by("object", objects) + by("cam", rows=clean) + by("dataset", ["lossless", "lossy"]), mode=mode, sink=sink)
+    for mode, text in (
+        ("first", "reference = first usable frame, all frames"),
+        ("pairs", "every 10th usable frame as reference, all pairs pooled"),
+        ("lead10", "as checks.replay: every 10th frame, tallest of them as reference"),
+    ):
+        group_table(
+            rep,
+            "A2 (%s). Clean take-cameras, level labels, %s" % (mode, text),
+            clean,
+            allg + by("object", objects) + by("cam", rows=clean) + by("dataset", ["lossless", "lossy"]),
+            mode=mode,
+            sink=sink,
+        )
     rep.p("")
-    rep.p("A2 (spread). How much the per-take mean depends on the reference (clean, level; every 10th usable frame as reference)")
-    rep.p("%-12s %4s  %-36s %-28s %-26s" % ("group", "n", "height % mean: best/median/worst ref", "foot px mean: best/med/worst",
-                                             "share %: best/med/worst"))
+    rep.p(
+        "A2 (spread). How much the per-take mean depends on the reference (clean, level; every 10th usable frame as reference)"
+    )
+    rep.p(
+        "%-12s %4s  %-36s %-28s %-26s"
+        % (
+            "group",
+            "n",
+            "height % mean: best/median/worst ref",
+            "foot px mean: best/med/worst",
+            "share %: best/med/worst",
+        )
+    )
     for label, sel in allg + by("object", objects):
         rs = [r for r in clean if sel(r)]
         cells = []
         for name in ("height_mean", "foot_mean", "share"):
-            cells.append("/".join(num(float(np.median([r["refs_%s_%s" % (name, k)] for r in rs]))) for k in ("min", "med", "max")))
+            cells.append(
+                "/".join(
+                    num(float(np.median([r["refs_%s_%s" % (name, k)] for r in rs]))) for k in ("min", "med", "max")
+                )
+            )
         rep.p("%-12s %4d  %-36s %-28s %-26s" % ((label, len(rs)) + tuple(cells)))
     rep.p("(medians over take-cameras of the best, the median and the worst reference of each take-camera)")
 
@@ -761,89 +1025,241 @@ def stage_a(args):
         groups = []
         for gcl in ("flat", "2 to 10 cm", "10 to 50 cm"):
             for s in srcs:
-                groups.append(("%s, %s" % (gcl, s), (lambda r, gcl=gcl, s=s: r["ground_class"] == gcl and r["source"] == s)))
+                groups.append(
+                    ("%s, %s" % (gcl, s), (lambda r, gcl=gcl, s=s: r["ground_class"] == gcl and r["source"] == s))
+                )
         for o in objects:
             for s in srcs:
                 groups.append(("%s, %s" % (o, s), (lambda r, o=o, s=s: r["object"] == o and r["source"] == s)))
         for s in srcs:
             groups.append(("all, %s" % s, (lambda r, s=s: r["source"] == s)))
-        group_table(rep, "A3 (%s). Label sources on the same clean take-cameras (%d), reference near" % (ds, len(keys)), sub,
-                    groups, sink=sink,
-                    note="(depth labels on lossy takes are shown for information only, see A4)" if ds == "lossy" else None)
+        group_table(
+            rep,
+            "A3 (%s). Label sources on the same clean take-cameras (%d), reference near" % (ds, len(keys)),
+            sub,
+            groups,
+            sink=sink,
+            note="(depth labels on lossy takes are shown for information only, see A4)" if ds == "lossy" else None,
+        )
 
     # validity of the depth labels
     rep.p("")
-    rep.p("A4. Depth labels against level labels on city takes whose recorded path is flat (z range <= %.0f cm): there the ground" % (100 * FLAT_M))
+    rep.p(
+        "A4. Depth labels against level labels on city takes whose recorded path is flat (z range <= %.0f cm): there the ground"
+        % (100 * FLAT_M)
+    )
     rep.p("    is level, so the two label sources should give the same numbers. Clean take-cameras.")
-    rep.p("%-9s %5s %7s %-20s %-20s %-20s %-18s %-12s %-12s" % (
-        "dataset", "n", "no fit", "|v0 diff| px", "|h diff| %", "normal angle deg", "path off plane m", "v0>10px", "h>5%"))
+    rep.p(
+        "%-9s %5s %7s %-20s %-20s %-20s %-18s %-12s %-12s"
+        % (
+            "dataset",
+            "n",
+            "no fit",
+            "|v0 diff| px",
+            "|h diff| %",
+            "normal angle deg",
+            "path off plane m",
+            "v0>10px",
+            "h>5%",
+        )
+    )
     for ds in ("lossless", "lossy"):
-        allr = [r for r in rows if r["source"] == "depth" and r["dataset"] == ds and r["clean"] and r["ground_class"] == "flat"
-                and str(r["map"]).startswith("Town10")]
+        allr = [
+            r
+            for r in rows
+            if r["source"] == "depth"
+            and r["dataset"] == ds
+            and r["clean"]
+            and r["ground_class"] == "flat"
+            and str(r["map"]).startswith("Town10")
+        ]
         fit = [r for r in allr if "v0" in r]
         nofit = len(allr) - len(fit)
         dv = [abs(r["dv0_vs_level"]) for r in fit]
         dh = [abs(r["dh_pct_vs_level"]) for r in fit]
-        rep.p("%-9s %5d %7d %-20s %-20s %-20s %-18s %-12s %-12s" % (
-            ds, len(allr), nofit, triple(dv), triple(dh), triple([r["normal_angle_vs_level_deg"] for r in fit]),
-            triple([r.get("off_plane_max_m") for r in fit]),
-            "%d (%.0f %%)" % (sum(x > 10 for x in dv), 100.0 * sum(x > 10 for x in dv) / max(1, len(fit))),
-            "%d (%.0f %%)" % (sum(x > 5 for x in dh), 100.0 * sum(x > 5 for x in dh) / max(1, len(fit)))))
+        rep.p(
+            "%-9s %5d %7d %-20s %-20s %-20s %-18s %-12s %-12s"
+            % (
+                ds,
+                len(allr),
+                nofit,
+                triple(dv),
+                triple(dh),
+                triple([r["normal_angle_vs_level_deg"] for r in fit]),
+                triple([r.get("off_plane_max_m") for r in fit]),
+                "%d (%.0f %%)" % (sum(x > 10 for x in dv), 100.0 * sum(x > 10 for x in dv) / max(1, len(fit))),
+                "%d (%.0f %%)" % (sum(x > 5 for x in dh), 100.0 * sum(x > 5 for x in dh) / max(1, len(fit))),
+            )
+        )
     for ds in ("lossless", "lossy"):
         fit = [r for r in rows if r["source"] == "depth" and r["dataset"] == ds and "depth_points" in r]
-        rep.p("  %s: ground pixels used by the fit, median %s; share on the plane, median %s (all take-cameras with a fit: %d)" % (
-            ds, num(float(np.median([r["depth_points"] for r in fit]))) if fit else "-",
-            num(float(np.median([r["depth_inlier_share"] for r in fit]))) if fit else "-", len(fit)))
+        rep.p(
+            "  %s: ground pixels used by the fit, median %s; share on the plane, median %s (all take-cameras with a fit: %d)"
+            % (
+                ds,
+                num(float(np.median([r["depth_points"] for r in fit]))) if fit else "-",
+                num(float(np.median([r["depth_inlier_share"] for r in fit]))) if fit else "-",
+                len(fit),
+            )
+        )
 
     rep.p("")
     rep.p("A4 (list). Clean lossless take-cameras where the depth label is clearly worse than the level label")
     rep.p("           (mean foot error larger by more than 5 px, or mean height error larger by more than 1 point)")
-    rep.p("%-6s %-5s %-10s %-9s %-12s %9s %9s %9s %9s %10s %8s %8s %8s" % (
-        "take", "cam", "object", "motion", "ground", "foot lvl", "foot dep", "hgt lvl", "hgt dep", "v0 diff px", "h diff %", "angle", "on plane"))
+    rep.p(
+        "%-6s %-5s %-10s %-9s %-12s %9s %9s %9s %9s %10s %8s %8s %8s"
+        % (
+            "take",
+            "cam",
+            "object",
+            "motion",
+            "ground",
+            "foot lvl",
+            "foot dep",
+            "hgt lvl",
+            "hgt dep",
+            "v0 diff px",
+            "h diff %",
+            "angle",
+            "on plane",
+        )
+    )
     key = {(r["take"], r["cam"], r["source"]): r for r in ok}
     for r in [r for r in clean if r["dataset"] == "lossless"]:
         dpt = key.get((r["take"], r["cam"], "depth"))
         if dpt is None:
             continue
         if dpt["near_foot_mean"] > r["near_foot_mean"] + 5.0 or dpt["near_height_mean"] > r["near_height_mean"] + 1.0:
-            rep.p("%-6s %-5s %-10s %-9s %-12s %9s %9s %9s %9s %10.1f %8.1f %8.2f %8.2f" % (
-                r["take"], r["cam"], r["object"], r["motion"], r["ground_class"], num(r["near_foot_mean"]), num(dpt["near_foot_mean"]),
-                num(r["near_height_mean"]), num(dpt["near_height_mean"]), dpt["dv0_vs_level"], dpt["dh_pct_vs_level"],
-                dpt["normal_angle_vs_level_deg"], dpt["depth_inlier_share"]))
+            rep.p(
+                "%-6s %-5s %-10s %-9s %-12s %9s %9s %9s %9s %10.1f %8.1f %8.2f %8.2f"
+                % (
+                    r["take"],
+                    r["cam"],
+                    r["object"],
+                    r["motion"],
+                    r["ground_class"],
+                    num(r["near_foot_mean"]),
+                    num(dpt["near_foot_mean"]),
+                    num(r["near_height_mean"]),
+                    num(dpt["near_height_mean"]),
+                    dpt["dv0_vs_level"],
+                    dpt["dh_pct_vs_level"],
+                    dpt["normal_angle_vs_level_deg"],
+                    dpt["depth_inlier_share"],
+                )
+            )
 
     # flagged
     fl_rows = [r for r in ok if not r["clean"]]
     groups = []
     for fl in ("fg_displaced", "height_jump", "height_slope", "off_ground"):
         for s in ("level", "path", "level_nojump"):
-            groups.append(("%s, %s" % (fl, s), (lambda r, fl=fl, s=s: fl in r["flags"].split(";") and r["source"] == s)))
-    group_table(rep, "A5. Flagged take-cameras (not in the tables above), reference near", fl_rows, groups, sink=sink,
-                note="(level_nojump: level ground at the median recorded height, frames with a recorded height more than "
-                     "%.1f m off it left out)" % JUMP_M)
+            groups.append(
+                ("%s, %s" % (fl, s), (lambda r, fl=fl, s=s: fl in r["flags"].split(";") and r["source"] == s))
+            )
+    group_table(
+        rep,
+        "A5. Flagged take-cameras (not in the tables above), reference near",
+        fl_rows,
+        groups,
+        sink=sink,
+        note="(level_nojump: level ground at the median recorded height, frames with a recorded height more than "
+        "%.1f m off it left out)" % JUMP_M,
+    )
     rep.p("")
     rep.p("A5 (list). Flagged take-cameras, reference near")
-    rep.p("%-22s %-5s %-10s %-24s %-12s %7s %7s %6s %9s %9s %9s %9s %9s" % (
-        "take", "cam", "object", "flags", "labels", "z rng", "z jump", "usable", "height %", "worst", "foot px", "worst", "share %"))
-    for r in sorted([r for r in rows if r["source"] in ("level", "level_nojump") and not r["clean"]],
-                    key=lambda r: (r["flags"], r["take"], r["cam"], r["source"])):
-        rep.p("%-22s %-5s %-10s %-24s %-12s %7.2f %7.2f %6d %9s %9s %9s %9s %9s" % (
-            r["take"].replace("s20261115_", ""), r["cam"], r["object"], r["flags"], r["source"], r["z_range_m"], r["z_jump_m"],
-            r["n_usable"], num(r.get("near_height_mean")), num(r.get("near_height_max")), num(r.get("near_foot_mean")),
-            num(r.get("near_foot_max")), num(r.get("near_share"))))
+    rep.p(
+        "%-22s %-5s %-10s %-24s %-12s %7s %7s %6s %9s %9s %9s %9s %9s"
+        % (
+            "take",
+            "cam",
+            "object",
+            "flags",
+            "labels",
+            "z rng",
+            "z jump",
+            "usable",
+            "height %",
+            "worst",
+            "foot px",
+            "worst",
+            "share %",
+        )
+    )
+    for r in sorted(
+        [r for r in rows if r["source"] in ("level", "level_nojump") and not r["clean"]],
+        key=lambda r: (r["flags"], r["take"], r["cam"], r["source"]),
+    ):
+        rep.p(
+            "%-22s %-5s %-10s %-24s %-12s %7.2f %7.2f %6d %9s %9s %9s %9s %9s"
+            % (
+                r["take"].replace("s20261115_", ""),
+                r["cam"],
+                r["object"],
+                r["flags"],
+                r["source"],
+                r["z_range_m"],
+                r["z_jump_m"],
+                r["n_usable"],
+                num(r.get("near_height_mean")),
+                num(r.get("near_height_max")),
+                num(r.get("near_foot_mean")),
+                num(r.get("near_foot_max")),
+                num(r.get("near_share")),
+            )
+        )
 
     # worst cases
     def worst(title, key, sel=clean, k=10):
         rep.p("")
         rep.p(title)
-        rep.p("%-22s %-5s %-7s %-10s %-9s %-11s %7s %7s %7s %7s %7s | %6s %6s %7s %6s %6s %6s %5s" % (
-            "take", "cam", "role", "object", "motion", "ground", "hgt %", "worst", "foot px", "worst", "share %",
-            "tilt", "off m", "anch X", "anch Y", "law %", "px min", "use %"))
+        rep.p(
+            "%-22s %-5s %-7s %-10s %-9s %-11s %7s %7s %7s %7s %7s | %6s %6s %7s %6s %6s %6s %5s"
+            % (
+                "take",
+                "cam",
+                "role",
+                "object",
+                "motion",
+                "ground",
+                "hgt %",
+                "worst",
+                "foot px",
+                "worst",
+                "share %",
+                "tilt",
+                "off m",
+                "anch X",
+                "anch Y",
+                "law %",
+                "px min",
+                "use %",
+            )
+        )
         for r in sorted([r for r in sel if np.isfinite(r.get(key, float("nan")))], key=lambda r: -r[key])[:k]:
-            rep.p("%-22s %-5s %-7s %-10s %-9s %-11s %7s %7s %7s %7s %7s | %6.1f %6.2f %7.2f %6.2f %6.1f %6.0f %5.0f" % (
-                r["take"].replace("s20261115_", ""), r["cam"], r["role"], r["object"], r["motion"][:9], r["ground_class"],
-                num(r["near_height_mean"]), num(r["near_height_max"]), num(r["near_foot_mean"]), num(r["near_foot_max"]),
-                num(r["near_share"]), r["tilt_deg"], r["off_plane_max_m"], r["anchor_x_range_m"], r["anchor_y_range_m"],
-                r["size_law_spread_pct"], r["height_px_min"], 100.0 * r["usable_share"]))
+            rep.p(
+                "%-22s %-5s %-7s %-10s %-9s %-11s %7s %7s %7s %7s %7s | %6.1f %6.2f %7.2f %6.2f %6.1f %6.0f %5.0f"
+                % (
+                    r["take"].replace("s20261115_", ""),
+                    r["cam"],
+                    r["role"],
+                    r["object"],
+                    r["motion"][:9],
+                    r["ground_class"],
+                    num(r["near_height_mean"]),
+                    num(r["near_height_max"]),
+                    num(r["near_foot_mean"]),
+                    num(r["near_foot_max"]),
+                    num(r["near_share"]),
+                    r["tilt_deg"],
+                    r["off_plane_max_m"],
+                    r["anchor_x_range_m"],
+                    r["anchor_y_range_m"],
+                    r["size_law_spread_pct"],
+                    r["height_px_min"],
+                    100.0 * r["usable_share"],
+                )
+            )
 
     worst("A6a. Ten worst clean take-cameras by mean height error (level labels, reference near)", "near_height_mean")
     worst("A6b. Ten worst clean take-cameras by foot error as share of travel", "near_share")
@@ -851,21 +1267,39 @@ def stage_a(args):
     rigid = [r for r in clean if r["object"] != "pedestrian"]
     worst("A6d. Ten worst clean RIGID take-cameras by mean height error", "near_height_mean", rigid)
     worst("A6e. Ten worst clean RIGID take-cameras by foot error as share of travel", "near_share", rigid)
-    rep.p("(tilt: camera tilt against the ground, deg; off m: recorded path off the label plane; anch X/Y: range of the")
+    rep.p(
+        "(tilt: camera tilt against the ground, deg; off m: recorded path off the label plane; anch X/Y: range of the"
+    )
     rep.p(" ground point under the mask foot relative to the recorded position, m; law %: spread of mask height over")
-    rep.p(" distance below the vanishing line, max/min - 1; px min: smallest mask height; use %: share of usable frames)")
+    rep.p(
+        " distance below the vanishing line, max/min - 1; px min: smallest mask height; use %: share of usable frames)"
+    )
 
     # how many pass simple thresholds
     rep.p("")
     rep.p("A7. Share of clean take-cameras within thresholds (level labels, reference near)")
-    rep.p("%-12s %4s %14s %14s %14s %14s %14s" % ("group", "n", "height mean<=2%", "height mean<=5%", "worst<=10%", "share<=5%", "share<=10%"))
+    rep.p(
+        "%-12s %4s %14s %14s %14s %14s %14s"
+        % ("group", "n", "height mean<=2%", "height mean<=5%", "worst<=10%", "share<=5%", "share<=10%")
+    )
     for label, sel in allg + by("object", objects) + by("cam", rows=clean):
         rs = [r for r in clean if sel(r)]
+
         def pct(f):
             return "%.0f %%" % (100.0 * sum(1 for r in rs if f(r)) / max(1, len(rs)))
-        rep.p("%-12s %4d %14s %14s %14s %14s %14s" % (
-            label, len(rs), pct(lambda r: r["near_height_mean"] <= 2), pct(lambda r: r["near_height_mean"] <= 5),
-            pct(lambda r: r["near_height_max"] <= 10), pct(lambda r: r["near_share"] <= 5), pct(lambda r: r["near_share"] <= 10)))
+
+        rep.p(
+            "%-12s %4d %14s %14s %14s %14s %14s"
+            % (
+                label,
+                len(rs),
+                pct(lambda r: r["near_height_mean"] <= 2),
+                pct(lambda r: r["near_height_mean"] <= 5),
+                pct(lambda r: r["near_height_max"] <= 10),
+                pct(lambda r: r["near_share"] <= 5),
+                pct(lambda r: r["near_share"] <= 10),
+            )
+        )
 
     # error against the ground distance moved
     prof = []
@@ -873,24 +1307,52 @@ def stage_a(args):
     for r in clean:
         meta, arr = index[r["take"]]
         c = meta["cams"][r["cam"]]
-        res, _ = sensitivity_one(camera_from(c["level"]), arr[r["cam"] + "_P"],
-                                 frame_measures(arr[r["cam"] + "_stats"], meta["W"], meta["H"]), [("none", 0.0)])
+        res, _ = sensitivity_one(
+            camera_from(c["level"]),
+            arr[r["cam"] + "_P"],
+            frame_measures(arr[r["cam"] + "_stats"], meta["W"], meta["H"]),
+            [("none", 0.0)],
+        )
         if res is None:
             continue
         for (_, _, dname, b), rec in res.items():
             if dname == "all":
-                prof.append(dict(rec, take=r["take"], cam=r["cam"], object=r["object"], dataset=r["dataset"], bin=DIST_LABELS[b], bin_index=b))
-    write_csv(os.path.join(OUT, "distance_profile.csv"), prof,
-              ["take", "cam", "object", "dataset", "bin", "bin_index", "pairs", "height", "foot", "share", "travel"])
+                prof.append(
+                    dict(
+                        rec,
+                        take=r["take"],
+                        cam=r["cam"],
+                        object=r["object"],
+                        dataset=r["dataset"],
+                        bin=DIST_LABELS[b],
+                        bin_index=b,
+                    )
+                )
+    write_csv(
+        os.path.join(OUT, "distance_profile.csv"),
+        prof,
+        ["take", "cam", "object", "dataset", "bin", "bin_index", "pairs", "height", "foot", "share", "travel"],
+    )
     rep.p("")
-    rep.p("A8. Error against the ground distance moved from the reference (clean, level labels; 12 references per take-camera;")
-    rep.p("    per take-camera the mean over the frame pairs of a distance bin; cells: median / 90th percentile over take-cameras)")
-    for name, title in (("height", "height error, per cent"), ("foot", "foot error, pixels"),
-                        ("share", "foot error, per cent of on-screen travel (pairs with travel >= %d px)" % SHARE_MIN_TRAVEL)):
+    rep.p(
+        "A8. Error against the ground distance moved from the reference (clean, level labels; 12 references per take-camera;"
+    )
+    rep.p(
+        "    per take-camera the mean over the frame pairs of a distance bin; cells: median / 90th percentile over take-cameras)"
+    )
+    for name, title in (
+        ("height", "height error, per cent"),
+        ("foot", "foot error, pixels"),
+        ("share", "foot error, per cent of on-screen travel (pairs with travel >= %d px)" % SHARE_MIN_TRAVEL),
+    ):
         rep.p("  %s" % title)
         rep.p("  %-18s" % "group" + "".join("%16s" % lbl for lbl in DIST_LABELS))
         sels = [(o, (lambda d, o=o: d["object"] == o)) for o in objects]
-        sels += [("%s %s" % (o, cm), (lambda d, o=o, cm=cm: d["object"] == o and d["cam"] == cm)) for o in objects for cm in ("cam1", "cam2")]
+        sels += [
+            ("%s %s" % (o, cm), (lambda d, o=o, cm=cm: d["object"] == o and d["cam"] == cm))
+            for o in objects
+            for cm in ("cam1", "cam2")
+        ]
         for label, sel in sels:
             cells, counts = [], []
             for b in range(len(DIST_LABELS)):
@@ -905,20 +1367,35 @@ def stage_a(args):
     for r in clean:
         meta, arr = index[r["take"]]
         c = meta["cams"][r["cam"]]
-        tb = travel_bias(camera_from(c["level"]), arr[r["cam"] + "_P"], frame_measures(arr[r["cam"] + "_stats"], meta["W"], meta["H"]))
+        tb = travel_bias(
+            camera_from(c["level"]),
+            arr[r["cam"] + "_P"],
+            frame_measures(arr[r["cam"] + "_stats"], meta["W"], meta["H"]),
+        )
         if tb is not None:
             bias.append(dict(tb, take=r["take"], cam=r["cam"], object=r["object"], dataset=r["dataset"]))
-    write_csv(os.path.join(OUT, "travel_bias.csv"), bias, ["take", "cam", "object", "dataset", "all", "sideways", "depth"])
+    write_csv(
+        os.path.join(OUT, "travel_bias.csv"), bias, ["take", "cam", "object", "dataset", "all", "sideways", "depth"]
+    )
     rep.p("")
-    rep.p("A9. Signed error of the on-screen travel, per cent (clean, level labels; pairs with travel >= %d px; positive = path B" % SHARE_MIN_TRAVEL)
-    rep.p("    moves the foot further than the mask's foot went). Cells: median [25th .. 75th percentile] over take-cameras, n.")
+    rep.p(
+        "A9. Signed error of the on-screen travel, per cent (clean, level labels; pairs with travel >= %d px; positive = path B"
+        % SHARE_MIN_TRAVEL
+    )
+    rep.p(
+        "    moves the foot further than the mask's foot went). Cells: median [25th .. 75th percentile] over take-cameras, n."
+    )
     rep.p("%-16s %-30s %-30s %-30s" % ("group", "all moves", "mostly sideways", "mostly forward or back"))
     for o in objects:
         for cm in ("cam1", "cam2", "cam3"):
             cells = []
             for k in ("all", "sideways", "depth"):
                 v = np.array([b[k] for b in bias if b["object"] == o and b["cam"] == cm and np.isfinite(b[k])])
-                cells.append("%+.1f [%+.1f .. %+.1f] n %d" % (np.median(v), np.percentile(v, 25), np.percentile(v, 75), len(v)) if len(v) else "-")
+                cells.append(
+                    "%+.1f [%+.1f .. %+.1f] n %d" % (np.median(v), np.percentile(v, 25), np.percentile(v, 75), len(v))
+                    if len(v)
+                    else "-"
+                )
             rep.p("%-16s %-30s %-30s %-30s" % (("%s %s" % (o, cm),) + tuple(cells)))
 
     fields = ["table", "group", "mode", "n"] + [k + s for k, _ in METRICS for s in ("_median", "_p90", "_worst")]
@@ -931,9 +1408,13 @@ def stage_a(args):
 
 # ---------------------------------------------------------------- stage: b
 
-PERTURB = ([("none", 0.0)] + [("v0", d) for d in (-40.0, -20.0, -10.0, 10.0, 20.0, 40.0)]
-           + [("f", k) for k in (-10.0, -5.0, 5.0, 10.0)] + [("h", k) for k in (-15.0, -10.0, -5.0, 5.0, 10.0, 15.0)]
-           + [("r", k) for k in (-2.0, -1.0, 1.0, 2.0)])
+PERTURB = (
+    [("none", 0.0)]
+    + [("v0", d) for d in (-40.0, -20.0, -10.0, 10.0, 20.0, 40.0)]
+    + [("f", k) for k in (-10.0, -5.0, 5.0, 10.0)]
+    + [("h", k) for k in (-15.0, -10.0, -5.0, 5.0, 10.0, 15.0)]
+    + [("r", k) for k in (-2.0, -1.0, 1.0, 2.0)]
+)
 DIST_EDGES = (0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 1e9)
 DIST_LABELS = ("0-0.5 m", "0.5-1 m", "1-2 m", "2-4 m", "4-8 m", "over 8 m")
 B_QUANT = ("height", "foot", "share", "dsize", "dfoot", "dshare", "travel")
@@ -979,10 +1460,14 @@ def sensitivity_one(g0, P, m, perturbations=None):
     for what, amount in perturbations:
         e = pair_errors(perturbed(g0, what, amount), X, Y, m, refs, targets)
         with np.errstate(invalid="ignore", divide="ignore"):
-            q = dict(height=np.abs(e["height"]), foot=e["foot"],
-                     share=np.where(travel >= SHARE_MIN_TRAVEL, 100.0 * e["foot"] / travel, np.nan),
-                     dsize=100.0 * np.abs(e["s"] / base["s"] - 1.0),
-                     dfoot=np.hypot(e["pu"] - base["pu"], e["pv"] - base["pv"]), travel=travel)
+            q = dict(
+                height=np.abs(e["height"]),
+                foot=e["foot"],
+                share=np.where(travel >= SHARE_MIN_TRAVEL, 100.0 * e["foot"] / travel, np.nan),
+                dsize=100.0 * np.abs(e["s"] / base["s"] - 1.0),
+                dfoot=np.hypot(e["pu"] - base["pu"], e["pv"] - base["pv"]),
+                travel=travel,
+            )
             q["dshare"] = np.where(travel >= SHARE_MIN_TRAVEL, 100.0 * q["dfoot"] / travel, np.nan)
         for dname, dsel in direction.items():
             for b in range(len(DIST_LABELS)):
@@ -1021,50 +1506,113 @@ def stage_b(args):
                     continue
                 used.append((meta["take"], cam, source, dropped))
                 for (what, amount, dname, b), rec in res.items():
-                    detail.append(dict(rec, take=meta["take"], cam=cam, role=c.get("role"), object=meta["object"], source=source,
-                                       ground_class=cls, number=what, amount=amount, direction=dname, bin=DIST_LABELS[b], bin_index=b))
-    write_csv(os.path.join(OUT, "sensitivity_detail.csv"), detail,
-              ["take", "cam", "role", "object", "source", "ground_class", "number", "amount", "direction", "bin", "bin_index", "pairs"] + list(B_QUANT))
+                    detail.append(
+                        dict(
+                            rec,
+                            take=meta["take"],
+                            cam=cam,
+                            role=c.get("role"),
+                            object=meta["object"],
+                            source=source,
+                            ground_class=cls,
+                            number=what,
+                            amount=amount,
+                            direction=dname,
+                            bin=DIST_LABELS[b],
+                            bin_index=b,
+                        )
+                    )
+    write_csv(
+        os.path.join(OUT, "sensitivity_detail.csv"),
+        detail,
+        [
+            "take",
+            "cam",
+            "role",
+            "object",
+            "source",
+            "ground_class",
+            "number",
+            "amount",
+            "direction",
+            "bin",
+            "bin_index",
+            "pairs",
+        ]
+        + list(B_QUANT),
+    )
 
     agg = []
-    camgroups = (("all", lambda d: True), ("cam1", lambda d: d["cam"] == "cam1"), ("cam2", lambda d: d["cam"] == "cam2"),
-                 ("cam3", lambda d: d["cam"] == "cam3"))
+    camgroups = (
+        ("all", lambda d: True),
+        ("cam1", lambda d: d["cam"] == "cam1"),
+        ("cam2", lambda d: d["cam"] == "cam2"),
+        ("cam3", lambda d: d["cam"] == "cam3"),
+    )
     index = {}
     for d in detail:
         index.setdefault((d["source"], d["number"], d["amount"], d["direction"], d["bin_index"]), []).append(d)
-    for (source, what, amount, dname, b), ds in sorted(index.items(), key=lambda kv: (kv[0][0], PERTURB.index((kv[0][1], kv[0][2])), kv[0][3], kv[0][4])):
+    for (source, what, amount, dname, b), ds in sorted(
+        index.items(), key=lambda kv: (kv[0][0], PERTURB.index((kv[0][1], kv[0][2])), kv[0][3], kv[0][4])
+    ):
         for cg, sel in camgroups:
             sub = [d for d in ds if sel(d)]
             if not sub:
                 continue
-            rec = dict(source=source, cams=cg, number=what, amount=amount, direction=dname, bin=DIST_LABELS[b], bin_index=b, take_cameras=len(sub))
+            rec = dict(
+                source=source,
+                cams=cg,
+                number=what,
+                amount=amount,
+                direction=dname,
+                bin=DIST_LABELS[b],
+                bin_index=b,
+                take_cameras=len(sub),
+            )
             for name in B_QUANT:
                 med, p90, worst = stat3([d[name] for d in sub])
                 rec.update({name + "_median": med, name + "_p90": p90, name + "_worst": worst})
             agg.append(rec)
-    write_csv(os.path.join(OUT, "sensitivity.csv"), agg,
-              ["source", "cams", "number", "amount", "direction", "bin", "bin_index", "take_cameras"]
-              + [n + s for n in B_QUANT for s in ("_median", "_p90", "_worst")])
+    write_csv(
+        os.path.join(OUT, "sensitivity.csv"),
+        agg,
+        ["source", "cams", "number", "amount", "direction", "bin", "bin_index", "take_cameras"]
+        + [n + s for n in B_QUANT for s in ("_median", "_p90", "_worst")],
+    )
 
     lookup = {(a["source"], a["cams"], a["number"], a["amount"], a["direction"], a["bin_index"]): a for a in agg}
     rep.p("PART B. Sensitivity of path B to errors in the four numbers")
     for source in ("level", "depth"):
         tc = sorted({(t, c) for t, c, s, _ in used if s == source})
-        rep.p("lossless takes with a bin or a car, %s labels: %d take-cameras from %d takes; usable frames dropped because a "
-              "perturbed vanishing line passes below the foot: %d" % (source, len(tc), len({t for t, _ in tc}),
-                                                                        sum(dr for _, _, s, dr in used if s == source)))
-    rep.p("One number is changed, the other three keep their label value. 12 reference frames per take-camera, every second")
-    rep.p("usable frame as target. Pairs are binned by the ground distance between reference and target; per take-camera the")
+        rep.p(
+            "lossless takes with a bin or a car, %s labels: %d take-cameras from %d takes; usable frames dropped because a "
+            "perturbed vanishing line passes below the foot: %d"
+            % (source, len(tc), len({t for t, _ in tc}), sum(dr for _, _, s, dr in used if s == source))
+        )
+    rep.p(
+        "One number is changed, the other three keep their label value. 12 reference frames per take-camera, every second"
+    )
+    rep.p(
+        "usable frame as target. Pairs are binned by the ground distance between reference and target; per take-camera the"
+    )
     rep.p("mean over the pairs of a bin is formed; a cell is the median / 90th percentile over take-cameras.")
-    rep.p("height, foot, share: error against the stored mask. dsize, dfoot, dshare: change against unperturbed path B.")
+    rep.p(
+        "height, foot, share: error against the stored mask. dsize, dfoot, dshare: change against unperturbed path B."
+    )
 
     def block(source, cg, dname, name, title):
         rep.p("")
         rep.p("%s  [%s labels, cameras: %s, moves: %s]" % (title, source, cg, dname))
         rep.p("%-10s" % "change" + "".join("%16s" % lbl for lbl in DIST_LABELS))
-        counts = [(lookup.get((source, cg, "none", 0.0, dname, b)) or {}).get("take_cameras", 0) for b in range(len(DIST_LABELS))]
+        counts = [
+            (lookup.get((source, cg, "none", 0.0, dname, b)) or {}).get("take_cameras", 0)
+            for b in range(len(DIST_LABELS))
+        ]
         rep.p("%-10s" % "take-cams" + "".join("%16d" % c for c in counts))
-        trav = [(lookup.get((source, cg, "none", 0.0, dname, b)) or {}).get("travel_median") for b in range(len(DIST_LABELS))]
+        trav = [
+            (lookup.get((source, cg, "none", 0.0, dname, b)) or {}).get("travel_median")
+            for b in range(len(DIST_LABELS))
+        ]
         rep.p("%-10s" % "travel px" + "".join("%16s" % num(x) for x in trav))
         for what, amount in PERTURB:
             if what == "none" and name.startswith("d"):
@@ -1080,11 +1628,24 @@ def stage_b(args):
     for cg in ("all", "cam1", "cam2", "cam3"):
         block(src, cg, "all", "height", "B1. Height error against the mask, per cent")
         block(src, cg, "all", "foot", "B2. Foot error against the mask, pixels")
-        block(src, cg, "all", "share", "B3. Foot error against the mask, per cent of on-screen travel (pairs with travel >= %d px)" % SHARE_MIN_TRAVEL)
+        block(
+            src,
+            cg,
+            "all",
+            "share",
+            "B3. Foot error against the mask, per cent of on-screen travel (pairs with travel >= %d px)"
+            % SHARE_MIN_TRAVEL,
+        )
     for cg in ("all", "cam1", "cam2"):
         for dname in ("all", "sideways", "depth"):
             block(src, cg, dname, "dsize", "B4. Change of the size against unperturbed path B, per cent")
-            block(src, cg, dname, "dshare", "B5. Shift of the foot against unperturbed path B, per cent of on-screen travel")
+            block(
+                src,
+                cg,
+                dname,
+                "dshare",
+                "B5. Shift of the foot against unperturbed path B, per cent of on-screen travel",
+            )
         block(src, cg, "all", "dfoot", "B6. Shift of the foot against unperturbed path B, pixels")
     other = "depth" if src == "level" else "level"
     block(other, "all", "all", "height", "B7. As B1 with the other label source")
@@ -1096,11 +1657,34 @@ def stage_b(args):
 
 # ---------------------------------------------------------------- stage: c
 
-C_CASES = (("t024", "cam1", "level"), ("t024", "cam2", "level"), ("t029", "cam1", "level"), ("t033", "cam1", "level"),
-           ("t039", "cam1", "level"), ("t039", "cam1", "depth"), ("t047", "cam3", "depth"),
-           ("s20261115_city_001_r000", "cam3", "level"), ("s20261115_rural_003_r000", "cam2", "level"))
-C_KEYS = ("frames", "v0", "f", "h", "tilt_deg", "scale_min", "travel_px", "foot_mean", "foot_max", "foot_share",
-          "height_mean", "height_max", "width_mean", "width_max", "off_plane_m")
+C_CASES = (
+    ("t024", "cam1", "level"),
+    ("t024", "cam2", "level"),
+    ("t029", "cam1", "level"),
+    ("t033", "cam1", "level"),
+    ("t039", "cam1", "level"),
+    ("t039", "cam1", "depth"),
+    ("t047", "cam3", "depth"),
+    ("s20261115_city_001_r000", "cam3", "level"),
+    ("s20261115_rural_003_r000", "cam2", "level"),
+)
+C_KEYS = (
+    "frames",
+    "v0",
+    "f",
+    "h",
+    "tilt_deg",
+    "scale_min",
+    "travel_px",
+    "foot_mean",
+    "foot_max",
+    "foot_share",
+    "height_mean",
+    "height_max",
+    "width_mean",
+    "width_max",
+    "off_plane_m",
+)
 
 
 def _own_measure(mask):
@@ -1114,8 +1698,13 @@ def _own_measure(mask):
     H, W = mask.shape
     weights = mask.sum(axis=0).astype(np.float64)
     u = float((weights * (np.arange(W) + 0.5)).sum() / weights.sum())
-    return dict(u=u, v=float(bottom), height=float(bottom - top), width=float(right - left),
-                inside=left > 1 and top > 1 and right < W - 1 and bottom < H - 1)
+    return dict(
+        u=u,
+        v=float(bottom),
+        height=float(bottom - top),
+        width=float(right - left),
+        inside=left > 1 and top > 1 and right < W - 1 and bottom < H - 1,
+    )
 
 
 def _own_axes(pose):
@@ -1178,9 +1767,9 @@ def own_replay(take_id, cam, ground, step=10):
     right, down, fwd = _own_axes(pose)
     obj = np.asarray(rec["object"], dtype=np.float64)[:, :3].copy()
     if meta["spec"]["object"].get("kind") == "walker":
-        obj[:, 2] -= 0.95                        # the pedestrian's recorded origin is 0.95 m above the ground
+        obj[:, 2] -= 0.95  # the pedestrian's recorded origin is 0.95 m above the ground
     rel = obj - pose[:3]
-    Pc = np.stack([rel @ right, rel @ down, rel @ fwd], axis=1)          # camera coordinates of the ground point
+    Pc = np.stack([rel @ right, rel @ down, rel @ fwd], axis=1)  # camera coordinates of the ground point
 
     def stream(run_dir, name):
         hits = sorted(glob.glob(os.path.join(run_dir, cam, name + ".*")))
@@ -1189,14 +1778,14 @@ def own_replay(take_id, cam, ground, step=10):
         return hits[0]
 
     if ground == "level":
-        n_pl = np.array([-right[2], -down[2], -fwd[2]])                   # world down in camera coordinates
+        n_pl = np.array([-right[2], -down[2], -fwd[2]])  # world down in camera coordinates
         h_pl = float(pose[2] - obj[:, 2].mean())
         fit_share = float("nan")
     else:
         bg = os.path.normpath(os.path.join(d, meta["bg_dir"]))
         i0 = n // 2
         raw = frames_at(stream(bg, "depth"), W, H, [i0], "rgb24")[0].astype(np.float64)
-        depth = 1000.0 * (raw[..., 0] + 256.0 * raw[..., 1] + 65536.0 * raw[..., 2]) / (256.0 ** 3 - 1.0)
+        depth = 1000.0 * (raw[..., 0] + 256.0 * raw[..., 1] + 65536.0 * raw[..., 2]) / (256.0**3 - 1.0)
         tag = frames_at(stream(bg, "instance"), W, H, [i0], "rgb24")[0][..., 0]
         front = Pc[::5][Pc[::5, 2] > 0.2]
         pu, pv = cx + foc * front[:, 0] / front[:, 2], cy + foc * front[:, 1] / front[:, 2]
@@ -1219,7 +1808,7 @@ def own_replay(take_id, cam, ground, step=10):
     meas = [_own_measure(mk) for mk in masks]
     use = [i for i, mm in enumerate(meas) if mm is not None and mm["inside"]]
     ref = use[0]
-    for i in use:                                # the tallest mask, the first of them on a tie
+    for i in use:  # the tallest mask, the first of them on a tie
         if meas[i]["height"] > meas[ref]["height"]:
             ref = i
 
@@ -1227,7 +1816,7 @@ def own_replay(take_id, cam, ground, step=10):
         return np.array([(u - cx) / foc, (v - cy) / foc, 1.0])
 
     r0 = ray(meas[ref]["u"], meas[ref]["v"])
-    start = r0 * (h_pl / float(n_pl @ r0))       # the ground point under the reference foot
+    start = r0 * (h_pl / float(n_pl @ r0))  # the ground point under the reference foot
     foot, travel, height, width, scales, off = [], [], [], [], [], []
     for i in use:
         off.append(abs(float(n_pl @ Pc[frames[i]]) - h_pl))
@@ -1245,15 +1834,32 @@ def own_replay(take_id, cam, ground, step=10):
         scales.append(s)
     # the vanishing line is where n . ray = 0; at the centre column that is the row v0.
     # The tilt is the angle between the optical axis and the plane.
-    return dict(frames=len(foot), v0=cy - foc * n_pl[2] / n_pl[1], f=foc, h=h_pl, tilt_deg=math.degrees(math.asin(n_pl[2])),
-                scale_min=min(scales), travel_px=max(travel), foot_mean=float(np.mean(foot)), foot_max=max(foot),
-                foot_share=100.0 * sum(foot) / max(1e-9, sum(travel)), height_mean=float(np.mean(height)),
-                height_max=max(height), width_mean=float(np.mean(width)), width_max=max(width), off_plane_m=max(off),
-                fit_share=fit_share, masks=masks, frame_list=frames, ref_frame=frames[ref])
+    return dict(
+        frames=len(foot),
+        v0=cy - foc * n_pl[2] / n_pl[1],
+        f=foc,
+        h=h_pl,
+        tilt_deg=math.degrees(math.asin(n_pl[2])),
+        scale_min=min(scales),
+        travel_px=max(travel),
+        foot_mean=float(np.mean(foot)),
+        foot_max=max(foot),
+        foot_share=100.0 * sum(foot) / max(1e-9, sum(travel)),
+        height_mean=float(np.mean(height)),
+        height_max=max(height),
+        width_mean=float(np.mean(width)),
+        width_max=max(width),
+        off_plane_m=max(off),
+        fit_share=fit_share,
+        masks=masks,
+        frame_list=frames,
+        ref_frame=frames[ref],
+    )
 
 
 def stage_c(args):
-    from . import checks as CH                   # needs torch; only this stage imports it
+    from . import checks as CH  # needs torch; only this stage imports it
+
     rep = Report(os.path.join(OUT, "tables_c.txt"))
     rep.p("PART C. Cross-check of compositor/checks.py replay() (every 10th frame, tallest mask as reference)")
     rep.p("own = own file reads, sequential decode, mask measure and 3D ray/plane geometry; theirs = checks.replay")
@@ -1264,23 +1870,49 @@ def stage_c(args):
         own = own_replay(take_id, cam, ground)
         same_masks = bool(np.array_equal(t.mask("fg", cam, "mask_full", own["frame_list"]), own["masks"]))
         rep.p("")
-        rep.p("%s %s, %s ground, %s (%s): masks from the two decoders identical on %d frames: %s; reference frame %d" % (
-            take_id, cam, ground, theirs["object"], "lossless" if t.lossless else "lossy", len(own["frame_list"]),
-            "yes" if same_masks else "NO", own["ref_frame"]))
+        rep.p(
+            "%s %s, %s ground, %s (%s): masks from the two decoders identical on %d frames: %s; reference frame %d"
+            % (
+                take_id,
+                cam,
+                ground,
+                theirs["object"],
+                "lossless" if t.lossless else "lossy",
+                len(own["frame_list"]),
+                "yes" if same_masks else "NO",
+                own["ref_frame"],
+            )
+        )
         rep.p("  %-12s %14s %14s %12s" % ("figure", "checks.replay", "own", "difference"))
         worst_rel = 0.0
         for key in C_KEYS:
             a, b = float(theirs[key]), float(own[key])
             rep.p("  %-12s %14.6f %14.6f %12.2e" % (key, a, b, b - a))
-            out_rows.append(dict(take=take_id, cam=cam, ground=ground, figure=key, checks_replay=a, own=b, difference=b - a,
-                                 masks_identical=int(same_masks)))
+            out_rows.append(
+                dict(
+                    take=take_id,
+                    cam=cam,
+                    ground=ground,
+                    figure=key,
+                    checks_replay=a,
+                    own=b,
+                    difference=b - a,
+                    masks_identical=int(same_masks),
+                )
+            )
             if key not in ("off_plane_m",):
                 worst_rel = max(worst_rel, abs(b - a) / max(1e-9, abs(a), 1.0))
         if ground == "depth":
-            rep.p("  (own plane: 3D total least squares, %.0f %% of the ground pixels on it; theirs: inverse-depth fit)" % (100.0 * own["fit_share"]))
+            rep.p(
+                "  (own plane: 3D total least squares, %.0f %% of the ground pixels on it; theirs: inverse-depth fit)"
+                % (100.0 * own["fit_share"])
+            )
         rep.p("  largest difference relative to max(1, |value|): %.2e" % worst_rel)
-    write_csv(os.path.join(OUT, "crosscheck.csv"), out_rows,
-              ["take", "cam", "ground", "figure", "checks_replay", "own", "difference", "masks_identical"])
+    write_csv(
+        os.path.join(OUT, "crosscheck.csv"),
+        out_rows,
+        ["take", "cam", "ground", "figure", "checks_replay", "own", "difference", "masks_identical"],
+    )
     rep.p("")
     rep.p("written: %s" % os.path.join(OUT, "crosscheck.csv"))
     rep.close()
@@ -1288,13 +1920,18 @@ def stage_c(args):
 
 # ---------------------------------------------------------------- command line
 
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--stage", default="all", choices=("all", "measure", "contact", "a", "b", "c"))
-    ap.add_argument("--jobs", type=int, default=3, help="worker processes of the measure stage (each runs one ffmpeg at a time)")
+    ap.add_argument(
+        "--jobs", type=int, default=3, help="worker processes of the measure stage (each runs one ffmpeg at a time)"
+    )
     ap.add_argument("--takes", nargs="*", help="only these take ids")
     ap.add_argument("--redo", action="store_true", help="measure again even where a cached measurement exists")
-    ap.add_argument("--sens-source", default="level", choices=("level", "depth"), help="label source of the main tables of part B")
+    ap.add_argument(
+        "--sens-source", default="level", choices=("level", "depth"), help="label source of the main tables of part B"
+    )
     a = ap.parse_args(argv)
     os.makedirs(OUT, exist_ok=True)
     if a.stage in ("all", "measure"):

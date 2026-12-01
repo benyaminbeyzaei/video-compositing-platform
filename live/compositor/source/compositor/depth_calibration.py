@@ -13,7 +13,7 @@ import numpy as np
 import torch
 
 
-def robust_ratio(reference, estimate, weights=None, min_count=30, spread=3.):
+def robust_ratio(reference, estimate, weights=None, min_count=30, spread=3.0):
     """Median of reference / estimate after a MAD cut in the log domain; None if too few."""
     reference, estimate = np.asarray(reference, np.float64), np.asarray(estimate, np.float64)
     ok = np.isfinite(reference) & np.isfinite(estimate) & (reference > 0) & (estimate > 0)
@@ -33,16 +33,16 @@ def robust_ratio(reference, estimate, weights=None, min_count=30, spread=3.):
     return float(np.exp(value)), int(keep.sum())
 
 
-def map_scale(snapshot, depth, c2w, k, stride=8, max_depth=40., min_count=200):
+def map_scale(snapshot, depth, c2w, k, stride=8, max_depth=40.0, min_count=200):
     """Scale that brings a depth map [H, W] onto the map seen from the same pose."""
     h, w = depth.shape
     view = snapshot.raycast_view(c2w, k, (h, w), stride=stride)
-    sub = torch.as_tensor(depth)[::stride, ::stride][:view['depth'].shape[0], :view['depth'].shape[1]]
-    model = view['depth'].cpu().numpy()
+    sub = torch.as_tensor(depth)[::stride, ::stride][: view["depth"].shape[0], : view["depth"].shape[1]]
+    model = view["depth"].cpu().numpy()
     head = sub.float().cpu().numpy()
-    ok = view['hit'].cpu().numpy() & (head > 0) & (head < max_depth)
+    ok = view["hit"].cpu().numpy() & (head > 0) & (head < max_depth)
     # Near pixels carry the least relative noise; weight by inverse depth squared.
-    return robust_ratio(model[ok], head[ok], weights=1 / np.maximum(head[ok], .5) ** 2, min_count=min_count)
+    return robust_ratio(model[ok], head[ok], weights=1 / np.maximum(head[ok], 0.5) ** 2, min_count=min_count)
 
 
 def triangulate(points_a, points_b, c2w_a, c2w_b, k):
@@ -85,16 +85,15 @@ class Keyframe:
 class TrackAnchors:
     """Metric depths of tracked corners, triangulated against a keyframe with baseline."""
 
-    def __init__(self, *, min_baseline=.3, max_age=45, corners=600, min_parallax=1.5, max_error=1.,
-                 max_depth=40.):
+    def __init__(self, *, min_baseline=0.3, max_age=45, corners=600, min_parallax=1.5, max_error=1.0, max_depth=40.0):
         self.min_baseline, self.max_age = float(min_baseline), int(max_age)
         self.count, self.min_parallax, self.max_error = int(corners), float(min_parallax), float(max_error)
         self.max_depth = float(max_depth)
         self.keyframe, self.age = None, 0
 
     def _new_keyframe(self, gray, c2w):
-        found = cv2.goodFeaturesToTrack(gray, self.count, .01, 8)
-        corners = np.zeros((0, 2), np.float32) if found is None else found.reshape(-1, 2) + .5
+        found = cv2.goodFeaturesToTrack(gray, self.count, 0.01, 8)
+        corners = np.zeros((0, 2), np.float32) if found is None else found.reshape(-1, 2) + 0.5
         self.keyframe, self.age = Keyframe(gray, np.asarray(c2w, np.float64), corners), 0
 
     def update(self, rgb, c2w, k):
@@ -110,13 +109,18 @@ class TrackAnchors:
             if self.age > self.max_age:
                 self._new_keyframe(gray, c2w)
             return None
-        start = (self.keyframe.corners - .5).astype(np.float32).reshape(-1, 1, 2)
+        start = (self.keyframe.corners - 0.5).astype(np.float32).reshape(-1, 1, 2)
         moved, status, _ = cv2.calcOpticalFlowPyrLK(self.keyframe.gray, gray, start, None, winSize=(21, 21), maxLevel=4)
-        back, status_back, _ = cv2.calcOpticalFlowPyrLK(gray, self.keyframe.gray, moved, None, winSize=(21, 21), maxLevel=4)
-        good = ((status[:, 0] == 1) & (status_back[:, 0] == 1) &
-                (np.linalg.norm(back.reshape(-1, 2) - start.reshape(-1, 2), axis=1) < .5))
+        back, status_back, _ = cv2.calcOpticalFlowPyrLK(
+            gray, self.keyframe.gray, moved, None, winSize=(21, 21), maxLevel=4
+        )
+        good = (
+            (status[:, 0] == 1)
+            & (status_back[:, 0] == 1)
+            & (np.linalg.norm(back.reshape(-1, 2) - start.reshape(-1, 2), axis=1) < 0.5)
+        )
         a = self.keyframe.corners[good]
-        b = moved.reshape(-1, 2)[good] + .5
+        b = moved.reshape(-1, 2)[good] + 0.5
         keyframe_c2w = self.keyframe.c2w
         self._new_keyframe(gray, c2w)
         if len(a) < 8:
@@ -125,8 +129,17 @@ class TrackAnchors:
         error_a = np.linalg.norm(reprojection(world, keyframe_c2w, k)[0] - a, axis=1)
         error_b = np.linalg.norm(reprojection(world, c2w, k)[0] - b, axis=1)
         h, w = gray.shape
-        keep = ((parallax >= self.min_parallax) & (error_a <= self.max_error) & (error_b <= self.max_error) &
-                (depth > .3) & (depth < self.max_depth) & (b[:, 0] >= 0) & (b[:, 0] < w) & (b[:, 1] >= 0) & (b[:, 1] < h))
+        keep = (
+            (parallax >= self.min_parallax)
+            & (error_a <= self.max_error)
+            & (error_b <= self.max_error)
+            & (depth > 0.3)
+            & (depth < self.max_depth)
+            & (b[:, 0] >= 0)
+            & (b[:, 0] < w)
+            & (b[:, 1] >= 0)
+            & (b[:, 1] < h)
+        )
         if keep.sum() < 8:
             return None
         return b[keep], depth[keep]

@@ -22,7 +22,7 @@ def ground_depth():
     q = (np.arange(H)[:, None] + 0.5 - CAM["cy"]) / CAM["f"]
     down = q * math.cos(t) + math.sin(t)
     z = np.broadcast_to(np.where(down > 0, CAM["h"] / np.maximum(down, 1e-12), models.FAR_M), (H, W)).copy()
-    z[H - 60:, :40] = z[H - 60, 0]
+    z[H - 60 :, :40] = z[H - 60, 0]
     return z
 
 
@@ -59,8 +59,12 @@ def test_camera_from_depth_models(tmp):
 
 def test_camera_from_gravity(tmp):
     t = math.radians(CAM["theta_deg"])
-    g = {"f": CAM["f"], "up": [0.0, -math.cos(t), -math.sin(t)], "gravity_uncertainty": math.radians(0.3),
-         "focal_uncertainty": 20.0}
+    g = {
+        "f": CAM["f"],
+        "up": [0.0, -math.cos(t), -math.sin(t)],
+        "gravity_uncertainty": math.radians(0.3),
+        "focal_uncertainty": 20.0,
+    }
     geocalib.calibrate = lambda plate, weights: g
     out = f"{tmp}/camera-geocalib"
     stage.run("camera", "geocalib", {"plate": f"{tmp}/plate"}, out, {})
@@ -71,7 +75,9 @@ def test_camera_from_gravity(tmp):
     unsure = geocalib.camera({**g, "gravity_uncertainty": math.radians(3)}, W, H)
     assert unsure["confidence"] == "low"
     up = geocalib.camera({**g, "up": [0, -math.cos(math.radians(-33)), -math.sin(math.radians(-33))]}, W, H)
-    assert abs(up["camera"]["theta_deg"] + 33) < 1e-9 and "below the picture" in up["warnings"][-1], up  # kept, a warning
+    assert abs(up["camera"]["theta_deg"] + 33) < 1e-9 and "below the picture" in up["warnings"][-1], (
+        up
+    )  # kept, a warning
     assert abs(up["estimates"]["geocalib"]["theta_deg"] + 33) < 1e-9
 
 
@@ -81,11 +87,18 @@ def test_depth_and_rows_from_depth_pro_2(tmp):
     stage.run("rows", "depthpro2", {"plate": f"{tmp}/plate"}, f"{tmp}/rows", {"cache": f"{tmp}/cache"})
     rows = json.load(open(f"{tmp}/rows/depth/rows.json"))
     assert rows["rows_ok"] and rows["leftover_rows"][0] < 1, rows
-    stage.run("depth", "depthpro2", {"plate": f"{tmp}/plate", "camera": f"{tmp}/given"}, f"{tmp}/depth",
-              {"cache": f"{tmp}/cache", "setup": {}})
+    stage.run(
+        "depth",
+        "depthpro2",
+        {"plate": f"{tmp}/plate", "camera": f"{tmp}/given"},
+        f"{tmp}/depth",
+        {"cache": f"{tmp}/cache", "setup": {}},
+    )
     made = json.load(open(f"{tmp}/depth/depth/0000.json"))
     assert made["recipe"]["method"] == "agree2", made
-    assert os.path.exists(f"{tmp}/cache/depthpro2-l-{models.plate_key(np.asarray(Image.open(f'{tmp}/plate/plate.png')))}.npz")
+    assert os.path.exists(
+        f"{tmp}/cache/depthpro2-l-{models.plate_key(np.asarray(Image.open(f'{tmp}/plate/plate.png')))}.npz"
+    )
 
 
 if __name__ == "__main__":

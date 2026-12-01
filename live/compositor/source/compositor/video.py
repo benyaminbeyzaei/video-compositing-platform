@@ -5,6 +5,7 @@ to raw mode (no echo, no line input) and switches it back only when it ends by i
 The readers here are stopped with a kill, so they must never get the terminal: every
 ffmpeg that is not fed through a pipe is started with -nostdin and with no input at all.
 """
+
 import contextlib
 import os
 import subprocess
@@ -20,6 +21,7 @@ def terminal_kept():
     saved = fd = None
     try:
         import termios
+
         fd = sys.stdin.fileno()
         if os.isatty(fd):
             saved = termios.tcgetattr(fd)
@@ -46,8 +48,23 @@ class Reader:
 
     def _open(self):
         self.close()
-        self.proc = subprocess.Popen(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", self.path, "-f", "rawvideo",
-                                      "-pix_fmt", self.pix_fmt, "-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        self.proc = subprocess.Popen(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-i",
+                self.path,
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                self.pix_fmt,
+                "-",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+        )
         self.pos = -1
 
     def prime(self):
@@ -81,11 +98,43 @@ class Writer:
     def __init__(self, path, w, h, fps, crf=14):
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         self.proc = subprocess.Popen(
-            ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (w, h),
-             "-r", str(fps), "-i", "-", "-vf", "scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p",
-             "-c:v", "libx264", "-preset", "medium", "-crf", str(crf), "-color_range", "tv", "-colorspace", "bt709",
-             "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", path],
-            stdin=subprocess.PIPE)
+            [
+                "ffmpeg",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "-s",
+                "%dx%d" % (w, h),
+                "-r",
+                str(fps),
+                "-i",
+                "-",
+                "-vf",
+                "scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "medium",
+                "-crf",
+                str(crf),
+                "-color_range",
+                "tv",
+                "-colorspace",
+                "bt709",
+                "-color_primaries",
+                "bt709",
+                "-color_trc",
+                "bt709",
+                "-movflags",
+                "+faststart",
+                path,
+            ],
+            stdin=subprocess.PIPE,
+        )
 
     def write(self, frame_u8):
         self.proc.stdin.write(np.ascontiguousarray(frame_u8).tobytes())
@@ -101,5 +150,24 @@ def write_png(path, frame_u8):
     frame_u8 = np.ascontiguousarray(frame_u8)
     h, w = frame_u8.shape[:2]
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (w, h),
-                    "-i", "-", "-frames:v", "1", path], input=frame_u8.tobytes(), check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            "%dx%d" % (w, h),
+            "-i",
+            "-",
+            "-frames:v",
+            "1",
+            path,
+        ],
+        input=frame_u8.tobytes(),
+        check=True,
+    )

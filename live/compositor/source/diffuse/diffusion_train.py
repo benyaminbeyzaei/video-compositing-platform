@@ -16,7 +16,14 @@ import torch.nn.functional as F
 
 from compositor.video import Writer
 
-from .conditioning import COMBINED_VARIANTS, GEOMETRY_VARIANTS, JEPA_VARIANTS, LAYER_CHANNELS, VARIANTS, combine_gbuffers
+from .conditioning import (
+    COMBINED_VARIANTS,
+    GEOMETRY_VARIANTS,
+    JEPA_VARIANTS,
+    LAYER_CHANNELS,
+    VARIANTS,
+    combine_gbuffers,
+)
 from .diffusion_data import GBUFFER_CHANNELS, VERSION, atomic_json, read_clip, stream_info
 from .diffusion_model import ResidualDiffusion, VideoDenoiser, combined_input_weights
 from .jepa import DEFAULT_CHECKPOINT as JEPA_CHECKPOINT, DEFAULT_REPO as JEPA_REPO, FrameJEPA
@@ -63,8 +70,10 @@ class Clips:
             raise ValueError(f"The manifest needs clips of {frames} frames in each split")
 
     def batch(self, windows, device):
-        clips = [read_clip(self.views[view], self.size, self.stride, start, self.frames, self.informed)
-                 for view, start in windows]
+        clips = [
+            read_clip(self.views[view], self.size, self.stride, start, self.frames, self.informed)
+            for view, start in windows
+        ]
 
         def upload(index):
             arrays = [clip[index] for clip in clips]
@@ -75,8 +84,13 @@ class Clips:
 
     def prepare_batch(self, windows, device, radius, augmentation=None):
         lighting = self.lighting.batch(windows, self.frames, device) if self.lighting is not None else None
-        batch = make_batch(*self.batch(windows, device), radius, augmentation=augmentation, lighting=lighting,
-                           combined_geometry=self.combined_geometry)
+        batch = make_batch(
+            *self.batch(windows, device),
+            radius,
+            augmentation=augmentation,
+            lighting=lighting,
+            combined_geometry=self.combined_geometry,
+        )
         if self.jepa_encoder is not None:
             batch.jepa = self.jepa_encoder(batch.pasted)
         return batch
@@ -119,8 +133,12 @@ def make_condition(pasted, fg, geometry, radius, *, combined_geometry=False):
     if combined_geometry:
         if geometry is None:
             raise ValueError("Combined geometry conditioning requires a G-buffer")
-        if (geometry.ndim != 5 or geometry.dtype != torch.uint8 or geometry.shape[0] != fg.shape[0]
-                or geometry.shape[2:] != fg.shape[2:]):
+        if (
+            geometry.ndim != 5
+            or geometry.dtype != torch.uint8
+            or geometry.shape[0] != fg.shape[0]
+            or geometry.shape[2:] != fg.shape[2:]
+        ):
             raise ValueError("Expected a packed uint8 G-buffer aligned to the foreground matte")
         if geometry.shape[1] != LAYER_CHANNELS:
             geometry = combine_gbuffers(geometry, fg)
@@ -148,8 +166,9 @@ def generator(device, seed):
 
 
 def autocast(device):
-    return torch.autocast(device.type, dtype=torch.bfloat16,
-                          enabled=device.type == "cuda" and torch.cuda.is_bf16_supported())
+    return torch.autocast(
+        device.type, dtype=torch.bfloat16, enabled=device.type == "cuda" and torch.cuda.is_bf16_supported()
+    )
 
 
 def save_checkpoint(path, state):
@@ -200,11 +219,15 @@ def initialize_weights(model, initial, settings):
         initial_settings[key] != settings[key] for key in ("frames", "width", "raster")
     ):
         raise ValueError("The initial checkpoint must have a compatible variant, width, clip length, and raster")
-    if initial_variant in JEPA_VARIANTS and initial_settings.get("jepa_encoder_sha256") != settings.get("jepa_encoder_sha256"):
+    if initial_variant in JEPA_VARIANTS and initial_settings.get("jepa_encoder_sha256") != settings.get(
+        "jepa_encoder_sha256"
+    ):
         raise ValueError("The initial JEPA checkpoint requires the same frozen encoder")
     weights = dict(initial["ema"])
     if variant in COMBINED_VARIANTS and initial_variant not in COMBINED_VARIANTS:
-        weights["input.weight"] = combined_input_weights(weights["input.weight"], rgb_seed=initial_variant == "rgb_jepa")
+        weights["input.weight"] = combined_input_weights(
+            weights["input.weight"], rgb_seed=initial_variant == "rgb_jepa"
+        )
     added = set()
     if model.lighting_projection is not None and "lighting_cache_sha256" not in initial_settings:
         added.update(f"lighting_projection.{name}" for name in model.lighting_projection.state_dict())
@@ -228,15 +251,18 @@ def train(args, device):
     if encoder is not None:
         settings["jepa_encoder_sha256"] = encoder.digest
     if args.early_stopping_patience:
-        settings["early_stopping"] = dict(patience=args.early_stopping_patience,
-                                          min_delta=args.early_stopping_min_delta,
-                                          validation_samples=args.validation_samples,
-                                          checkpoint_every=args.checkpoint_every)
+        settings["early_stopping"] = dict(
+            patience=args.early_stopping_patience,
+            min_delta=args.early_stopping_min_delta,
+            validation_samples=args.validation_samples,
+            checkpoint_every=args.checkpoint_every,
+        )
     elif args.validation_samples != 9:
         settings["validation_samples"] = args.validation_samples
     torch.manual_seed(args.seed)
-    model = VideoDenoiser(args.width, lighting=use_lighting, jepa=encoder is not None,
-                          combined_geometry=clips.combined_geometry).to(device)
+    model = VideoDenoiser(
+        args.width, lighting=use_lighting, jepa=encoder is not None, combined_geometry=clips.combined_geometry
+    ).to(device)
     if args.initial is not None:
         initial = torch.load(args.initial, map_location="cpu", weights_only=True)
         initialize_weights(model, initial, settings)
@@ -265,8 +291,11 @@ def train(args, device):
         raise ValueError(f"--steps must exceed the saved step ({start})")
 
     count = sum(p.numel() for p in model.parameters())
-    print(f"{args.variant} | {clips.size[0]}×{clips.size[1]} | {count:,} parameters | {device} | "
-          f"{len(clips.windows['train']):,} train windows", flush=True)
+    print(
+        f"{args.variant} | {clips.size[0]}×{clips.size[1]} | {count:,} parameters | {device} | "
+        f"{len(clips.windows['train']):,} train windows",
+        flush=True,
+    )
     clock = time.perf_counter()
     rolling_loss = torch.zeros((), device=device)
     since = 0
@@ -298,14 +327,22 @@ def train(args, device):
             row = {"step": step, "train_loss": mean, "steps_per_second": since / elapsed}
             stop = False
             if checkpoint:
-                row["validation_loss"] = validation_loss(ema, diffusion, clips, args.radius, device, args.seed + 41,
-                                                         args.validation_samples)
-                saved = {"step": step, "settings": settings, "manifest_sha256": clips.digest,
-                         "model": model.state_dict(), "ema": ema.state_dict(),
-                         "optimizer": opt.state_dict(), "parameters": count}
+                row["validation_loss"] = validation_loss(
+                    ema, diffusion, clips, args.radius, device, args.seed + 41, args.validation_samples
+                )
+                saved = {
+                    "step": step,
+                    "settings": settings,
+                    "manifest_sha256": clips.digest,
+                    "model": model.state_dict(),
+                    "ema": ema.state_dict(),
+                    "optimizer": opt.state_dict(),
+                    "parameters": count,
+                }
                 if args.early_stopping_patience:
-                    early, improved = update_early_stopping(early, row["validation_loss"], step,
-                                                             args.early_stopping_min_delta)
+                    early, improved = update_early_stopping(
+                        early, row["validation_loss"], step, args.early_stopping_min_delta
+                    )
                     saved["early_stopping"] = early
                     row["early_stopping"] = early
                     if improved:
@@ -354,8 +391,16 @@ def evaluate(args, device):
         raise ValueError("Evaluation requires the lighting cache used by the training run")
     if settings.get("jepa_encoder_sha256") != (encoder.digest if encoder is not None else None):
         raise ValueError("Evaluation requires the frozen JEPA encoder used by the training run")
-    model = VideoDenoiser(settings["width"], lighting=expected_lighting is not None, jepa=encoder is not None,
-                          combined_geometry=clips.combined_geometry).to(device).eval()
+    model = (
+        VideoDenoiser(
+            settings["width"],
+            lighting=expected_lighting is not None,
+            jepa=encoder is not None,
+            combined_geometry=clips.combined_geometry,
+        )
+        .to(device)
+        .eval()
+    )
     model.load_state_dict(saved["ema"])
     diffusion = ResidualDiffusion(device)
     rows = clips.fixed_windows(args.split, args.samples)
@@ -365,30 +410,56 @@ def evaluate(args, device):
     for index, (view, start) in enumerate(rows):
         batch = clips.prepare_batch([(view, start)], device, settings["radius"])
         with autocast(device):
-            prediction = diffusion.sample(model, batch.condition, batch.pasted, batch.edit,
-                                          steps, generator(device, args.seed + index), lighting=batch.lighting,
-                                          jepa=batch.jepa)
-        masks = {"frame_mae": torch.ones_like(batch.edit), "edit_mae": batch.edit,
-                 "visible_fg_mae": batch.visible, "occluded_fg_mae": batch.fg * (1 - batch.visible)}
+            prediction = diffusion.sample(
+                model,
+                batch.condition,
+                batch.pasted,
+                batch.edit,
+                steps,
+                generator(device, args.seed + index),
+                lighting=batch.lighting,
+                jepa=batch.jepa,
+            )
+        masks = {
+            "frame_mae": torch.ones_like(batch.edit),
+            "edit_mae": batch.edit,
+            "visible_fg_mae": batch.visible,
+            "occluded_fg_mae": batch.fg * (1 - batch.visible),
+        }
         for name, result in (("paste", batch.pasted), ("diffusion", prediction)):
             error = (result - batch.target).abs()
             for region, mask in masks.items():
                 add_errors(totals[name], region, error, mask)
-            temporal_error = ((result[:, :, 1:] - result[:, :, :-1]) -
-                              (batch.target[:, :, 1:] - batch.target[:, :, :-1])).abs()
+            temporal_error = (
+                (result[:, :, 1:] - result[:, :, :-1]) - (batch.target[:, :, 1:] - batch.target[:, :, :-1])
+            ).abs()
             temporal_mask = torch.maximum(batch.edit[:, :, 1:], batch.edit[:, :, :-1])
             add_errors(totals[name], "edit_frame_delta_mae", temporal_error, temporal_mask)
         view_info = clips.views[view]
         windows.append({"id": view_info["id"], "source_start_frame": start * clips.info["stride"]})
         if index < args.previews:
             write_preview(args.output / f"clip_{index:03d}.mp4", (prediction,), view_info["fps"])
-            write_preview(args.output / f"clip_{index:03d}_comparison.mp4",
-                          (batch.pasted, prediction, batch.target), view_info["fps"])
-    scores = {name: {key: error / count if count else None for key, (error, count) in regions.items()}
-              for name, regions in totals.items()}
-    result = {"variant": settings["variant"], "checkpoint_step": saved["step"], "split": args.split,
-              "manifest_sha256": clips.digest, "seed": args.seed, "sample_steps": steps,
-              "raster": list(clips.size), "samples": len(windows), "scores": scores, "windows": windows}
+            write_preview(
+                args.output / f"clip_{index:03d}_comparison.mp4",
+                (batch.pasted, prediction, batch.target),
+                view_info["fps"],
+            )
+    scores = {
+        name: {key: error / count if count else None for key, (error, count) in regions.items()}
+        for name, regions in totals.items()
+    }
+    result = {
+        "variant": settings["variant"],
+        "checkpoint_step": saved["step"],
+        "split": args.split,
+        "manifest_sha256": clips.digest,
+        "seed": args.seed,
+        "sample_steps": steps,
+        "raster": list(clips.size),
+        "samples": len(windows),
+        "scores": scores,
+        "windows": windows,
+    }
     if expected_lighting is not None:
         result["lighting_cache_sha256"] = expected_lighting
     if encoder is not None:
@@ -414,8 +485,12 @@ def main():
     fit.add_argument("--log-every", type=int, default=50)
     fit.add_argument("--checkpoint-every", type=int, default=500)
     fit.add_argument("--validation-samples", type=int, default=9)
-    fit.add_argument("--early-stopping-patience", type=int, default=0,
-                     help="Stop after this many validation checks without sufficient improvement")
+    fit.add_argument(
+        "--early-stopping-patience",
+        type=int,
+        default=0,
+        help="Stop after this many validation checks without sufficient improvement",
+    )
     fit.add_argument("--early-stopping-min-delta", type=float, default=1e-5)
     fit.add_argument("--resume", action="store_true")
     fit.add_argument("--initial", type=Path, help="Start a new run from a compatible checkpoint's EMA weights")
@@ -430,7 +505,9 @@ def main():
         command.add_argument("--manifest", type=Path, required=True)
         command.add_argument("--lighting-cache", type=Path, help="Predicted HDR maps from diffuse.lighting")
         command.add_argument("--jepa-repo", type=Path, help="V-JEPA 2.1 source repository for JEPA conditioning")
-        command.add_argument("--jepa-checkpoint", type=Path, help="Frozen V-JEPA 2.1 ViT-B weights for JEPA conditioning")
+        command.add_argument(
+            "--jepa-checkpoint", type=Path, help="Frozen V-JEPA 2.1 ViT-B weights for JEPA conditioning"
+        )
         command.add_argument("--output", type=Path, required=True)
         command.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     args = parser.parse_args()
@@ -443,16 +520,30 @@ def main():
             fit.error("--initial and --resume are mutually exclusive")
         if args.initial is not None and args.variant == "gbuffer" and args.lighting_cache is None:
             fit.error("Use --initial with --lighting-cache for a new G-buffer training run")
-        if (args.validation_samples < 1 or args.early_stopping_patience < 0
-                or not np.isfinite(args.early_stopping_min_delta) or args.early_stopping_min_delta < 0):
+        if (
+            args.validation_samples < 1
+            or args.early_stopping_patience < 0
+            or not np.isfinite(args.early_stopping_min_delta)
+            or args.early_stopping_min_delta < 0
+        ):
             fit.error("Use positive validation samples and nonnegative early-stopping patience and minimum improvement")
-        if (min(args.steps, args.batch, args.log_every, args.checkpoint_every, args.frames) < 1
-                or args.width < 8 or args.width % 8 or (args.radius is not None and args.radius < 0)
-                or not 0 < args.lr < 1 or args.seed < 0):
-            fit.error("Use positive batch, steps, frames, and intervals, a positive width divisible by 8, "
-                      "nonnegative radius and seed, and a learning rate in (0, 1)")
-    elif (args.samples < 1 or (args.sample_steps is not None and not 1 <= args.sample_steps <= 1000)
-          or min(args.previews, args.seed) < 0):
+        if (
+            min(args.steps, args.batch, args.log_every, args.checkpoint_every, args.frames) < 1
+            or args.width < 8
+            or args.width % 8
+            or (args.radius is not None and args.radius < 0)
+            or not 0 < args.lr < 1
+            or args.seed < 0
+        ):
+            fit.error(
+                "Use positive batch, steps, frames, and intervals, a positive width divisible by 8, "
+                "nonnegative radius and seed, and a learning rate in (0, 1)"
+            )
+    elif (
+        args.samples < 1
+        or (args.sample_steps is not None and not 1 <= args.sample_steps <= 1000)
+        or min(args.previews, args.seed) < 0
+    ):
         score.error("Use at least one sample, 1–1000 sample steps, and a nonnegative preview count and seed")
     device = torch.device(("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device)
     if device.type == "cpu":

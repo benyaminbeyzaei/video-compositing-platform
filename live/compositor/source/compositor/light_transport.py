@@ -22,7 +22,7 @@ from . import lighting_head, shadows
 
 
 ENV = lighting_head.ENV
-LUMA = (.2126, .7152, .0722)
+LUMA = (0.2126, 0.7152, 0.0722)
 
 
 def _matrix(m, device, dtype=torch.float32):
@@ -32,8 +32,8 @@ def _matrix(m, device, dtype=torch.float32):
 def env_directions(device):
     """Optical unit directions [32, 64, 3] of the HDR texel centres and their solid angles."""
     h, w = ENV
-    rays = torch.from_numpy(lighting_head.rays(ENV).copy()).to(device) * torch.tensor([1., -1., -1.], device=device)
-    theta = (torch.arange(h, device=device, dtype=torch.float32) + .5) * torch.pi / h
+    rays = torch.from_numpy(lighting_head.rays(ENV).copy()).to(device) * torch.tensor([1.0, -1.0, -1.0], device=device)
+    theta = (torch.arange(h, device=device, dtype=torch.float32) + 0.5) * torch.pi / h
     solid = (torch.sin(theta) * (torch.pi / h) * (2 * torch.pi / w))[:, None].expand(h, w)
     return rays.float(), solid.contiguous()
 
@@ -42,13 +42,13 @@ def env_directions(device):
 class ObjectProxy:
     """The placed cut-out as the plane it is drawn on, in world coordinates."""
 
-    origin: torch.Tensor    # [3] world point of the foot (object point (0, 0))
-    axes: torch.Tensor      # [3, 2] world vectors per object unit along x and y
-    normal: torch.Tensor    # [3] unit, facing the camera
-    alpha: torch.Tensor     # [ah, aw] canvas alpha before occlusion
+    origin: torch.Tensor  # [3] world point of the foot (object point (0, 0))
+    axes: torch.Tensor  # [3, 2] world vectors per object unit along x and y
+    normal: torch.Tensor  # [3] unit, facing the camera
+    alpha: torch.Tensor  # [ah, aw] canvas alpha before occlusion
     anchor: tuple
     size_factor: float
-    camera: torch.Tensor    # [3] world camera centre
+    camera: torch.Tensor  # [3] world camera centre
 
     @classmethod
     def from_placement(cls, alpha, anchor, size_factor, C, k, c2w, foot_depth):
@@ -56,7 +56,7 @@ class ObjectProxy:
         device = alpha.device
         basis = np.linalg.inv(np.asarray(k, dtype=np.float64)) @ np.asarray(C, dtype=np.float64)
         if basis[2, 2] <= 0 or foot_depth <= 0:
-            raise ValueError('The foot must lie in front of the camera')
+            raise ValueError("The foot must lie in front of the camera")
         basis = basis * (foot_depth / basis[2, 2])
         c2w = np.asarray(c2w, dtype=np.float64)
         rotation, position = c2w[:3, :3], c2w[:3, 3]
@@ -66,8 +66,15 @@ class ObjectProxy:
         normal /= np.linalg.norm(normal)
         if normal @ (position - origin) < 0:
             normal = -normal
-        return cls(_matrix(origin, device), _matrix(axes, device), _matrix(normal, device), alpha,
-                   (float(anchor[0]), float(anchor[1])), float(size_factor), _matrix(position, device))
+        return cls(
+            _matrix(origin, device),
+            _matrix(axes, device),
+            _matrix(normal, device),
+            alpha,
+            (float(anchor[0]), float(anchor[1])),
+            float(size_factor),
+            _matrix(position, device),
+        )
 
     def point(self, px, py):
         """World points of canvas coordinates (tensors of one shape) -> [..., 3]."""
@@ -94,18 +101,23 @@ class ObjectProxy:
         px, py = self._canvas(origins + dirs * t.clamp_min(0)[:, None])
         ah, aw = self.alpha.shape
         grid = torch.stack((2 * px / aw - 1, 2 * py / ah - 1), dim=-1).reshape(1, 1, -1, 2)
-        a = F.grid_sample(self.alpha[None, None], grid.to(self.alpha.dtype), mode='bilinear',
-                          padding_mode='zeros', align_corners=False)[0, 0, 0]
-        return torch.where(valid, a, 0.)
+        a = F.grid_sample(
+            self.alpha[None, None],
+            grid.to(self.alpha.dtype),
+            mode="bilinear",
+            padding_mode="zeros",
+            align_corners=False,
+        )[0, 0, 0]
+        return torch.where(valid, a, 0.0)
 
-    def box(self, threshold=.5):
+    def box(self, threshold=0.5):
         """Canvas box (x0, y0, x1, y1) of the opaque part."""
         rows, cols = (self.alpha > threshold).nonzero(as_tuple=True)
         if not rows.numel():
             return None
         return float(cols.min()), float(rows.min()), float(cols.max()) + 1, float(rows.max()) + 1
 
-    def probe_grid(self, rows=2, cols=2, lift=.05):
+    def probe_grid(self, rows=2, cols=2, lift=0.05):
         """Probe points on a rows x cols grid over the opaque box, lifted toward the camera.
 
         Returns world points [rows * cols, 3] and their canvas coordinates [rows * cols, 2],
@@ -115,16 +127,16 @@ class ObjectProxy:
         if box is None:
             return None, None
         x0, y0, x1, y1 = box
-        xs = x0 + (x1 - x0) * (torch.arange(cols, device=self.alpha.device) + .5) / cols
-        ys = y0 + (y1 - y0) * (torch.arange(rows, device=self.alpha.device) + .5) / rows
-        py, px = torch.meshgrid(ys, xs, indexing='ij')
+        xs = x0 + (x1 - x0) * (torch.arange(cols, device=self.alpha.device) + 0.5) / cols
+        ys = y0 + (y1 - y0) * (torch.arange(rows, device=self.alpha.device) + 0.5) / rows
+        py, px = torch.meshgrid(ys, xs, indexing="ij")
         canvas = torch.stack((px.reshape(-1), py.reshape(-1)), dim=-1)
         points = self.point(canvas[:, 0], canvas[:, 1]) + lift * self.normal
         return points, canvas
 
 
 @torch.inference_mode()
-def foot_depth(snapshot, C, k, c2w, fallback=None, t_max=40.):
+def foot_depth(snapshot, C, k, c2w, fallback=None, t_max=40.0):
     """Optical depth where the foot pixel's ray meets the map, else `fallback`."""
     device = snapshot.device
     foot = np.asarray(C, dtype=np.float64)[:, 2]
@@ -140,16 +152,16 @@ def foot_depth(snapshot, C, k, c2w, fallback=None, t_max=40.):
 @dataclass(frozen=True)
 class Probes:
     radiance: torch.Tensor  # [P, 32, 64, 3] in the HDR layout of the current camera
-    hit: torch.Tensor       # [P, 32, 64] the ray found a surface of the map
-    points: torch.Tensor    # [P, 32, 64, 3] world hit points (origin + t dir on a hit)
-    origins: torch.Tensor   # [P, 3]
-    dirs: torch.Tensor      # [32, 64, 3] world unit directions of the texels
-    solid: torch.Tensor     # [32, 64] steradians
-    canvas: torch.Tensor    # [P, 2] canvas coordinates of the probes
+    hit: torch.Tensor  # [P, 32, 64] the ray found a surface of the map
+    points: torch.Tensor  # [P, 32, 64, 3] world hit points (origin + t dir on a hit)
+    origins: torch.Tensor  # [P, 3]
+    dirs: torch.Tensor  # [32, 64, 3] world unit directions of the texels
+    solid: torch.Tensor  # [32, 64] steradians
+    canvas: torch.Tensor  # [P, 2] canvas coordinates of the probes
 
 
 @torch.inference_mode()
-def gather(snapshot, points, canvas, c2w, env, *, t_max=40.):
+def gather(snapshot, points, canvas, c2w, env, *, t_max=40.0):
     """Radiance arriving at probe points [P, 3] from the map, the env [32, 64, 3] elsewhere.
 
     `env` is in the HDR layout of the camera c2w (gain-matched, e.g. emission.Emission.env).
@@ -165,8 +177,15 @@ def gather(snapshot, points, canvas, c2w, env, *, t_max=40.):
     hits = snapshot.trace(origins, flat, t_max=t_max)
     radiance = torch.where(hits.hit[:, None], hits.emission, env.reshape(1, -1, 3).expand(p, -1, -1).reshape(-1, 3))
     shape = (p, *ENV)
-    return Probes(radiance.reshape(*shape, 3), hits.hit.reshape(shape), hits.points.reshape(*shape, 3),
-                  points, dirs, solid, canvas)
+    return Probes(
+        radiance.reshape(*shape, 3),
+        hits.hit.reshape(shape),
+        hits.points.reshape(*shape, 3),
+        points,
+        dirs,
+        solid,
+        canvas,
+    )
 
 
 def grid_weights(px, py, canvas, rows, cols):
@@ -191,14 +210,14 @@ def grid_weights(px, py, canvas, rows, cols):
 
 def shade(shader, normal, material, base, view, probes, weights):
     """Linear radiance of the object region lit by the probes (relighting.Shader math)."""
-    lit = 0.
+    lit = 0.0
     for radiance, weight in zip(probes.radiance, weights):
         diffuse, glossy = shader._environment(radiance)
         lit = lit + weight[..., None] * shader._shade(normal, material, base, view, diffuse, glossy)
     return lit
 
 
-def energy_gain(shader, radiance, normals, materials, observed, view, *, min_count=32, bounds=(.125, 8.)):
+def energy_gain(shader, radiance, normals, materials, observed, view, *, min_count=32, bounds=(0.125, 8.0)):
     """How much more light reaches the object's surroundings than the probe accounts for.
 
     Background surfaces next to the object are lit by the same probe radiance [32, 64, 3]
@@ -208,7 +227,7 @@ def energy_gain(shader, radiance, normals, materials, observed, view, *, min_cou
     probe can explain. Returns (gain, receivers used); gain 1 when too few.
     """
     if normals.shape[0] < min_count:
-        return 1., int(normals.shape[0])
+        return 1.0, int(normals.shape[0])
     from .overlay import srgb_to_linear
 
     diffuse, glossy = shader._environment(radiance)
@@ -218,16 +237,16 @@ def energy_gain(shader, radiance, normals, materials, observed, view, *, min_cou
     lit, seen = predicted @ luma, observed @ luma
     ok = (lit > 1e-4) & (seen > 1e-3) & torch.isfinite(seen)
     if int(ok.sum()) < min_count:
-        return 1., int(ok.sum())
+        return 1.0, int(ok.sum())
     return float((seen[ok] / lit[ok]).median().clamp(*bounds)), int(ok.sum())
 
 
 @dataclass(frozen=True)
 class Light:
-    irradiance: torch.Tensor     # [3] at normal incidence, at the probe
-    direction: torch.Tensor      # [3] world unit toward the light (from the probe)
+    irradiance: torch.Tensor  # [3] at normal incidence, at the probe
+    direction: torch.Tensor  # [3] world unit toward the light (from the probe)
     position: torch.Tensor | None  # [S, 3] world sample points of a near light, else None
-    distance: float              # from the probe, for a near light
+    distance: float  # from the probe, for a near light
 
 
 @dataclass(frozen=True)
@@ -241,7 +260,7 @@ class SoftLights:
         return self.directions.shape[0]
 
 
-def lights(probes, keys=2, bin=4, near_share=.5, samples=4, key_share=.1, up=None):
+def lights(probes, keys=2, bin=4, near_share=0.5, samples=4, key_share=0.1, up=None):
     """Direction bins of the foot probe; the strongest `keys` become key lights.
 
     A key light must carry at least `key_share` of the probe's energy and, when `up` is
@@ -252,7 +271,7 @@ def lights(probes, keys=2, bin=4, near_share=.5, samples=4, key_share=.1, up=Non
     # The bottom row of probes stands for the light near the ground.
     foot = probes.canvas[:, 1] >= probes.canvas[:, 1].max() - 1e-6
     radiance = probes.radiance[foot].mean(dim=0)
-    hit = probes.hit[foot].float().mean(dim=0) > .5
+    hit = probes.hit[foot].float().mean(dim=0) > 0.5
     points = probes.points[foot.nonzero()[0, 0]]
     origin = probes.origins[foot].mean(dim=0)
     h, w = ENV
@@ -268,7 +287,7 @@ def lights(probes, keys=2, bin=4, near_share=.5, samples=4, key_share=.1, up=Non
     eligible = bins_lum >= key_share * bins_lum.sum().clamp_min(1e-12)
     if up is not None:
         eligible &= directions @ up > 0
-    ranked = torch.argsort(torch.where(eligible, bins_lum, -1.), descending=True)[:keys]
+    ranked = torch.argsort(torch.where(eligible, bins_lum, -1.0), descending=True)[:keys]
     chosen = ranked[eligible[ranked]].tolist()
     key = []
     for b in chosen:
@@ -276,11 +295,11 @@ def lights(probes, keys=2, bin=4, near_share=.5, samples=4, key_share=.1, up=Non
             i, j = divmod(b, w // bin)
             cell = (slice(i * bin, (i + 1) * bin), slice(j * bin, (j + 1) * bin))
             cell_lum, cell_hit, cell_points = lum[cell].reshape(-1), hit[cell].reshape(-1), points[cell].reshape(-1, 3)
-            best = torch.argsort(torch.where(cell_hit, cell_lum, -1.), descending=True)[:samples]
+            best = torch.argsort(torch.where(cell_hit, cell_lum, -1.0), descending=True)[:samples]
             position = cell_points[best[cell_hit[best]]]
             key.append(Light(bins_energy[b], directions[b], position, float((position - origin).norm(dim=1).mean())))
         else:
-            key.append(Light(bins_energy[b], directions[b], None, 0.))
+            key.append(Light(bins_energy[b], directions[b], None, 0.0))
     rest = torch.ones_like(bins_lum, dtype=torch.bool)
     rest[chosen] = False
     rest &= bins_lum > 0
@@ -297,7 +316,7 @@ def _incident(light, points, normals):
     dirs = offsets / distance[..., None]
     cosine = (dirs * normals[None]).sum(dim=-1).clamp_min(0)
     # Intensity of the near light toward the probe, spread over its samples.
-    scale = (light.distance ** 2) * cosine / distance ** 2
+    scale = (light.distance**2) * cosine / distance**2
     return scale.mean(dim=0)[:, None] * light.irradiance, dirs, distance
 
 
@@ -320,7 +339,7 @@ def _visible(snapshot, light, points, normals, dirs, distance, t_max):
 
 
 def _resize(x, size):
-    return F.interpolate(x.permute(2, 0, 1)[None], size=size, mode='bilinear', align_corners=False)[0].permute(1, 2, 0)
+    return F.interpolate(x.permute(2, 0, 1)[None], size=size, mode="bilinear", align_corners=False)[0].permute(1, 2, 0)
 
 
 def _receivers(snapshot, c2w, k, hw, region, stride, depth_range):
@@ -329,17 +348,17 @@ def _receivers(snapshot, c2w, k, hw, region, stride, depth_range):
     device = snapshot.device
     k = _matrix(k, device)
     c2w = _matrix(c2w, device)
-    rows = torch.arange(y0, y1, stride, device=device, dtype=torch.float32) + .5
-    cols = torch.arange(x0, x1, stride, device=device, dtype=torch.float32) + .5
-    y, x = torch.meshgrid(rows, cols, indexing='ij')
+    rows = torch.arange(y0, y1, stride, device=device, dtype=torch.float32) + 0.5
+    cols = torch.arange(x0, x1, stride, device=device, dtype=torch.float32) + 0.5
+    y, x = torch.meshgrid(rows, cols, indexing="ij")
     rays = torch.stack(((x - k[0, 2]) / k[0, 0], (y - k[1, 2]) / k[1, 1], torch.ones_like(x)), dim=-1)
-    camera = rays * view['depth'][..., None]
+    camera = rays * view["depth"][..., None]
     points = camera.reshape(-1, 3) @ c2w[:3, :3].T + c2w[:3, 3]
-    normals = view['normals'].reshape(-1, 3) @ c2w[:3, :3].T
-    return points, normals, view['hit'].reshape(-1), view['depth'].shape
+    normals = view["normals"].reshape(-1, 3) @ c2w[:3, :3].T
+    return points, normals, view["hit"].reshape(-1), view["depth"].shape
 
 
-def shadow_region(proxy, key, snapshot, c2w, k, hw, *, margin=.35, t_max=40.):
+def shadow_region(proxy, key, snapshot, c2w, k, hw, *, margin=0.35, t_max=40.0):
     """Screen box (y0, y1, x0, x1) that holds the card's shadow for the key lights."""
     device = snapshot.device
     box = proxy.box()
@@ -363,7 +382,7 @@ def shadow_region(proxy, key, snapshot, c2w, k, hw, *, margin=.35, t_max=40.):
     points = torch.cat([points, ring])
     c2w = _matrix(c2w, device)
     camera = (points - c2w[:3, 3]) @ c2w[:3, :3]
-    front = camera[:, 2] > .05
+    front = camera[:, 2] > 0.05
     if not bool(front.any()):
         return None
     k = _matrix(k, device)
@@ -379,8 +398,21 @@ def shadow_region(proxy, key, snapshot, c2w, k, hw, *, margin=.35, t_max=40.):
 
 
 @torch.inference_mode()
-def cast_on_map(snapshot, proxy, probes, c2w, k, hw, *, keys=2, key_stride=2, soft_stride=8, band=15., t_max=40.,
-                visibility_range=20.):
+def cast_on_map(
+    snapshot,
+    proxy,
+    probes,
+    c2w,
+    k,
+    hw,
+    *,
+    keys=2,
+    key_stride=2,
+    soft_stride=8,
+    band=15.0,
+    t_max=40.0,
+    visibility_range=20.0,
+):
     """One-way shadow of the card on every surface of the map seen by camera c2w.
 
     Gain S = 1 - sum(E beta V) / sum(E V) per channel over the probe's lights, with E a
@@ -393,9 +425,8 @@ def cast_on_map(snapshot, proxy, probes, c2w, k, hw, *, keys=2, key_stride=2, so
     region = shadow_region(proxy, key, snapshot, c2w, k, hw, t_max=t_max)
     if region is None:
         return None
-    foot_depth = float(((proxy.origin - _matrix(c2w, snapshot.device)[:3, 3])
-                        @ _matrix(c2w, snapshot.device)[:3, 2]))
-    depth_range = (max(.05, foot_depth - band), foot_depth + band)
+    foot_depth = float(((proxy.origin - _matrix(c2w, snapshot.device)[:3, 3]) @ _matrix(c2w, snapshot.device)[:3, 2]))
+    depth_range = (max(0.05, foot_depth - band), foot_depth + band)
     y0, y1, x0, x1 = region
     size = (y1 - y0, x1 - x0)
     numerator = denominator = None
@@ -416,8 +447,9 @@ def cast_on_map(snapshot, proxy, probes, c2w, k, hw, *, keys=2, key_stride=2, so
                     visible = torch.ones_like(beta)
                     sub_dirs = dirs[:, need]
                     sub_distance = None if distance is None else distance[:, need]
-                    visible[need] = _visible(snapshot, light, points[need], normals[need], sub_dirs,
-                                             sub_distance, visibility_range)
+                    visible[need] = _visible(
+                        snapshot, light, points[need], normals[need], sub_dirs, sub_distance, visibility_range
+                    )
                     incident = incident * visible[:, None]
             blocked += incident * beta[:, None]
             total += incident
@@ -446,7 +478,7 @@ def cast_on_map(snapshot, proxy, probes, c2w, k, hw, *, keys=2, key_stride=2, so
     if numerator is None:
         return None
     gain = (1 - numerator / denominator.clamp_min(1e-9)).clamp(0, 1)
-    gain = torch.where(denominator > 1e-9, gain, 1.)
+    gain = torch.where(denominator > 1e-9, gain, 1.0)
     if not bool((gain < 1 - 1e-4).any()):
         return None
     return shadows.Shadow(region, gain)

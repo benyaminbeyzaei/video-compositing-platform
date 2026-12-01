@@ -8,18 +8,19 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("HF_HOME", os.path.join(ROOT, "data", "weights", "hf"))  # model weights stay in data/
-THREADS = 6       # CPU threads per model run: the machine is shared with renders and other jobs
+THREADS = 6  # CPU threads per model run: the machine is shared with renders and other jobs
 DEPTHPRO = "apple/DepthPro-hf"
 DAV2 = "depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf"
 DAV2_LARGE = "depth-anything/Depth-Anything-V2-Large-hf"  # relative inverse depth, CC-BY-NC-4.0 (prep/README.md)
 DEPTHPRO2 = "depthpro2-l"  # Depth Pro 2's size: -s, -b, -l, -h (prep/README.md, Cluster methods); not installed here
 MOGE2 = "Ruicheng/moge-2-vitl"  # MoGe-2 large, metric scale; not installed here
-FAR_M = 1e4       # metres: sky comes out infinite or kilometres away; clipped here so plane fits stay finite
+FAR_M = 1e4  # metres: sky comes out infinite or kilometres away; clipped here so plane fits stay finite
 
 
 def device():
-    """"cuda" when torch sees a GPU, else "cpu"."""
+    """ "cuda" when torch sees a GPU, else "cpu"."""
     import torch
+
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
@@ -27,6 +28,7 @@ def transformers_depth(plate, repo, model_class):
     """A transformers depth model's post-processed output for the plate, run on device()."""
     import torch
     import transformers
+
     proc = transformers.AutoImageProcessor.from_pretrained(repo)
     model = getattr(transformers, model_class).from_pretrained(repo).eval().to(device())
     with torch.no_grad():
@@ -52,6 +54,7 @@ def depthpro2(plate, size=DEPTHPRO2):
     It picks the GPU itself when there is one."""
     import torch
     from depth_pro_2 import create_model_and_transforms
+
     model, transform = create_model_and_transforms(size)
     with torch.no_grad():
         r = model.infer(transform(plate), f_px=None)
@@ -64,6 +67,7 @@ def moge2(plate, repo=MOGE2):
     README: MoGeModel.infer on a (3, H, W) RGB tensor in 0..1). Its intrinsics are normalised: fx is in image widths."""
     import torch
     from moge.model.v2 import MoGeModel
+
     model = MoGeModel.from_pretrained(repo).to(device()).eval()
     image = torch.tensor(plate / 255, dtype=torch.float32, device=device()).permute(2, 0, 1)
     out = model.infer(image)

@@ -2,12 +2,12 @@
 
 The website is four stages and one Connections page. A stage says **where the layers of the picture come from** and **who composes them**:
 
-| Stage | Background | Object | Composed by |
-|---|---|---|---|
-| Ground truth | Blender's exact data for a rendered scene | Blender's exact data | the browser's shader (`web/`) |
-| Prepared | a config's run of a plain video (`prep/`) | a config's run; its config may differ | the browser's shader |
-| Live object | a prepared or rendered background | a live method, picture by picture | the browser's shader |
-| Live frames | made by the live method | made by the live method | the live method; the browser shows the frames (`web/frame/`) |
+| Stage        | Background                                | Object                                | Composed by                                                  |
+| ------------ | ----------------------------------------- | ------------------------------------- | ------------------------------------------------------------ |
+| Ground truth | Blender's exact data for a rendered scene | Blender's exact data                  | the browser's shader (`web/`)                                |
+| Prepared     | a config's run of a plain video (`prep/`) | a config's run; its config may differ | the browser's shader                                         |
+| Live object  | a prepared or rendered background         | a live method, picture by picture     | the browser's shader                                         |
+| Live frames  | made by the live method                   | made by the live method               | the live method; the browser shows the frames (`web/frame/`) |
 
 So the client has two modes. **Compose** (`web/index.html`, `web/main.js`): one WebGL 2 shader reads named layers (colour, alpha, normals, depth, rows, G-buffer, camera) whose format is fixed in [`CONTRACTS.md`](CONTRACTS.md); because every layer is metric and in world axes, a background by one config and an object by another go together. **Frame** (`web/frame/`): shows finished frames and sends the user's input.
 
@@ -23,14 +23,14 @@ The client decides nothing: it shows what the back end answers and calls it.
 
 ## The back end's API (`tools/serve.py`)
 
-| Call | Answer |
-|---|---|
-| `GET /api/catalog` | the catalogue (`tools/build_catalog.py`), with only the versions whose folder is on this disk |
-| `GET /api/environments` | where a session can run: `[{"id": "cluster" or "local", "title", "ready", "detail", "fix"}]`. The cluster is ready when `runtimes.local.json` names it and its ssh login answers; `fix` is the command to type when it does not |
-| `GET /api/session` | `{"state": none, starting, queued, running, connected or ended, "mode", "gpu", "minutes_left", "reason", "log", "methods"}`; `methods` is one entry per live method: `{"name", "kind", "title", "choices", "state", "detail"}` with `state` ready, loading, missing or failed as the running session reports it, or offline or missing (checked against this machine's files) without one |
-| `POST /api/session` | `{"env": "cluster" or "local", "minutes": 1..120}` starts a session in the background |
-| `DELETE /api/session` | stops it |
-| `WS /api/live/stream` | relayed to the session's program (below) |
+| Call                    | Answer                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/catalog`      | the catalogue (`tools/build_catalog.py`), with only the versions whose folder is on this disk                                                                                                                                                                                                                                                                                             |
+| `GET /api/environments` | where a session can run: `[{"id": "cluster" or "local", "title", "ready", "detail", "fix"}]`. The cluster is ready when `runtimes.local.json` names it and its ssh login answers; `fix` is the command to type when it does not                                                                                                                                                           |
+| `GET /api/session`      | `{"state": none, starting, queued, running, connected or ended, "mode", "gpu", "minutes_left", "reason", "log", "methods"}`; `methods` is one entry per live method: `{"name", "kind", "title", "choices", "state", "detail"}` with `state` ready, loading, missing or failed as the running session reports it, or offline or missing (checked against this machine's files) without one |
+| `POST /api/session`     | `{"env": "cluster" or "local", "minutes": 1..120}` starts a session in the background                                                                                                                                                                                                                                                                                                     |
+| `DELETE /api/session`   | stops it                                                                                                                                                                                                                                                                                                                                                                                  |
+| `WS /api/live/stream`   | relayed to the session's program (below)                                                                                                                                                                                                                                                                                                                                                  |
 
 One session at a time. Only this site's own pages may start, stop or use it (the `Origin` header is checked), and the back end listens on 127.0.0.1 only.
 
@@ -51,16 +51,16 @@ In compose mode the browser owns the object's place: keys act locally and `state
 
 One file, found by its name. Full contract: [`../live/README.md`](../live/README.md), Live methods. In short:
 
-| Part | Meaning |
-|---|---|
-| `KIND` | `'object_layer'` (Live object) or `'frame'` (Live frames) |
-| `TITLE`, `VERSION`, `FPS`, `OPTIONS` | the name shown, a version, the frame rate, the request keys it reads |
-| `check()` | what is missing on this machine (files, packages), `[]` when it can run. Shown on Connections; an `open` is refused with it |
-| `choices()` | what the page lets the user pick: `{"<option>": {"label", "default", "options": [{"id", "label"}]}}` |
-| `preload()` | load a model when the session starts; its outcome is the method's state |
-| `open(request[, background])` | start; returns facts for the `hello` |
-| `step(t, keys[, state])` | the next picture and its timings; `None` when there is nothing new; `bytes` are sent as a ready JPEG; `timings['meta']` goes into the picture's header |
-| `event(message)`, `close()` | a click or size step from frame mode; the stream ended |
+| Part                                 | Meaning                                                                                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `KIND`                               | `'object_layer'` (Live object) or `'frame'` (Live frames)                                                                                              |
+| `TITLE`, `VERSION`, `FPS`, `OPTIONS` | the name shown, a version, the frame rate, the request keys it reads                                                                                   |
+| `check()`                            | what is missing on this machine (files, packages), `[]` when it can run. Shown on Connections; an `open` is refused with it                            |
+| `choices()`                          | what the page lets the user pick: `{"<option>": {"label", "default", "options": [{"id", "label"}]}}`                                                   |
+| `preload()`                          | load a model when the session starts; its outcome is the method's state                                                                                |
+| `open(request[, background])`        | start; returns facts for the `hello`                                                                                                                   |
+| `step(t, keys[, state])`             | the next picture and its timings; `None` when there is nothing new; `bytes` are sent as a ready JPEG; `timings['meta']` goes into the picture's header |
+| `event(message)`, `close()`          | a click or size step from frame mode; the stream ended                                                                                                 |
 
 ### The V-JEPA compositor (`vjepa_compositor`)
 

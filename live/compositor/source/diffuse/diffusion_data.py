@@ -49,8 +49,27 @@ def decode(path, size, count, stride, pixel_format="rgb24", scale="area", *, sta
         # Seek between consecutive frame timestamps so container time-base rounding
         # cannot skip the requested first frame.
         cmd += ["-ss", str((start - 0.5) / fps)]
-    cmd += ["-i", os.fspath(path), "-map", "0:v:0", "-filter_threads", "1", "-vf", filters, "-vsync", "0",
-            "-frames:v", str(count), "-threads:v", "1", "-f", "rawvideo", "-pix_fmt", pixel_format, "-"]
+    cmd += [
+        "-i",
+        os.fspath(path),
+        "-map",
+        "0:v:0",
+        "-filter_threads",
+        "1",
+        "-vf",
+        filters,
+        "-vsync",
+        "0",
+        "-frames:v",
+        str(count),
+        "-threads:v",
+        "1",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        pixel_format,
+        "-",
+    ]
     frame_bytes = width * height * channels
     with tempfile.TemporaryFile() as errors, subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors) as proc:
         try:
@@ -58,8 +77,10 @@ def decode(path, size, count, stride, pixel_format="rgb24", scale="area", *, sta
                 raw = proc.stdout.read(frame_bytes)
                 if len(raw) != frame_bytes:
                     errors.seek(0)
-                    raise RuntimeError(f"{path}: could not decode frame {start + index * stride}: "
-                                       f"{errors.read().decode(errors='replace').strip()}")
+                    raise RuntimeError(
+                        f"{path}: could not decode frame {start + index * stride}: "
+                        f"{errors.read().decode(errors='replace').strip()}"
+                    )
                 yield np.frombuffer(raw, np.uint8).reshape(height, width, channels)
             if proc.wait():
                 errors.seek(0)
@@ -111,18 +132,32 @@ def stage_view(item, args):
         return stream_info(Path(common.stream_path(directory, cam, name, run)))
 
     source_fps = float(meta["fps"])
-    core = {"background": stream(bg_dir, "rgb", bg), "foreground": stream(fg_dir, "object_alone_on_green", fg),
-            "matte": stream(fg_dir, "mask_alone", fg), "target": stream(comp_dir, "rgb", comp),
-            "visible": stream(comp_dir, common.visible_names_on_disk(comp_dir, cam)[0], comp)}
-    result = {"id": row["id"], "split": split, "camera": cam, "take": str(take), "frames": count,
-              "fps": source_fps / args.stride, "source_fps": source_fps, "source_size": list(source_size),
-              "core": core, "storage_profile": row["storage_profile"]}
+    core = {
+        "background": stream(bg_dir, "rgb", bg),
+        "foreground": stream(fg_dir, "object_alone_on_green", fg),
+        "matte": stream(fg_dir, "mask_alone", fg),
+        "target": stream(comp_dir, "rgb", comp),
+        "visible": stream(comp_dir, common.visible_names_on_disk(comp_dir, cam)[0], comp),
+    }
+    result = {
+        "id": row["id"],
+        "split": split,
+        "camera": cam,
+        "take": str(take),
+        "frames": count,
+        "fps": source_fps / args.stride,
+        "source_fps": source_fps,
+        "source_size": list(source_size),
+        "core": core,
+        "storage_profile": row["storage_profile"],
+    }
     if args.rgb_only:
         return result
 
     fields = ["gbuffer_a", "gbuffer_b", "gbuffer_c", "depth"]
-    result["gbuffer"] = [[stream(directory, field, run) for field in fields]
-                         for directory, run in ((bg_dir, bg), (fg_dir, fg))]
+    result["gbuffer"] = [
+        [stream(directory, field, run) for field in fields] for directory, run in ((bg_dir, bg), (fg_dir, fg))
+    ]
     result["depth_encodings"] = [common.depth_encoding(run) for run in (bg, fg)]
     return result
 
@@ -146,23 +181,35 @@ def read_clip(view, size, stride, start, count, informed):
             load(sources["foreground"], core[..., 3:6])
             load(sources["matte"], core[..., 9], "gray", transform=threshold_mask)
             return
-        with (closing(decode(sources["foreground"]["path"], source_size, **common_args)) as colours,
-              closing(decode(sources["matte"]["path"], source_size, pixel_format="gray", **common_args)) as masks):
+        with (
+            closing(decode(sources["foreground"]["path"], source_size, **common_args)) as colours,
+            closing(decode(sources["matte"]["path"], source_size, pixel_format="gray", **common_args)) as masks,
+        ):
             for i, (colour, mask) in enumerate(zip(colours, masks, strict=True)):
                 core[i, ..., 3:6], core[i, ..., 9] = resize_foreground(colour, mask[..., 0], size)
 
     with ThreadPoolExecutor(max_workers=6) as pool:
-        jobs = [pool.submit(load, sources["background"], core[..., :3]),
-                pool.submit(load, sources["target"], core[..., 6:9]),
-                pool.submit(load, sources["visible"], core[..., 10], "gray", transform=threshold_mask),
-                pool.submit(load_foreground)]
+        jobs = [
+            pool.submit(load, sources["background"], core[..., :3]),
+            pool.submit(load, sources["target"], core[..., 6:9]),
+            pool.submit(load, sources["visible"], core[..., 10], "gray", transform=threshold_mask),
+            pool.submit(load_foreground),
+        ]
         if informed:
             for layer, (streams, encoding) in enumerate(zip(view["gbuffer"], view["depth_encodings"], strict=True)):
                 for channel, stream in enumerate(streams[:3]):
                     offset = 10 * layer + 3 * channel
-                    jobs.append(pool.submit(load, stream, geometry[..., offset:offset + 3], scale="neighbor"))
-                jobs.append(pool.submit(load, streams[3], geometry[..., 10 * layer + 9], "bgr24", "neighbor",
-                                        partial(depth_code, encoding=encoding)))
+                    jobs.append(pool.submit(load, stream, geometry[..., offset : offset + 3], scale="neighbor"))
+                jobs.append(
+                    pool.submit(
+                        load,
+                        streams[3],
+                        geometry[..., 10 * layer + 9],
+                        "bgr24",
+                        "neighbor",
+                        partial(depth_code, encoding=encoding),
+                    )
+                )
         for job in jobs:
             job.result()
     return core, geometry
@@ -197,8 +244,11 @@ def stage_cli():
     if args.held_out_map not in folds:
         parser.error(f"Available holdout maps: {', '.join(folds)}")
     fold = folds[args.held_out_map]
-    jobs = [(split, rows[ident]) for split in ("train", "validation", "test")
-            for ident in fold[split][:args.max_views_per_split]]
+    jobs = [
+        (split, rows[ident])
+        for split in ("train", "validation", "test")
+        for ident in fold[split][: args.max_views_per_split]
+    ]
     counts = {split: sum(job[0] == split for job in jobs) for split in ("train", "validation", "test")}
     if not all(counts.values()):
         parser.error(f"The selected fold must include all three splits: {counts}")
@@ -209,9 +259,20 @@ def stage_cli():
             views.append(view)
             print(f"{index}/{len(jobs)} {view['split']} {view['id']} ({view['frames']} frames)", flush=True)
     path = args.output / "manifest.json"
-    atomic_json(path, {"version": VERSION, "release": str(release), "held_out_map": args.held_out_map,
-                       "width": args.width, "height": args.height, "stride": args.stride,
-                       "has_gbuffer": not args.rgb_only, "counts": counts, "views": views})
+    atomic_json(
+        path,
+        {
+            "version": VERSION,
+            "release": str(release),
+            "held_out_map": args.held_out_map,
+            "width": args.width,
+            "height": args.height,
+            "stride": args.stride,
+            "has_gbuffer": not args.rgb_only,
+            "counts": counts,
+            "views": views,
+        },
+    )
     print(path, flush=True)
 
 

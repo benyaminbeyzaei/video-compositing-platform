@@ -65,13 +65,36 @@ def atlas(path, w=98, h=72, band=40, frames=20):
     """A lossless YUV 4:2:0 video: the picture's left part has the grey level 12 * frame number, its right part
     10 * row number (at most 255); a near-white band of `band` rows below the picture (grey like our black band: a
     coloured one bleeds its chroma into the picture's last rows)."""
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h + band}",
-                          "-r", "30", "-i", "-", "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", path],
-                         stdin=subprocess.PIPE)
+    p = subprocess.Popen(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            f"{w}x{h + band}",
+            "-r",
+            "30",
+            "-i",
+            "-",
+            "-c:v",
+            "libx264",
+            "-qp",
+            "0",
+            "-pix_fmt",
+            "yuv420p",
+            path,
+        ],
+        stdin=subprocess.PIPE,
+    )
     for n in range(frames):
         f = np.zeros((h + band, w, 3), np.uint8)
-        f[:h, :w // 2] = 12 * n
-        f[:h, w // 2:] = np.minimum(10 * np.arange(h), 255)[:, None, None]
+        f[:h, : w // 2] = 12 * n
+        f[:h, w // 2 :] = np.minimum(10 * np.arange(h), 255)[:, None, None]
         f[h:] = 250
         p.stdin.write(f.tobytes())
     p.stdin.close()

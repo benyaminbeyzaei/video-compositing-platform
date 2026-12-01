@@ -19,7 +19,7 @@ def clip():
     for i in range(N):
         f = rng.integers(50, 70, (H, W, 3)).astype(np.uint8)
         x, y = 10 + 2 * i, 20
-        f[y:y + SQ, x:x + SQ] = 220
+        f[y : y + SQ, x : x + SQ] = 220
         frames.append(f)
         track.append({"foot": [x + SQ / 2, y + SQ], "head": [x + SQ / 2, y]})
     return frames, track
@@ -64,15 +64,19 @@ def test_frame_times(ref, tmp_path):
 
 
 def run_tool(*args):
-    return subprocess.run([sys.executable, str(Path(__file__).with_name("measure.py")), *map(str, args)],
-                          capture_output=True, text=True)
+    return subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("measure.py")), *map(str, args)], capture_output=True, text=True
+    )
 
 
 @pytest.mark.parametrize("change", ["count", "size", "one frame size"])
 def test_mismatched_folders_exit_cleanly(ref, tmp_path, change):
     frames, ref_dir, _ = ref
-    other = {"count": frames[:-1], "size": [f[:, :-2] for f in frames],
-             "one frame size": frames[:5] + [frames[5][:, :-2]] + frames[6:]}[change]
+    other = {
+        "count": frames[:-1],
+        "size": [f[:, :-2] for f in frames],
+        "one frame size": frames[:5] + [frames[5][:, :-2]] + frames[6:],
+    }[change]
     p = run_tool("--out", save(tmp_path / "out", other), "--ref", ref_dir)
     assert p.returncode != 0
     assert "differ in" in p.stderr and "Traceback" not in p.stderr
