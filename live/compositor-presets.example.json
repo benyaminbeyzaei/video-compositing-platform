@@ -12,6 +12,24 @@
       "label": "Traffic bin",
       "object": "media/fg_bin.mp4",
       "alpha": "media/fg_bin_mask.mkv"
+    },
+    {
+      "id": "carla-sedan",
+      "label": "Sedan (CARLA)",
+      "object": "media/fg_carla_sedan.mp4",
+      "alpha": "media/fg_carla_sedan_mask.mp4"
+    },
+    {
+      "id": "studio-sphere",
+      "label": "Sphere (Blender)",
+      "object": "media/fg_studio_sphere.mp4",
+      "alpha": "media/fg_studio_sphere_mask.mkv"
+    },
+    {
+      "id": "studio-box",
+      "label": "Striped box (Blender)",
+      "object": "media/fg_studio_box.mp4",
+      "alpha": "media/fg_studio_box_mask.mkv"
     }
   ],
   "presets": [
@@ -29,6 +47,47 @@
       "background": "media/moving-background.mp4",
       "camera_track": "media/camera_track.json",
       "actor": "walker",
+      "pipeline": "joint",
+      "relight": true
+    },
+    {
+      "id": "carla-palm-avenue",
+      "label": "Palm avenue (CARLA)",
+      "background": "media/bg_carla_palm_avenue.mp4",
+      "actor": "carla-sedan",
+      "pipeline": "joint",
+      "relight": true
+    },
+    {
+      "id": "carla-pine-clearing",
+      "label": "Pine clearing (CARLA)",
+      "background": "media/bg_carla_pine_clearing.mp4",
+      "actor": "walker",
+      "pipeline": "joint",
+      "relight": true
+    },
+    {
+      "id": "blender-park",
+      "label": "Park and bench (Blender)",
+      "background": "media/bg_blender_park.mp4",
+      "actor": "studio-box",
+      "pipeline": "joint",
+      "relight": true
+    },
+    {
+      "id": "blender-studio",
+      "label": "Softbox studio (Blender)",
+      "background": "media/bg_blender_studio.mp4",
+      "actor": "studio-sphere",
+      "pipeline": "joint",
+      "relight": true
+    },
+    {
+      "id": "autumn-park-path",
+      "label": "Autumn park path (real footage)",
+      "background": "media/bg_autumn_park_path.mp4",
+      "actor": "walker",
+      "start": [475, 600],
       "pipeline": "joint",
       "relight": true
     },
