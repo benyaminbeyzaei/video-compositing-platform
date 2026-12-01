@@ -180,11 +180,11 @@ Every run of five configs on every video the catalogue names, made again on 2026
 | `depth-fit` | `meadow-v1` | 150 | 30 | 208 | 0.72 | NVIDIA L40S |
 | `depthpro-dav2` | `meadow-v1` | 150 | 30 | 208 | 0.72 | NVIDIA L40S |
 | `depthpro2` | `meadow-v1` | 150 | 30 | 171 | 0.88 | NVIDIA L40S |
-| `camera-geocalib` | `p019-garden-dark` | 150 | 25 | 50 | 3 | NVIDIA L40S |
-| `camera-moge2` | `p019-garden-dark` | 150 | 25 | 78 | 1.9 | NVIDIA L40S |
-| `depth-fit` | `p019-garden-dark` | 150 | 25 | 50 | 3 | NVIDIA L40S |
-| `depthpro-dav2` | `p019-garden-dark` | 150 | 25 | 50 | 3 | NVIDIA L40S |
-| `depthpro2` | `p019-garden-dark` | 150 | 25 | 51 | 2.9 | NVIDIA L40S |
+| `camera-geocalib` | `garden-dark-v1` | 150 | 25 | 50 | 3 | NVIDIA L40S |
+| `camera-moge2` | `garden-dark-v1` | 150 | 25 | 78 | 1.9 | NVIDIA L40S |
+| `depth-fit` | `garden-dark-v1` | 150 | 25 | 50 | 3 | NVIDIA L40S |
+| `depthpro-dav2` | `garden-dark-v1` | 150 | 25 | 50 | 3 | NVIDIA L40S |
+| `depthpro2` | `garden-dark-v1` | 150 | 25 | 51 | 2.9 | NVIDIA L40S |
 | `camera-geocalib` | `park-dolly-v1` | 150 | 30 | 125 | 1.2 | NVIDIA L40S |
 | `camera-moge2` | `park-dolly-v1` | 150 | 30 | 129 | 1.2 | NVIDIA L40S |
 | `depth-fit` | `park-dolly-v1` | 150 | 30 | 123 | 1.2 | NVIDIA L40S |
@@ -205,14 +205,14 @@ Every run of five configs on every video the catalogue names, made again on 2026
 | `depth-fit` | `park-v1` | 150 | 30 | 302 | 0.5 | NVIDIA L40S |
 | `depthpro-dav2` | `park-v1` | 150 | 30 | 304 | 0.49 | NVIDIA L40S |
 | `depthpro2` | `park-v1` | 150 | 30 | 147 | 1 | NVIDIA L40S |
-| `camera-geocalib` | `plain-garden` | 150 | 25 | 47 | 3.2 | NVIDIA L40S |
-| `camera-moge2` | `plain-garden` | 150 | 25 | 51 | 2.9 | NVIDIA L40S |
-| `depth-fit` | `plain-garden` | 150 | 25 | 48 | 3.1 | NVIDIA L40S |
-| `depthpro-dav2` | `plain-garden` | 150 | 25 | 49 | 3.1 | NVIDIA L40S |
-| `depthpro2` | `plain-garden` | 150 | 25 | 50 | 3 | NVIDIA L40S |
+| `camera-geocalib` | `garden-v1` | 150 | 25 | 47 | 3.2 | NVIDIA L40S |
+| `camera-moge2` | `garden-v1` | 150 | 25 | 51 | 2.9 | NVIDIA L40S |
+| `depth-fit` | `garden-v1` | 150 | 25 | 48 | 3.1 | NVIDIA L40S |
+| `depthpro-dav2` | `garden-v1` | 150 | 25 | 49 | 3.1 | NVIDIA L40S |
+| `depthpro2` | `garden-v1` | 150 | 25 | 50 | 3 | NVIDIA L40S |
 | every config (shared) | `meadow-v1-obj` | 30 | 30 | 92 | 0.32 | NVIDIA L40S |
 | every config (shared) | `park-v1-obj` | 30 | 30 | 143 | 0.21 | NVIDIA L40S |
-| every config (shared) | `plain-obj` | 90 | 25 | 79 | 1.1 | NVIDIA L40S |
+| every config (shared) | `person-v1-obj` | 90 | 25 | 79 | 1.1 | NVIDIA L40S |
 
 Not made: `camera-geocalib` on `lawn-v1` failed again in its shadow stage (`ValueError: array of sample points is empty` from `np.interp` in `prep/metric_depth.py`): GeoCalib puts the horizon below the picture on the lawns, so there is no ground to measure (Cluster methods, above). `lawn-cloud-v1` and `lawn-sunmove-v1` failed the same way in plan 036 and were not tried again.
 
@@ -324,9 +324,9 @@ The old estimator (`tools/estimate_light.py`, plan 008, removed) got 0.007 on th
 A darkened copy of the garden video tests a real recording: every frame's sRGB values times 0.75 + 0.25 cos(2π i / 149), 1 → 0.5 → 1:
 
 ```bash
-ffmpeg -i data/prepared/inputs/plain-garden.mp4 -vf "format=gbrp,geq=r='r(X,Y)*(0.75+0.25*cos(2*PI*N/149))':g='g(X,Y)*(0.75+0.25*cos(2*PI*N/149))':b='b(X,Y)*(0.75+0.25*cos(2*PI*N/149))',format=yuv420p" \
-    -c:v libx264 -crf 16 data/prepared/inputs/p019-garden-dark.mp4
-prep/.venv/bin/python prep/run.py --config depthpro-dav2 --background p019-garden-dark --object plain-obj
+ffmpeg -i data/inputs/garden-v1.mp4 -vf "format=gbrp,geq=r='r(X,Y)*(0.75+0.25*cos(2*PI*N/149))':g='g(X,Y)*(0.75+0.25*cos(2*PI*N/149))':b='b(X,Y)*(0.75+0.25*cos(2*PI*N/149))',format=yuv420p" \
+    -c:v libx264 -crf 16 data/inputs/garden-dark-v1.mp4
+prep/.venv/bin/python prep/run.py --config depthpro-dav2 --background garden-dark-v1 --object person-v1-obj
 ```
 
 Its estimated gain is within 0.026 (linear; 0.019 as an sRGB factor) of the darkening times the garden's own gain, at every frame.

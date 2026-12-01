@@ -77,7 +77,7 @@
       "title": "Garden, filmed by hand",
       "description": "A real recording of a lawn, a young tree, a flower bed and a fence. The camera drifts slightly.",
       "versions": [],
-      "video": "plain-garden",
+      "video": "garden-v1",
       "tags": ["handheld"]
     },
     {
@@ -85,7 +85,7 @@
       "title": "Garden, darkened and brightened",
       "description": "The same garden video made to dim to half its brightness and recover, to test that the object follows.",
       "versions": [],
-      "video": "p019-garden-dark",
+      "video": "garden-dark-v1",
       "tags": ["handheld"]
     }
   ],
@@ -115,7 +115,7 @@
       "title": "Person on a green screen",
       "description": "A real person, standing and looking around, filmed in front of a green screen.",
       "versions": [],
-      "video": "plain-obj"
+      "video": "person-v1-obj"
     }
   ]
 }
