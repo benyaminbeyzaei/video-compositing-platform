@@ -98,7 +98,10 @@ def cluster():
     ssh = live_session.SSH  # one shared connection
     run(*ssh, host, f'mkdir -p {base}/models {base}/setup')
     # the models, links followed: the V-JEPA code and checkpoint may be links into a shared cache here
-    run('rsync', '-azL', '--info=progress2', '--exclude=downloads', '-e', ' '.join(ssh), f'{ROOT}/data/models/', f'{host}:{base}/models/')
+    # macOS ships openrsync (rsync 2.6.9's options), which has no --info: there, the older per-file --progress
+    version = subprocess.run(['rsync', '--version'], capture_output=True, text=True).stdout
+    progress = '--progress' if 'openrsync' in version or 'version 2.' in version else '--info=progress2'
+    run('rsync', '-azL', progress, '--exclude=downloads', '-e', ' '.join(ssh), f'{ROOT}/data/models/', f'{host}:{base}/models/')
     run('rsync', '-az', '-e', ' '.join(ssh), 'prep/requirements.txt', 'prep/requirements-cluster.txt', 'tools/cluster_env.sh',
         f'{host}:{base}/setup/')
     env = c['setup'].split('source ')[1].split('/bin/activate')[0] if '/bin/activate' in c['setup'] else '~/vc/envs/prep'
