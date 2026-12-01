@@ -457,7 +457,7 @@ def machine_name(m):
 
 
 def stage_times(d):
-    """Seconds per stage of the run in folder d (its run.json), with the machine named, for the Library's item page."""
+    """Seconds per stage of the run in folder d (its run.json), with the machine named."""
     run = d / 'run.json'
     return [{k: r.get(k) for k in ('stage', 'runtime', 'seconds', 'seconds_per_frame', 'device')}
             | {'machine': machine_name(r['machine'])} for r in json.loads(run.read_text())['cost']['stages']] if run.exists() else None

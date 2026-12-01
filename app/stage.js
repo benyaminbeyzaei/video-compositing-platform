@@ -5,6 +5,7 @@
 import { esc, url, find, selection, choose, configOf, getCatalog, intro, BASE } from './app.js';
 import { live as liveStatus } from './live.js';
 import { verdict } from './configs.js';
+import { showKey, releaseKeys, flashKey, watchFrame } from './keys.js';
 
 // What each stage offers: which versions of a background and of an object, or (obj: null) a live method as the object.
 export const MODES = {
@@ -30,7 +31,7 @@ function key(type, code, shiftKey = false) {
   if (w?.KeyboardEvent) w.dispatchEvent(new w.KeyboardEvent(type, { code, shiftKey }));
 }
 const press = code => { key('keydown', code); key('keyup', code); };
-const held = (code, on) => document.querySelector(`.pad [data-hold="${code}"]`)?.classList.toggle('held', on);  // the key looks pressed
+const held = showKey;  // the key's button looks pressed (keys.js)
 
 const isGpu = name => !!name?.startsWith('gpu:');  // a live method (live/README.md), streamed through tools/serve.py
 const frameObj = () => isGpu(selection.obj) ? 'live' : selection.obj;
@@ -151,14 +152,14 @@ export function renderStage(main, stage) {
     <p class="small muted">Correct what estimation gets wrong, mostly for backgrounds from a plain video: horizon first, then size and field of view. The shadow’s direction follows the Light buttons.</p>
     <div class="setup">${SETUP.map(([label, down, dl, up, ul]) => `<span>${label}</span><output id="v-${down}">–</output>
       <button type="button" data-press="${down}">${dl}</button><button type="button" data-press="${up}">${ul}</button>`).join('')}</div>
-    <div class="buttons"><button type="button" id="save">Save (P)</button>
+    <div class="buttons"><button type="button" id="save" data-key="KeyP">Save (P)</button>
       <button type="button" data-press="KeyR">Back to the estimates (R)</button></div>
     <div class="saved" id="saved" hidden><p class="small muted">Saved in this browser. To keep it in the project, paste this into
       <code>.venv/bin/python tools/save_setup.py <span id="save-bg"></span></code>:</p><textarea readonly aria-label="Saved set-up"></textarea></div>
   </details>
 </div></div>`;
   frame = document.getElementById('frame');
-  frame.addEventListener('load', () => { loaded = true; });
+  frame.addEventListener('load', () => { loaded = true; watchFrame(frame, code => KEYS.has(code)); });
   apply();
 
   for (const shelf of live ? ['bg'] : ['bg', 'obj']) {  // a new item: its version by the config chosen before, else its first
@@ -170,7 +171,10 @@ export function renderStage(main, stage) {
     main.querySelector(`#by-${shelf}`).addEventListener('change', e => { choose(shelf, e.target.value); apply(); });
   }
   main.querySelector('#pick-method')?.addEventListener('change', e => { choose('obj', e.target.value); apply(); });
-  main.querySelectorAll('[data-press]').forEach(b => b.addEventListener('click', () => press(b.dataset.press)));
+  main.querySelectorAll('[data-press]').forEach(b => b.addEventListener('click', e => {
+    press(b.dataset.press);
+    if (e.detail === 0) flashKey(b.dataset.press);  // Enter or Space on the button: the pointer shows by itself (:active)
+  }));
   main.querySelectorAll('[data-hold]').forEach(b => {  // held: keydown until the pointer lets go; a keyboard click moves a short step
     const up = () => { key('keyup', b.dataset.hold); held(b.dataset.hold, false); };
     b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); key('keydown', b.dataset.hold); held(b.dataset.hold, true); });
@@ -369,7 +373,7 @@ addEventListener('livestatus', () => {
 // A key held while the window loses focus never sends its keyup here; the page clears held keys on blur.
 addEventListener('blur', () => {
   frame?.contentWindow?.dispatchEvent(new Event('blur'));
-  document.querySelectorAll('.pad .held').forEach(b => b.classList.remove('held'));
+  releaseKeys();
 });
 addEventListener('message', e => { if (frame && e.source === frame.contentWindow && e.data?.type === 'state') update(e.data); });
 
@@ -378,7 +382,7 @@ for (const type of ['keydown', 'keyup']) addEventListener(type, e => {
   if (!frame?.isConnected || !KEYS.has(e.code) || e.ctrlKey || e.metaKey || e.altKey) return;
   if (type === 'keydown' && e.target.closest?.('select, textarea')) return;
   e.preventDefault();
-  if (type === 'keydown' && e.code === 'KeyP') return document.getElementById('save').click();
   held(e.code, type === 'keydown');
+  if (e.code === 'KeyP') return type === 'keydown' && !e.repeat && document.getElementById('save').click();
   key(type, e.code, e.shiftKey);
 });

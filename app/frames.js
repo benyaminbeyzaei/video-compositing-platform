@@ -2,6 +2,7 @@
 // only shows them and sends keys, clicks and size steps. What can be picked is what the method's `choices` say.
 import { esc, intro } from './app.js';
 import { live } from './live.js';
+import { showKey, releaseKeys, flashKey, watchFrame } from './keys.js';
 
 let frame = null, picked = { method: null }, shownKey = null;
 const methods = () => (live.methods ?? []).filter(m => m.kind === 'frame').sort((a, b) => a.name.startsWith('test') - b.name.startsWith('test'));  // the test last
@@ -36,6 +37,8 @@ function apply() {
   history.replaceState(null, '', `#frames/${picked.method ?? ''}`);
 }
 
+const KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Minus', 'Equal'];  // what the frame's page takes (web/frame/frame.js)
+
 export function renderFrames(main, method) {
   if (method) picked.method = method;
   shownKey = null;
@@ -56,16 +59,22 @@ export function renderFrames(main, method) {
     <p class="small muted" data-needs="click" hidden>Or click the picture to put the object there.</p>
   </fieldset>
   <fieldset data-needs="resize" hidden><legend>Object size</legend>
-    <div class="buttons"><button type="button" data-size="-1">Smaller (−)</button><button type="button" data-size="1">Larger (+)</button></div>
+    <div class="buttons"><button type="button" data-size="-1" data-key="Minus">Smaller (−)</button><button type="button" data-size="1" data-key="Equal">Larger (+)</button></div>
   </fieldset>
 </div></div>`;
   frame = main.querySelector('#frame');
+  frame.addEventListener('load', () => watchFrame(frame, code => KEYS.includes(code)));
   const key = (type, code) => { const w = frame.contentWindow; if (w?.KeyboardEvent) w.dispatchEvent(new w.KeyboardEvent(type, { code })); };
   main.querySelectorAll('[data-hold]').forEach(b => {
-    b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); key('keydown', b.dataset.hold); b.classList.add('held'); });
-    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { key('keyup', b.dataset.hold); b.classList.remove('held'); });
+    const up = () => { key('keyup', b.dataset.hold); showKey(b.dataset.hold, false); };
+    b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); key('keydown', b.dataset.hold); showKey(b.dataset.hold, true); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
+    b.addEventListener('click', e => { if (e.detail === 0) { key('keydown', b.dataset.hold); showKey(b.dataset.hold, true); setTimeout(up, 250); } });  // Enter or Space on the button: a short step
   });
-  main.querySelectorAll('[data-size]').forEach(b => b.addEventListener('click', () => frame.contentWindow.resize?.(+b.dataset.size)));
+  main.querySelectorAll('[data-size]').forEach(b => b.addEventListener('click', e => {
+    frame.contentWindow.resize?.(+b.dataset.size);
+    if (e.detail === 0) flashKey(b.dataset.key);
+  }));
   apply();
 }
 
@@ -83,11 +92,13 @@ addEventListener('message', e => {
     `key to picture ${ms(s.delay_ms)} · round trip ${ms(s.rtt_ms)} · ${s.bytes ? Math.round(s.bytes / 1000) + ' kB' : '–'} per frame` +
     (s.placed === false ? ' · models loading' : `${s.relit ? ' · relit' : ''}${s.shadowed ? ' · shadow' : ''}`);
 });
+addEventListener('blur', () => { if (frame?.isConnected) releaseKeys(); });  // a key held while the window loses focus sends no keyup
 // The movement and size keys work anywhere on the view, not only with the frame focused.
 for (const type of ['keydown', 'keyup']) addEventListener(type, e => {
   if (!frame?.isConnected || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('select')) return;
-  if (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Minus', 'Equal'].includes(e.code)) return;
+  if (!KEYS.includes(e.code)) return;
   e.preventDefault();
+  showKey(e.code, type === 'keydown');
   const w = frame.contentWindow;
   if (w?.KeyboardEvent) w.dispatchEvent(new w.KeyboardEvent(type, { code: e.code, repeat: e.repeat }));
 });
