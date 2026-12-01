@@ -12,6 +12,8 @@ npm ci && npm run check                       # the fast tests
 .venv/bin/python tools/serve.py --port 8000   # the website and its back end
 ```
 
+The starter set is one zip, public on Hugging Face as the dataset [`benyaminbeyzaie/video-compositing-starter`](https://huggingface.co/datasets/benyaminbeyzaie/video-compositing-starter); `tools/setup.py` downloads it from the address in [`tools/starter.json`](tools/starter.json) and checks its SHA-256.
+
 Open `http://127.0.0.1:8000/app/` in Chrome. The site is four stages and a Connections page ([`docs/PLATFORM.md`](docs/PLATFORM.md)):
 
 - **Ground truth**: a rendered scene with Blender's exact data, nothing estimated.
