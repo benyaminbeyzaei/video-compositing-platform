@@ -7,7 +7,7 @@ Interactive video compositing: an object walks on a background video, live in th
 Ubuntu or macOS with Chrome, Python 3.12, Node 24, [uv](https://docs.astral.sh/uv/) and ffmpeg. From the repository root:
 
 ```bash
-python3 tools/setup.py                        # Python environments, the starter set (2.4 GB from Hugging Face), a final check
+python3 tools/setup.py                        # Python environments, the starter set (2.5 GB from Hugging Face), a final check
 npm ci && npm run check                       # the fast tests
 .venv/bin/python tools/serve.py --port 8000   # the website and its back end
 ```

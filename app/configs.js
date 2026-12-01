@@ -32,23 +32,33 @@ function place(c, machine) {
   return r ? ranOn(r) : machine;
 }
 
-// The real-time verdict in plain words: a bold head, the reason with the number that decides it and the machine it was
-// measured on, and a short form for the Stage. Every config is prepared ahead.
+// The three facts of a prepared version (a run of a config on a video, tools/build_catalog.py): what preparing it took and
+// on which GPU, the video's length and frame rate, and the preparation's speed beside the video's. null without a run record.
+const rate = x => String(Number(x.toPrecision(2)));
+export const COMPUTE = 'Compute only: the sum of every stage’s own time, loading its models included. Waiting in the cluster’s queue is not counted.';
+export function prepFacts(v) {
+  if (!v?.run || !v.frames || !v.fps) return null;
+  const n = v.frames, s = v.run.seconds;
+  return [['Preparation', `<span title="${esc(COMPUTE)}">${time(s)}</span>${v.run.gpu ? ` on ${esc(v.run.gpu)}` : ''}`],
+    ['Video', `${time(n / v.fps)} at ${rate(v.fps)} pictures per second`],
+    ['Speed', `${n} pictures in ${time(s)}: ${rate(n / s)} per second; the video plays ${rate(v.fps)} per second`]];
+}
+
+// The real-time verdict in plain words: a bold head and the reason with the number that decides it and the machine it was
+// measured on. Every config is prepared ahead.
 function realTime(c) {
   const rt = c.result?.real_time;
-  if (!rt) return { brief: 'Not known', head: 'Real time: not known.', text: c.untested ? 'This config has never run.' : 'It has not been measured yet: no result file.' };
+  if (!rt) return { head: 'Real time: not known.', text: c.untested ? 'This config has never run.' : 'It has not been measured yet: no result file.' };
   const [slow, s] = Object.entries(rt.object_stages).sort((a, b) => b[1].seconds_per_frame - a[1].seconds_per_frame)[0];
   const where = place(c, c.cost?.stages.find(r => r.stage === slow)?.machine ?? c.result.machine);
   const perFrame = `${sentence(SLOW[slow] ?? slow)} takes ${time(s.seconds_per_frame)} per frame on ${where}.`;
-  return { brief: 'No, prepared ahead', head: 'Not real time: prepared ahead.',
-    text: `The videos are processed once, before playing; after that the page plays live. ${perFrame} Real time would need ${Math.round(rt.budget_ms)} ms per frame or less.`,
-    short: perFrame };
+  return { head: 'Not real time: prepared ahead.',
+    text: `The videos are processed once, before playing; after that the page plays live. ${perFrame} Real time would need ${Math.round(rt.budget_ms)} ms per frame or less.` };
 }
 
-// The verdict as HTML: the whole for a card, the bold head and one number for the Stage.
-export function verdict(c, short = false) {
+function verdict(c) {  // as HTML, for the card's disclosure
   const v = realTime(c);
-  return `<b>${esc(v.head)}</b> ${esc(short ? v.short ?? v.text : v.text)}`;
+  return `<b>${esc(v.head)}</b> ${esc(v.text)}`;
 }
 
 // What preparing the cost case cost, and on which machine each stage ran.
@@ -90,8 +100,8 @@ function stageTable(c) {
     ['Stage', 'Method', 'Settings', '<th scope="col" class="num">Seconds</th>', '<th scope="col" class="num">Per frame</th>', '<th scope="col" class="num">Memory</th>', 'Device'], `<tbody>${rows.join('')}</tbody>`, 'stages');
 }
 
-// A config in one short card: what differs from the base config, the camera and occlusion scores against it, and a fact row for real time and
-// cost; the full sentences, every method and the per-stage table are behind the disclosure.
+// A config in one short card: what differs from the base config, the camera and occlusion scores against it, and the three
+// preparation facts of the cost case's two videos; the full sentences, every method and the per-stage table are behind the disclosure.
 function card(c, base) {
   const r = c.result, isBase = c === base;
   const scores = r ? `<table class="scores compact"><tbody>${SHOWN.map(([k, label, unit = '']) => `<tr><th scope="row"><span title="${scoreHelp(k)}">${label}</span></th>
@@ -101,18 +111,19 @@ function card(c, base) {
        ${commandBox(`.venv/bin/python tools/evaluate.py --config ${c.name} --port 8000`)}`;
   const bg = catalog.cost_case.background, obj = catalog.cost_case.object;
   const make = !c.runs[bg] || !c.runs[obj] ? runCommand(c.name, catalog.objects.find(i => i.video === obj)) : null;
-  const runtimes = [...new Set(c.cost?.stages.map(x => x.runtime === 'local' ? 'laptop' : x.runtime))];
   const cost = make ? `<p class="small">Not prepared for ${esc(caseName(c))} yet. To make it, run from the repository root:</p>${commandBox(make)}`
-    : facts([['Preparation', time(c.cost.seconds)], ['Longest step', `${esc(stageName(c.cost.slowest.stage))}, ${time(c.cost.slowest.seconds)}`],
-        ['Ran on', `<span title="${esc(c.cost.machines.join('; '))}">${esc(list(runtimes))}</span>`]]);
+    : facts([['Background', catalog.backgrounds, bg], ['Object', catalog.objects, obj]].flatMap(([label, items, video]) => {
+      const item = items.find(i => i.video === video), f = prepFacts(item?.versions.find(v => v.config === c.name));
+      return f ? [[label, esc(item.title)], ...f] : [];
+    }));
   return `<li class="config card-box" id="config-${esc(c.name)}">
   <div class="config-head"><h2>${esc(c.title)}</h2>${c.untested ? '<span class="badge quiet">Untested</span>' : ''}
-    <a class="button" href="#stage/${esc(runName(catalog.backgrounds.find(i => i.video === bg), c.name))}/${esc(runName(catalog.objects.find(i => i.video === obj), c.name))}/${esc(c.name)}">Try it on the Stage</a></div>
+    ${catalog.not_on_stage?.includes(c.name) ? '' : `<a class="button" href="#stage/${esc(runName(catalog.backgrounds.find(i => i.video === bg), c.name))}/${esc(runName(catalog.objects.find(i => i.video === obj), c.name))}/${esc(c.name)}">Try it on the Stage</a>`}</div>
   <p>${esc(c.description)}</p>
   <div class="config-body">
     <div><h3>${isBase ? 'Methods' : `Differs from ${esc(base.title)}`}</h3>${methods(c, !isBase)}</div>
     <div><h3>Camera and hiding${isBase ? '' : ` against ${esc(base.title)}`}</h3>${scores}</div>
-    <div><h3>Real time and cost</h3>${facts([['Real time', esc(realTime(c).brief)]])}${cost}</div>
+    <div><h3>Preparation</h3>${cost}</div>
   </div>
   <details${c.name === opened ? ' open' : ''}><summary>The verdict in full, ${isBase ? '' : 'every method, '}every stage’s time and memory</summary>
     <p class="verdict">${verdict(c)}</p>
@@ -129,7 +140,8 @@ export function renderConfigs(main, name) {
   const base = configOf(BASE);
   main.innerHTML = `${intro('Configs', `A config names the method of every step that turns a video into something the page can show; each card says how it differs from ${esc(base.title)}, the config the others build on.`,
   `<p class="small muted">Every config does every step ahead of time. Configs are compared by eye on the Stage; the only scores shown are the camera’s and
-  hiding behind still things. Times and the real-time verdict hold for the machine named under “The verdict in full”.</p>`)}
+  hiding behind still things. A preparation time is compute only: the sum of every stage’s own time, loading its models included, without
+  waiting in the cluster’s queue. Times and the real-time verdict hold for the machine named with them.</p>`)}
   <ul class="configs">${catalog.configs.map(c => card(c, base)).join('')}</ul>`;
   if (name) document.getElementById(`config-${name}`)?.scrollIntoView();
 }

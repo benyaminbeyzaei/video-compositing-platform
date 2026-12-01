@@ -202,6 +202,7 @@ summary { font-size: var(--size-small); color: var(--accent); }
 .onscreen.alert { background: var(--warn-soft); border-left-color: var(--warn); }
 .cost { color: var(--muted); margin-top: var(--space-3); max-width: 90ch; }
 .cost b { color: var(--text); }
+.cost p { margin: 0 0 var(--space-1); }
 .screens { display: grid; gap: var(--space-3); }
 .screens.two { grid-template-columns: 1fr 1fr; }
 .screen { position: relative; aspect-ratio: 16 / 9; background: var(--video); border-radius: var(--radius); overflow: hidden; }

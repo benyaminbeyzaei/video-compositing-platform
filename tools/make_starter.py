@@ -5,7 +5,8 @@
 It writes <out>/vc-starter.zip, with paths relative to the checkout's root:
   - the chosen backgrounds and objects (STARTER, ids of app/catalog.config.json) as the page and the live methods read
     them: rendered clips without their frame folders, every config's run of them, their catalogue entries and
-    pictures, the page's lists (web/clips.local.json, web/clips/<run>.json) and the input videos;
+    pictures, the page's lists (web/clips.local.json, web/clips/<run>.json) and the input videos, each with its
+    settings file, all under data/inputs/ (here some are in the older data/prepared/inputs/);
   - data/models/compositor/: the V-JEPA compositor's heads and media, the V-JEPA 2.1 checkpoint with the official code
     at its pinned commit, and DINOv3-B, each with its licence file.
 and tools/starter.json: the zip's name, size and SHA-256, keeping the "url" already written there. Upload the zip, put
@@ -23,6 +24,17 @@ SKIP_DIRS = {'background', 'reference', 'preview', 'cache', '__pycache__', '.git
 SKIP_ENDS = ('.exr',)
 STORED = ('.pt', '.safetensors', '.mp4', '.mkv', '.jpg', '.png', '.webm')  # already compressed: stored as they are
 MANIFEST = ROOT / 'tools' / 'starter.json'
+VIDEO_DIRS = ('data/inputs', 'data/prepared/inputs')  # where prep/run.py finds a video, in its order
+
+
+def input_files(video, root=ROOT):
+    """A video's files as {path in the zip: file}: the video from the first of VIDEO_DIRS that has it and its settings
+    file when there is one, both under data/inputs/. Stops when the video is in neither folder."""
+    hits = [f for d in VIDEO_DIRS for f in sorted((root / d).glob(f'{video}.*')) if f.suffix != '.json']
+    if not hits:
+        sys.exit(f'no source video {video} in {" or ".join(VIDEO_DIRS)}: a starter install could not run a config on it')
+    settings = root / 'data/inputs' / f'{video}.json'
+    return {f'data/inputs/{f.name}': f for f in [hits[0]] + [settings] * settings.exists()}
 
 
 def files(path):
@@ -49,7 +61,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     catalog = json.loads((ROOT / 'data/catalog/catalog.json').read_text())
-    paths, names = set(), set()
+    paths, names, inputs = set(), set(), {}
     for shelf, ids in STARTER.items():
         catalog[shelf] = [item for item in catalog[shelf] if item['id'] in ids]
         if missing := set(ids) - {item['id'] for item in catalog[shelf]}:
@@ -61,7 +73,7 @@ def main():
                 paths |= {folder(v['name']), ROOT / 'data/catalog' / ('bg' if shelf == 'backgrounds' else 'obj') / v['name'],
                           ROOT / 'web/clips' / f"{v['name']}.json"}
             if item.get('video'):
-                paths |= {ROOT / 'data/inputs' / f"{item['video']}{ext}" for ext in ('.mp4', '.json')}
+                inputs |= input_files(item['video'])
     local = [e for e in json.loads((ROOT / 'web/clips.local.json').read_text()) if e['name'] in names]
     paths.add(ROOT / 'data/models/compositor')  # links followed: the checkpoint and the V-JEPA code may be links here
 
@@ -73,6 +85,9 @@ def main():
                 name = path.relative_to(ROOT) / f.relative_to(path) if path.is_dir() else path.relative_to(ROOT)
                 z.write(f, str(name), zipfile.ZIP_STORED if f.suffix in STORED else zipfile.ZIP_DEFLATED)
                 count += 1
+        for name, f in sorted(inputs.items()):
+            z.write(f, name, zipfile.ZIP_STORED if f.suffix in STORED else zipfile.ZIP_DEFLATED)
+            count += 1
         z.writestr('data/catalog/catalog.json', json.dumps(catalog), zipfile.ZIP_DEFLATED)
         z.writestr('web/clips.local.json', json.dumps(local, indent=1), zipfile.ZIP_DEFLATED)
 

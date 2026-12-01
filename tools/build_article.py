@@ -29,7 +29,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).parent))
-from build_catalog import checker, horizon_row  # noqa: E402
+from build_catalog import checker, horizon_row, source_video  # noqa: E402
 from evaluate import BENCH  # noqa: E402
 from measure import load_frames, mad, measure, object_boxes  # noqa: E402
 
@@ -104,8 +104,8 @@ def stages():
 
     sheet_picture()
 
-    bg_video = json.loads((DATA / 'runs' / 'depthpro-dav2' / 'park-v1' / 'clip.json').read_text())['input']['path']
-    obj_video = json.loads((DATA / 'runs' / 'depthpro-dav2' / 'park-v1-obj' / 'clip.json').read_text())['input']['path']
+    bg_video = source_video(json.loads((DATA / 'runs' / 'depthpro-dav2' / 'park-v1' / 'clip.json').read_text()))
+    obj_video = source_video(json.loads((DATA / 'runs' / 'depthpro-dav2' / 'park-v1-obj' / 'clip.json').read_text()))
     loop(bg_video, 'background.mp4', 640)
     loop(obj_video, 'object.mp4', 360)
     ours = capture_folder('depthpro-dav2') / 'ours'

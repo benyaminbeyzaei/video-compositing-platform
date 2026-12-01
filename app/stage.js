@@ -4,7 +4,7 @@
 // streamed from a live method (live/README.md) loads the frame with ?live=gpu:<method>. Live frames is app/frames.js.
 import { esc, url, find, selection, choose, configOf, getCatalog, intro, BASE } from './app.js';
 import { live as liveStatus } from './live.js';
-import { verdict } from './configs.js';
+import { prepFacts } from './configs.js';
 import { showKey, releaseKeys, flashKey, watchFrame } from './keys.js';
 
 // What each stage offers: which versions of a background and of an object, or (obj: null) a live method as the object.
@@ -42,7 +42,9 @@ const opt = (value, label, chosen, disabled = false) =>
 const madeBy = v => v.kind === 'exact' ? 'Blender (ground truth)' : v.config ? configOf(v.config).title : 'An earlier preparation';
 
 // The items of a shelf this stage offers, each with the versions it offers: only what is on the disk (/api/catalog).
-const offered = shelf => getCatalog()[SHELF[shelf]].map(item => ({ item, versions: item.versions.filter(MODES[mode][shelf]) }))
+// A config named in the catalogue's not_on_stage (app/catalog.config.json) is left out: its card on Configs stays.
+const offered = shelf => getCatalog()[SHELF[shelf]].map(item => ({ item, versions: item.versions.filter(MODES[mode][shelf])
+  .filter(v => !getCatalog().not_on_stage?.includes(v.config)) }))
   .filter(o => o.versions.length);
 // The live methods that make an object, and why one cannot be picked now ('' when it can).
 const methods = () => (liveStatus.methods ?? []).filter(m => m.kind === 'object_layer');
@@ -125,7 +127,7 @@ export function renderStage(main, stage) {
       <figcaption>Reference: Blender’s render, on its own walk</figcaption></figure>
   </div>
   <div class="status" aria-live="polite"><p class="alert" id="error" hidden></p><p class="pos" id="pos">Loading the scene…</p><p class="small" id="gpu-stats" hidden></p><p class="small" id="gpu-steps" hidden></p><p class="muted" id="estimated"></p></div>
-  <p class="small cost" id="cost"></p>
+  <div class="small cost" id="cost"></div>
 </div>
 <div class="panel">
   <fieldset><legend>Move the object</legend>
@@ -200,6 +202,13 @@ export function renderStage(main, stage) {
   });
 }
 
+// Under the picture, for a chosen background or object that a config's run prepared: the three facts of its preparation
+// (configs.js) and a link to the config. Nothing for a version without a run record (a render, an earlier preparation).
+function costLine(shelf) {
+  const v = find(shelf, selection[shelf])?.v, f = prepFacts(v);
+  return f ? `<p><b>${shelf === 'bg' ? 'Background' : 'Object'}</b> · ${f.map(([k, t]) => `${k}: ${t}`).join(' · ')}. <a href="#configs/${esc(v.config)}">Details</a></p>` : '';
+}
+
 // After any pick: the lists and the cost line follow; the frame switches in place, or reloads (keeping the object's place)
 // when a live source comes or goes; a stage that cannot show anything says why instead.
 function apply() {
@@ -208,8 +217,7 @@ function apply() {
   document.getElementById('saved').hidden = true;
   pickers('bg');
   if (MODES[mode].obj) pickers('obj'); else methodPicker();
-  const c = find('bg', selection.bg)?.v?.config;
-  document.getElementById('cost').innerHTML = c ? `<b>${esc(configOf(c).title)}</b>: ${verdict(configOf(c), true)} <a href="#configs/${esc(c)}">Details</a>` : '';
+  document.getElementById('cost').innerHTML = ['bg', 'obj'].map(costLine).join('');
   showReference();
   const notice = document.getElementById('notice'), m = methods().find(x => 'gpu:' + x.name === selection.obj);
   const why = !selection.bg ? `Nothing to show here yet: no ${mode === 'truth' ? 'rendered scene' : 'prepared background'} is on this machine. <code>tools/setup.py</code> fetches the starter set.`
