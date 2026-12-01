@@ -89,10 +89,11 @@ Then compare the two on the Stage, on the same spot (`app/README.md`): that is t
 - **Changing the base config** (`configs/depthpro-dav2.json`): it may not make a camera or hiding-behind-things score worse, or the picture on the Stage, without saying why. Put the `tools/evaluate.py --compare` table of the old and the new version into the pull request, and the new result file into the commit.
 - **Changing a contract**: raise it with the team first, because every method of that stage, `prep/assemble.py`, the page, the website and the scorers depend on it. Change `docs/CONTRACTS.md`, the stage's `check` in `prep/<stage>/__init__.py` and every reader in the same pull request.
 - **Raise a method's `VERSION`** whenever its output changes for the same inputs; the store key includes it, so the old outputs are not reused.
+- **Formatting** is done by two tools, never by hand: Prettier for HTML, JS, CSS, JSON and Markdown (`.prettierrc.json`), Ruff for Python (`ruff.toml`). Both are pinned (`package.json`, `tools/requirements.txt`), so everyone gets the same result. Let your editor format on save with them (VS Code: accept the recommended extensions; the settings are in `.vscode/`), or run `npm run format` before committing. Result, benchmark and tool-written JSON files are skipped (`.prettierignore`). After pulling this in, run `npm ci` and `python3 tools/setup.py` once to get both tools.
 - **Before pushing**, run the fast check (about 30 s, no data and no models needed):
 
   ```bash
-  npm run check      # tools/ tests and every prep/test_*.py except test_cluster.py, which needs data/
+  npm run check      # the formatting, tools/ tests and every prep/test_*.py except test_cluster.py, which needs data/
   ```
 
   A change to the page or the website also runs the browser checks with the server and `data/` (`README.md`). Run `tools/build_catalog.py` once in your own checkout first: it writes the git-ignored `web/clips.local.json`, without which the page cannot open the runs and `check_app.mjs` fails.
