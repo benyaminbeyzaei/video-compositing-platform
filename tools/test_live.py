@@ -205,6 +205,32 @@ def test_local_session_start_status_refuse_stop(session_dir):
     assert st['state'] == 'ended' and st['reason'] == 'stopped' and not live_session.TOKEN.exists()
 
 
+def test_a_start_waits_for_a_program_that_is_loading_but_not_for_one_that_is_gone(session_dir, monkeypatch):
+    """The first answer may take a while (the program answers nothing while it loads its models); a session whose
+    program, port forward or job has gone is told apart at once, with the reason."""
+    assert live_session.ANSWER_S >= 120
+    exited = subprocess.Popen([sys.executable, '-c', 'pass'])
+    time.sleep(0.5)  # exited, not collected: a signal would still reach it
+    assert not live_session.alive(exited.pid) and live_session.alive(os.getpid()) and not live_session.alive(None)
+    running = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+    try:
+        assert live_session.gone({'mode': 'local', 'pid': running.pid}) is None
+        assert 'server.log' in live_session.gone({'mode': 'local', 'pid': exited.pid})
+        states = {'state': 'RUNNING'}
+        monkeypatch.setattr(live_session, 'job_state', lambda job, max_age=0: states['state'])
+        s = {'mode': 'cluster', 'job': '9', 'tunnel_pid': running.pid}
+        assert live_session.gone(s) is None
+        states['state'] = None  # the cluster gave no answer: not a reason to give up
+        assert live_session.gone(s) is None
+        states['state'] = 'PREEMPTED'
+        assert 'bumped' in live_session.gone(s)
+        states['state'] = 'RUNNING'
+        assert 'port forward' in live_session.gone({**s, 'tunnel_pid': exited.pid})
+    finally:
+        running.kill()
+        running.wait()
+
+
 def test_cluster_states_with_a_made_up_session(session_dir, monkeypatch):
     queue = {'state': 'PENDING'}
     monkeypatch.setattr(live_session, 'job_state', lambda job, max_age=0: queue['state'])

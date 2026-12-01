@@ -20,6 +20,10 @@ ROOT = Path(__file__).resolve().parent.parent
 LIVE = Path(os.environ.get('VC_LIVE_DIR', ROOT / 'data' / 'live'))
 SESSION, TOKEN, START_LOG = LIVE / 'session.json', LIVE / 'token', LIVE / 'start.log'
 IDLE_S = 600
+# How long a start waits for the program's first answer. The program answers nothing while it loads its models (27 s
+# measured on the cluster with the files already read once on that node, more from a cold network disk), and the forward
+# is a new ssh connection through the login host. A session that cannot answer any more is told apart sooner: gone().
+ANSWER_S = 180
 APPLE = "Apple GPU: the normals methods run on it, slower than the cluster's; the V-JEPA compositor runs on the CPU, slowly."
 STATES = ('none', 'starting', 'queued', 'running', 'connected', 'ended')
 # sbatch options per tier, unless runtimes.local.json's "sbatch" gives its own. The free tier: any lab member's GPUs, lent
@@ -146,6 +150,11 @@ def health(s, timeout=2):
 
 def alive(pid):
     try:
+        if os.waitpid(pid, os.WNOHANG)[0] == pid:  # a process this one started and that has exited: the signal below would still reach it
+            return False
+    except (OSError, TypeError):  # not started by this process, or no pid
+        pass
+    try:
         os.kill(pid, 0)
         return True
     except (OSError, TypeError):
@@ -208,6 +217,17 @@ REASONS = {'COMPLETED': 'the program exited (no browser for 10 minutes)', 'TIMEO
            'CANCELLED': 'the job was cancelled', 'PREEMPTED': 'bumped by a higher-priority job (free tier), not requeued',
            'REQUEUED': 'requeued after being bumped, so cancelled', 'FAILED': 'the job failed: see its log',
            'NODE_FAIL': 'the node failed', 'OUT_OF_MEMORY': 'the job ran out of memory'}
+
+
+def gone(s):
+    """Why a session that does not answer never will, None while it still may: the program on this machine or the port
+    forward has stopped, or the job is no longer running. Without an answer from the cluster the job counts as running."""
+    if s['mode'] == 'local':
+        return None if alive(s.get('pid')) else f"the program stopped: see {LIVE / 'local' / 'server.log'}"
+    if not alive(s.get('tunnel_pid')):
+        return 'the port forward to the node closed (ssh)'
+    js = job_state(s['job'], max_age=10)
+    return None if js in (None, 'RUNNING') else REASONS.get(js, f'the job ended ({js})')
 
 
 def end(s, reason):
@@ -299,7 +319,15 @@ def connect(minutes, local, bg):
         s = start_cluster(minutes, bg)
     s.update(started=time.time(), bg=bg)
     write(s)  # status and the website work out the time left from it, even if no answer comes below
-    h = wait_for(lambda: health(s), 30, 'an answer through the forward')
+    print(f"{s['node']}: waiting for the program's first answer; it gives none while it loads its models (up to {ANSWER_S // 60} min)", flush=True)
+
+    def answer():
+        if (h := health(s)):
+            return h
+        if (why := gone(s)):  # no use waiting the whole time
+            raise RuntimeError(why)
+
+    h = wait_for(answer, ANSWER_S, "the program's first answer")
     s.update(gpu=h['gpu'], state='connected')
     write(s)
     print(f"connected: {h['gpu']} on {s['node']}, {minutes} min (ends after {IDLE_S // 60} min without a browser)")
