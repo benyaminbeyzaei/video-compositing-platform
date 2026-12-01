@@ -27,12 +27,6 @@
     <main class="story">
       <!-- Every number below comes from a result file (results/*.v3.json), a run's files in data/runs/, live/README.md (the live GPU runtime), or a plan's Result section. The pictures are made by tools/build_article.py, which checks every number it draws against the result files. -->
       <h1>How we put a fox into a park video</h1>
-      <p class="lead muted">
-        A walk through this project with one example: two plain videos go in, a fox walks around a park in the browser,
-        live, with its shadow and behind the tree. What each step does, why it is there, how we measure it, how a GPU
-        can compute part of it live, frame by frame, and how a second real-time approach, built on V-JEPA, now runs in
-        the same website.
-      </p>
 
       <nav class="toc card-box" aria-label="Contents">
         <h2>Contents</h2>
@@ -52,15 +46,11 @@
       <section id="inputs">
         <h2>1. The two videos we start from</h2>
         <p>
-          The task: put an object from one video into another video, let the viewer walk it around with W, A, S and D,
-          in real time, and keep it believable from frame to frame. Believable means the right size for where it stands,
-          hidden behind things that are in front of it, lit like the scene, and with a shadow that points the same way
-          as the scene's shadows.
-        </p>
-        <p>
-          In the prepared mode, which most of this article is about, everything starts from two video files and nothing
-          else, apart from the object's real height (0.6 m). The live GPU mode (<a href="#realtime">section 8</a>) takes
-          more as given; it says what.
+          We framed the project as a single task: real-time compositing, starting from two videos that we rendered
+          ourselves so that we have a ground truth to compare against. An object from one video is put into the other,
+          the viewer walks it around with W, A, S and D, and it has to stay believable from frame to frame. Believable
+          means the right size for where it stands, hidden behind things that are in front of it, lit like the scene,
+          and with a shadow that points the same way as the scene's shadows.
         </p>
         <div class="pair">
           <figure>
@@ -89,7 +79,8 @@
               aria-label="The object video: a fox walking on the spot"
             ></video>
             <figcaption>
-              <b>The object video.</b> A fox walking on the spot in front of a plain grey backdrop: a one-second loop.
+              <b>The object video.</b> A fox walking on the spot in front of a grey floor and wall, with its own shadow
+              on the floor: a one-second loop.
             </figcaption>
           </figure>
         </div>
@@ -99,6 +90,12 @@
           exact answers: the true camera, the true depth of every pixel, the true sun, and a "reference" video with the
           fox really standing in the park. So every step can be measured against the truth. The prepared pipeline never
           reads any of that: it treats the two files as if they came off a phone.
+        </p>
+        <p>
+          One thing makes this object video easier than a real one. The fox was rendered under the park's sun and from
+          the park's camera, so its shading and its viewpoint already fit the scene. The pipeline is not told this and
+          does not use it, but it also does not have to correct for it: a fox filmed under a different sun would keep
+          its bright side on the wrong side.
         </p>
       </section>
 
@@ -120,7 +117,9 @@
         </p>
         <p>
           Later we added a second way to get the object: a program on a GPU computes it frame by frame and streams it to
-          the same page (<a href="#realtime">section 8</a>). The background is still prepared ahead in that mode.
+          the same page (<a href="#realtime">section 8</a>). The background is still prepared ahead in that mode. We
+          have also prepared a third method, an end-to-end real-time approach built on V-JEPA, which makes the whole
+          frame itself (<a href="#vjepa">section 9</a>).
         </p>
       </section>
 
@@ -160,7 +159,6 @@
                 <th scope="col">Stage</th>
                 <th scope="col">What it gives</th>
                 <th scope="col">Used for</th>
-                <th scope="col">Ways to do it</th>
               </tr>
             </thead>
             <tbody>
@@ -168,71 +166,55 @@
                 <th scope="row">Clean plate</th>
                 <td>a still picture of the empty scene</td>
                 <td>the input of the other stages</td>
-                <td>1</td>
               </tr>
               <tr>
                 <th scope="row">Camera</th>
                 <td>focal length, tilt, height</td>
                 <td>the object's size and position; where the ground is, for the shadow</td>
-                <td>5: sky and Depth Pro, GeoCalib, MoGe-2, a V-JEPA head, Depth Pro 2</td>
               </tr>
               <tr>
                 <th scope="row">Light</th>
                 <td>brightness per frame</td>
                 <td>the object follows the scene's light over time</td>
-                <td>1</td>
               </tr>
               <tr>
                 <th scope="row">Moving things</th>
                 <td>what moves, frame by frame</td>
                 <td>hiding behind things that move</td>
-                <td>1 (or off)</td>
               </tr>
               <tr>
                 <th scope="row">Ground rows</th>
                 <td>for every pixel, how far along the ground it is</td>
                 <td>hiding behind things</td>
-                <td>2: Depth Pro with Depth Anything V2, Depth Pro 2</td>
               </tr>
               <tr>
                 <th scope="row">Depth</th>
                 <td>distance in metres per pixel</td>
                 <td>hiding, where the ground rows cannot be used</td>
-                <td>3: two models agreeing, one model fitted to the ground, Depth Pro 2</td>
               </tr>
               <tr>
                 <th scope="row">Shadow</th>
                 <td>the sun's direction, the shadow's darkness</td>
                 <td>the object's cast shadow</td>
-                <td>1</td>
               </tr>
               <tr>
                 <th scope="row">Surface directions (background)</th>
                 <td>depth and surface directions</td>
                 <td>relighting the background when the light is turned</td>
-                <td>1</td>
               </tr>
               <tr>
                 <th scope="row">Cut-out (object)</th>
                 <td>the object without its backdrop</td>
                 <td>everything drawn of the object</td>
-                <td>1</td>
               </tr>
               <tr>
                 <th scope="row">Surface directions (object)</th>
                 <td>which way each bit of the object faces</td>
                 <td>shading the object by the light</td>
-                <td>2: from the mask, from a depth model</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p>
-          The shadow needs the camera and the shadow stage, not the depth picture; depth and ground rows are only for
-          hiding. A <b>config</b> is a recipe that names one way for every stage. Most configs change a single stage of
-          the first one: three change only the camera, one only the depth, and one (Depth Pro 2) the camera, the ground
-          rows and the depth.
-        </p>
 
         <p>
           Below, each stage with what it produced on the park. All of it is the output of the config
@@ -280,14 +262,35 @@
             lands, the page needs the camera: its focal length (how zoomed in it is), how far it tilts down, and how
             high above the ground it is. The horizon line follows from these. Its method combines two depth models,
             <a href="https://github.com/apple/ml-depth-pro">Apple Depth Pro</a> and
-            <a href="https://github.com/DepthAnything/Depth-Anything-V2">Depth Anything V2</a>, with the edge of the
-            sky. The models run with <a href="https://pytorch.org/">PyTorch</a>.
+            <a href="https://github.com/DepthAnything/Depth-Anything-V2">Depth Anything V2</a>. The models run with
+            <a href="https://pytorch.org/">PyTorch</a>.
+          </p>
+          <p>The two models do different jobs:</p>
+          <ul>
+            <li>
+              <b>Depth Pro</b> gives distance in metres and its own guess of the focal length. The focal length is taken
+              from it. A flat plane is fitted to the ground points it gives; how far the camera is from that plane is
+              the camera height, and how the plane leans gives one guess of the horizon. A second guess comes from its
+              depth along the ground rows: on flat ground, one over the distance falls in a straight line up the picture
+              and reaches zero at the horizon.
+            </li>
+            <li>
+              <b>Depth Anything V2</b> gives only a third guess of the horizon, by the same straight line. Nothing else
+              is taken from it.
+            </li>
+          </ul>
+          <p>
+            We use both because only Depth Pro gives metres and a focal length, so the size of things must come from it,
+            but one model alone cannot check itself. Depth Anything V2 is a different model, so it does not make the
+            same mistakes, and its horizon is a second opinion. The horizon is the middle one of the three guesses, so
+            one wrong guess does not move it. If the guesses are far apart, the stage marks the camera as uncertain; its
+            estimate is used either way.
           </p>
           <p>
-            On the park it put the horizon 15 px too low, and it got the zoom badly wrong: a focal length of 2174 px
-            against the true 1244, 75 % too long. The camera height came out close (1.65 m against 1.70 m). A too-long
-            focal length is why the fox in the final picture is too big and too near. The camera is the weakest stage we
-            have; more on that <a href="#evaluation">in the evaluation</a>.
+            On the park it put the horizon a little too low, and it got the zoom badly wrong: the focal length came out
+            about three quarters too long. The camera height came out close to the true one. A too-long focal length is
+            why the fox in the final picture is too big and too near. The camera is the weakest stage we have; more on
+            that <a href="#evaluation">in the evaluation</a>.
           </p>
         </article>
 
@@ -310,8 +313,9 @@
             <b>Why:</b> if a cloud passes over the scene, the fox must darken with it. The stage measures how bright the
             ground is in each frame against the clean plate, relative to the first frame. On the park the light does not
             change, so the stage writes one word, "constant", and the page does nothing. To show a real output, the
-            chart is the same stage on another of our clips, where a cloud dims the sun: the ground drops to 0.59 of its
-            brightness at frame 75. Against the truth, the estimated sun strength is at most 0.026 off on that clip.
+            chart is the same stage on another of our clips, where a cloud dims the sun: the ground drops to about 0.6
+            of its brightness in the middle of the clip. The estimated sun strength stays close to the truth on that
+            clip.
           </p>
         </article>
 
@@ -341,7 +345,7 @@
           </p>
           <p>
             The method Depth Pro + Depth Anything V2 uses, <code>auto</code>, first measures how much moves. On the
-            moving-things clip, every frame has a moving thing, and 0.95 % of the pixels are detected as moving on
+            moving-things clip, every frame has a moving thing, and about 1 % of the pixels are detected as moving on
             average, so it works frame by frame. On the park nothing moves, so it does nothing (<a href="#moving"
               >section 7</a
             >).
@@ -392,8 +396,8 @@
             <b>Why:</b> a fox whose shadow points the other way from the tree's shadow looks pasted in. The stage finds
             ground that is darker than the lit ground next to it, then tries suns all around the sky and keeps the one
             whose shadows, cast from the scene's standing things, best cover those dark patches. It also measures how
-            dark a shadow is (shadowed over lit, per colour: 0.65, 0.66, 0.76 on the park). On the park its sun is 7°
-            off in compass direction and about 10° off in height.
+            dark a shadow is (shadowed over lit, per colour; about two thirds on the park). On the park its sun is
+            within about 10° of the true one, both in compass direction and in height.
           </p>
         </article>
 
@@ -437,8 +441,8 @@
           <p>
             <b>Why:</b> some things need real distances in metres, for example casting the background's shadows when the
             light is turned. Where the ground rows above cannot be used, the page also falls back to this for hiding. On
-            our five test scenes with exact depth, this depth puts 94.1 % of the pixels of things in the way on the
-            correct side of the fox.
+            our five test scenes with exact depth, this depth puts well over nine in ten of the pixels of things in the
+            way on the correct side of the fox.
           </p>
         </article>
 
@@ -489,8 +493,8 @@
             object from its background, makes the mask for every frame, run with
             <a href="https://onnxruntime.ai/">ONNX Runtime</a>. The stage also finds the foot point (the middle of the
             lowest row of the mask) and how many pixels a metre is, from the given height. All frames go into one
-            picture, so the page loads one texture and steps through it. Against the exact cut-out, the edge band is
-            13.4 of 255 off on this fox, on average.
+            picture, so the page loads one texture and steps through it. The shadow the fox casts on the grey floor is
+            removed with the backdrop: the page draws a new shadow for the park.
           </p>
         </article>
 
@@ -533,15 +537,6 @@
               videos.
             </figcaption>
           </figure>
-          <p>
-            The fox walks with a shadow that points the same way as the bench's, the light matches, and when it passes
-            behind the trunk it disappears behind it. It is also too big and too far forward, because of the camera's
-            zoom (above). Measured in headless Chrome on the development laptop's built-in graphics, 95 % of video
-            frames arrive within 33.4 ms, against a budget of 33.3 ms per frame at 30 frames a second: the page meets
-            the benchmark's target. That measurement does not show it for a visible window, where we could not measure
-            it reliably. You can try it on the
-            <a href="index.html#stage/depthpro-dav2.park-v1/depthpro-dav2.park-v1-obj/depthpro-dav2">Stage</a>.
-          </p>
         </article>
       </section>
 
@@ -549,8 +544,9 @@
         <h2>4. Why the work is split this way</h2>
         <ul>
           <li>
-            <b>Slow things once, fast things every frame.</b> The cut-out alone takes 2.0 s per frame on a data-centre
-            GPU (an NVIDIA L40S); the page has 33 ms. Doing it ahead is the only way to play live on a laptop.
+            <b>Slow things once, fast things every frame.</b> The cut-out alone takes about two seconds per frame on a
+            data-centre GPU (an NVIDIA L40S); the page has 33 ms. Doing it ahead is the only way to play live on a
+            laptop.
           </li>
           <li>
             <b>One job per stage, so each can be measured.</b> If the fox lands in the wrong place, we want to know
@@ -622,35 +618,25 @@
           backdrop) into the input folder, write the object's height in a small file beside it, and run the runner with
           a config. It prints the page address. The steps are in the repository's <code>prep/README.md</code>.
         </p>
-        <h3>Adding a method or a calculation</h3>
+        <h3>Why a platform like this</h3>
         <p>
-          Write the file <code>prep/&lt;stage&gt;/&lt;method&gt;.py</code>, check it alone against the stage's contract,
-          make a config that names it, then try that config on the Stage next to the others. The contributor guide
-          (<code>CONTRIBUTING.md</code>) walks through each case with a toy example. A new score goes into the
-          evaluation script and its one-line meaning into <code>docs/EVALUATION.md</code>; a new test case means a new
-          version of the frozen benchmark, so old and new results are never mixed.
+          The reason is to make each part pluggable, so that each can change over time without the others. The shader
+          that draws the picture can be improved and changed by itself. The models are a separate part: a better model
+          for one stage is plugged in, and nothing else is touched.
         </p>
-        <h3>Why a website</h3>
-        <p>
-          Numbers in a table do not tell you whether the fox looks right. We built the website so anyone can see each
-          stage's pictures, pick a config, and walk the object around themselves. It paid off: switching between configs
-          on the Stage, we saw that five configs gave exactly the same picture. That led to the biggest correction in
-          the project: a safety rule in the camera stage had replaced every uncertain estimate with the same standard
-          camera, so the configs differed only on paper. We removed the rule; now each config shows its own method's
-          camera.
-        </p>
-        <h3>Using the website</h3>
+        <p>This engineering decision gave us two things:</p>
         <ul>
           <li>
-            <a href="index.html#configs">Configs</a>: one card per config, with its methods (the ones that differ from
-            Depth Pro + Depth Anything V2 are marked), its camera and hiding scores, and what preparing it cost and
-            where it ran.
+            <b>Different models can be tested within the same shader.</b> The picture is drawn the same way every time,
+            so a difference between two pictures comes from the models alone. This paid off: switching between configs,
+            we saw that five of them gave exactly the same picture. That led to the biggest correction in the project: a
+            safety rule in the camera stage had replaced every uncertain estimate with the same standard camera, so the
+            configs differed only on paper. We removed the rule; now each config shows its own method's camera.
           </li>
           <li>
-            <a href="index.html#stage/depthpro-dav2.park-v1/depthpro-dav2.park-v1-obj/depthpro-dav2">Stage</a>: pick a
-            config, a background and an object, then walk with W, A, S, D or the on-screen keys. Changing the config
-            keeps the fox where it is, so you can flip between two configs on the same spot. This is how the configs are
-            compared.
+            <b>Different models can be combined and used at the same time.</b> A config can take one model for the
+            camera, another for the depth and another for the ground rows, and one stage can use two models together,
+            for a better picture than any single model gives.
           </li>
         </ul>
       </section>
@@ -663,18 +649,6 @@
           and the other way round. So the approaches are compared by eye, on the Stage. Two kinds of score proved useful
           and stayed: the camera scores and the scores for hiding behind things. This section shows how the main score
           works and why it failed.
-        </p>
-        <p>
-          <b>The earlier versions.</b> We keep only the third version of the benchmark. The first had only scenes where
-          nothing moves, so it could not show what happens when things move. The second added clips where things move,
-          but no score for whether a moving thing and the fox hide each other correctly; the third added that score.
-        </p>
-        <p>
-          The benchmark is frozen: once it is in the repository, it never changes, so results stay comparable. Ours has
-          five rendered clips, each with its truth, and a harder one where things move (section 7). Two of them, the
-          park and the meadow, are prepared from their plain videos and scored end to end for each config: the
-          evaluation plays the page headless (a browser with no window), saves every frame along a scripted walk, and
-          compares the frames with the reference video, in which the fox was really rendered into the scene.
         </p>
 
         <h3>The main number: the object box</h3>
@@ -757,14 +731,7 @@
         </figure>
         <p>
           Look at this frame on its own: a fox on a lawn, with a fitting shadow. Nothing looks wrong. But its camera
-          puts the fox too big and in the wrong place, so the box holds only grass. Its score, 5.267, is almost the same
-          as for no fox at all (5.256).
-        </p>
-        <p>
-          The MoGe-2 camera puts the fox nearly in the right place: its walk is 15 px from the true feet, against 245
-          px. On the Stage it is clearly the better picture. Yet it scores worse, 5.817, because a fox that is a few
-          pixels off is counted twice: once where the true fox is missing, once where the drawn fox should not be. An
-          empty box is "cheaper" than a nearly right fox.
+          puts the fox too big and in the wrong place, so the box holds only grass.
         </p>
         <p>
           A score that ranks the worse picture first cannot judge whole approaches, and the other end-to-end scores
@@ -801,9 +768,9 @@
         </figure>
         <p>
           The camera score compares the estimated camera with the true one. The horizon is the simplest part:
-          <a href="https://github.com/cvg/GeoCalib">GeoCalib</a>'s is 1.7 px off, MoGe-2's 23.9 px too high. The walk
+          <a href="https://github.com/cvg/GeoCalib">GeoCalib</a>'s is almost exact, MoGe-2's a little too high. The walk
           shows what the viewer sees: the true walk projected through each estimated camera. MoGe-2's feet follow the
-          white ones; those of Depth Pro + Depth Anything V2 fan out far below them. These numbers agree with what the
+          white ones; those of Depth Pro + Depth Anything V2 fan out far below them. These scores agree with what the
           Stage shows, which is why they stayed. Both pictures are drawn by the same code that computes the scores, and
           checked against the result files. The scores for hiding behind things stayed too; the
           <a href="#s-movers">movers stage</a> below shows one.
@@ -819,9 +786,9 @@
           picture.
         </p>
         <p>
-          The picture below uses the MoGe-2 config, because its camera puts the fox where it belongs on the park (15 px
-          off), so its box measures the fox and not the grass. It shows the clean plate the page works from, and one
-          frame of the result with the true fox's box in yellow.
+          The picture below uses the MoGe-2 config, because its camera puts the fox where it belongs on the park, so its
+          box measures the fox and not the grass. It shows the clean plate the page works from, and one frame of the
+          result with the true fox's box in yellow.
         </p>
         <figure>
           <img
@@ -836,8 +803,8 @@
         <p>
           <b>What it shows: moving things work.</b> The clean plate takes each pixel's middle value over the whole
           video, and the ball and the second fox stay in any one place only briefly, so they vanish from it. Every
-          config's object box is within 3 % of its park number (MoGe-2: 5.975 against 5.817). But a clean plate alone
-          also means the fox is always drawn over the ball, even where the ball is nearer. That is what the
+          config's object box stays within a few percent of its park number. But a clean plate alone also means the fox
+          is always drawn over the ball, even where the ball is nearer. That is what the
           <a href="#s-movers">movers stage</a> fixes, below.
         </p>
 
@@ -864,9 +831,9 @@
           </figcaption>
         </figure>
         <p>
-          Without the stage the right one is in front for 14.8 % of the overlapping pixels; with Depth Pro + Depth
-          Anything V2 (<code>auto</code>, which works frame by frame on this clip) for 99.0 %. The script that draws the
-          picture checks both numbers against the saved results.
+          Without the stage the right one is in front for only about one in seven of the overlapping pixels; with Depth
+          Pro + Depth Anything V2 (<code>auto</code>, which works frame by frame on this clip) for nearly all of them.
+          The script that draws the picture checks its numbers against the saved results.
         </p>
       </section>
 
@@ -1063,14 +1030,11 @@
         </p>
 
         <h3>The live methods and their speed</h3>
-        <p>A live method is one Python file; there are four today:</p>
+        <p>A live method is one Python file; three are described here:</p>
         <ul>
           <li>
             <code>given_mask</code>: the object's colour and mask as given, nothing calculated. It measures the path
             alone.
-          </li>
-          <li>
-            <code>normals_inflate</code>: adds surface directions from the mask's shape alone (a rounded surface).
           </li>
           <li>
             <code>normals_model</code>: adds surface directions from a depth model (Depth Anything V2 Small), as the
@@ -1082,8 +1046,8 @@
           </li>
         </ul>
         <p>
-          The first three are the choices on the Live object stage. All three send the same colour and mask; they differ
-          in what the page knows about the object's shape, which decides how the light can shade it:
+          The first two are the choices on the Live object stage. Both send the same colour and mask; they differ in
+          what the page knows about the object's shape, which decides how the light can shade it:
         </p>
         <div class="table-wrap">
           <table>
@@ -1103,14 +1067,6 @@
                 <td>the whole object gets one brightness: no bright side and dark side</td>
               </tr>
               <tr>
-                <th scope="row">Surface directions from the mask (<code>normals_inflate</code>)</th>
-                <td>guessed from the outline</td>
-                <td>no</td>
-                <td>
-                  a rounded object: bright on the side facing the light, the same for any object with this outline
-                </td>
-              </tr>
-              <tr>
                 <th scope="row">Surface directions from a depth model (<code>normals_model</code>)</th>
                 <td>from the depth a model estimates in the picture</td>
                 <td>yes, Depth Anything V2 Small</td>
@@ -1120,24 +1076,15 @@
           </table>
         </div>
         <p>
-          <b>From the mask</b> treats the object as a balloon blown up inside its outline. For every pixel inside the
-          mask it takes the distance to the nearest edge and turns it into a height with a round profile: nothing at the
-          edge, most in the middle. The slope of that height says which way each pixel faces, outward near the edges and
-          towards the camera in the middle. It is arithmetic on the mask alone, run on the GPU only so that it keeps up
-          with the frames; no weights are loaded. It cannot tell a flat sign from a ball with the same outline.
-          <b>From a depth model</b> looks at the object's picture, so it can, at the cost of running the model for every
-          frame. The mask's version is there as the cheap comparison: it shows how much of the shading comes from the
-          model and how much any rounded shape would give.
+          <b>From a depth model</b> looks at the object's picture, so the shading follows the object's own shape, at the
+          cost of running the model for every frame.
         </p>
         <p>
-          Measured on an NVIDIA L40S, both surface-direction methods hold 30 pictures per second:
-          <code>normals_model</code> 29.9, with the model taking 9.5 ms, the surface directions 8.1 ms and packing 0.5
-          ms (a step of 18.4 ms), then the JPEG 3.2 ms: 21.6 ms of the 33.3 ms a frame lasts.
-          <code>normals_inflate</code> receives 30.0 pictures per second and needs 13.2 ms. Every calculation on the
-          pictures runs on the GPU; the node's processor only packs the JPEG and handles the network. That rule
-          mattered: with the surface directions still computed on the processor, <code>normals_model</code> reached only
-          12.6 pictures per second. A small message takes 4.3 ms there and back from the laptop to the GPU node
-          (median).
+          Measured on an NVIDIA L40S, <code>normals_model</code> holds 30 pictures per second. It needs about two thirds
+          of the 33 ms a frame lasts, shared between the model, the surface directions and the JPEG. Every calculation
+          on the pictures runs on the GPU; the node's processor only packs the JPEG and handles the network. That rule
+          mattered: with the surface directions still computed on the processor, <code>normals_model</code> reached less
+          than half that speed. A small message takes a few milliseconds there and back from the laptop to the GPU node.
         </p>
 
         <h3>What is not built</h3>
@@ -1350,9 +1297,9 @@
             is still to be done.
           </li>
           <li>
-            <b>It plays its own scenes.</b> Our park and lawn are not offered in this stage yet: its heads were trained
-            on street scenes, and used as a preparation method on our clips its camera head put the horizon too high (5
-            to 67 px), although its focal length was the best of our configs.
+            <b>It plays its own scenes.</b> Our park is not offered in this stage yet: its heads were trained on street
+            scenes, and used as a preparation method on our clips its camera head put the horizon too high, although its
+            focal length was the best of our configs.
           </li>
           <li>
             <b>The object's place belongs to the method here</b>, not to the browser as in our approach, so a key press

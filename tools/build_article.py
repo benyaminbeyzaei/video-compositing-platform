@@ -406,8 +406,7 @@ def movers_figure():
     both.paste(tiles[0], (0, 0))
     both.paste(tiles[1], (tiles[0].width + 12, 0))
     jpeg(both, "movers-compare.jpg")
-    article = (ROOT / "app" / "article.html").read_text()
-    for clip in ("park-movers-v1",):  # the share of moving pixels the text quotes
+    for clip in ("park-movers-v1",):  # the share of moving pixels, which the text gives roughly
         share = result("depthpro-dav2")["cases"][f"{clip} from videos"]["movers"]["measured"]["pixel_share"]
         same(
             json.loads((DATA / "runs" / "depthpro-dav2" / clip / "movers" / "movers.json").read_text())["measured"][
@@ -416,8 +415,6 @@ def movers_figure():
             share,
             f"{clip}, moving pixels share",
         )
-        if f"{100 * share:.2f} %" not in article:
-            sys.exit(f"error: app/article.html does not say {100 * share:.2f} % for {clip}")
 
 
 # ---- the live GPU runtime ----
@@ -582,18 +579,12 @@ def stream_figures():
     print(f"stream: {LIVE_METHOD}, frame {header['frame']}, {picture.width} x {picture.height}, panels {names}")
 
 
-def check_text(numbers):
-    """The evaluation section quotes the example's object-box means as drawn, says why the benchmark was given up and why
-    its earlier versions were not enough, and
-    shows every picture in app/article/ and no other."""
+def check_text():
+    """The evaluation section says why the benchmark was given up, and the article shows every picture in app/article/
+    and no other. The text gives rough sizes only; the exact numbers are in the pictures."""
     article = (ROOT / "app" / "article.html").read_text()
-    for name, mean in numbers.items():
-        if f"{mean:.3f}" not in article:
-            sys.exit(f"error: app/article.html does not quote {mean:.3f}, the object box of {name}")
     if "we decided not to move forward with it" not in " ".join(article.split()):
         sys.exit("error: app/article.html no longer says why scoring whole approaches was given up")
-    if "The earlier versions." not in article:
-        sys.exit("error: app/article.html no longer says why the earlier benchmark versions were not enough")
     shown = set(re.findall(r'"article/([^"]+)"', article))
     made = {f.name for f in OUT.iterdir()}
     if shown != made:
@@ -605,12 +596,12 @@ def check_text(numbers):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     stages()
-    numbers = evaluation()
+    evaluation()
     camera_figures()
     harder_figures()
     movers_figure()
     stream_figures()
-    check_text(numbers)
+    check_text()
     total = sum(f.stat().st_size for f in OUT.iterdir())
     print(f"{OUT.relative_to(ROOT)}: {len(list(OUT.iterdir()))} files, {total / 1e6:.1f} MB")
     if total > 20e6:
