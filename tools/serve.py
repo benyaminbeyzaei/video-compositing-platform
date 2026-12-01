@@ -8,7 +8,8 @@ built on. The client only shows what these calls answer.
   GET    /api/session        {"state": none | starting | queued | running | connected | ended, "mode", "gpu",
                              "minutes_left", "reason", "log" (while starting), "methods": [{"name", "kind", "title",
                              "choices", "state": ready | loading | missing | failed | offline, "detail"}]}
-  POST   /api/session        {"env": cluster | local, "minutes": 1..120} starts a session (tools/live_session.py start)
+  POST   /api/session        {"env": cluster | local, "minutes": 1..120, "gpu": a GPU type of the cluster, optional}
+                             starts a session (tools/live_session.py start)
   DELETE /api/session        ends it (tools/live_session.py stop)
   WS     /api/live/stream    relayed both ways to the live program's /stream (live/server.py), with the session's token
   GET /api/live/status and POST /api/live/stop are the older names of GET and DELETE /api/session.
@@ -44,9 +45,13 @@ async def files(request):
     return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 
+# Live methods the website does not list (they stay in live/methods/ for measurements; a page address can still name one).
+NOT_OFFERED = {"normals_inflate"}
+
+
 async def status(request):
     st = await asyncio.to_thread(live_session.status, None, QUEUE_EVERY_S)
-    keep = ("state", "mode", "tier", "job", "node", "gpu", "minutes", "minutes_left", "started", "reason")
+    keep = ("state", "mode", "tier", "gpu_type", "job", "node", "gpu", "minutes", "minutes_left", "started", "reason")
     out = {k: st[k] for k in keep if k in st}
     if st["state"] in ("none", "ended") and starter is not None:  # asked for here, and no record of it yet
         log = live_session.START_LOG.read_text().strip().splitlines()[-1:]
@@ -62,6 +67,7 @@ async def status(request):
             {**m, "state": "missing" if m["missing"] else "offline", "detail": "; ".join(m.pop("missing"))}
             for m in await asyncio.to_thread(live_session.local_methods)
         ]
+    out["methods"] = [m for m in out["methods"] if m["name"] not in NOT_OFFERED]
     if out["state"] in ("starting", "queued", "running") and live_session.START_LOG.exists():
         out["log"] = live_session.START_LOG.read_text().strip().splitlines()[-3:]
     return web.json_response({**out, "start": ".venv/bin/python tools/live_session.py start"})
@@ -78,9 +84,11 @@ async def start(request):
     """Starts tools/live_session.py start in the background; GET /api/session then follows it."""
     same_origin(request)
     body = await request.json()
-    env, minutes = body.get("env"), body.get("minutes", 30)
+    env, minutes, gpu = body.get("env"), body.get("minutes", 30), body.get("gpu") or None
     if env not in ("cluster", "local") or type(minutes) is not int or not 1 <= minutes <= 120:
         raise web.HTTPBadRequest(text="env is cluster or local, minutes 1 to 120")
+    if gpu is not None and (env != "cluster" or type(gpu) is not str or not live_session.GPU_TYPE.fullmatch(gpu)):
+        raise web.HTTPBadRequest(text="gpu is a GPU type of the cluster (letters, digits, _ . -), for env cluster only")
     global starter
     st = await asyncio.to_thread(live_session.status)
     if st["state"] not in ("none", "ended") or (starter is not None and starter.poll() is None):
@@ -98,6 +106,7 @@ async def start(request):
             env,
             "--minutes",
             str(minutes),
+            *(["--gpu", gpu] if gpu else []),
         ],
         cwd=ROOT,
         stdin=subprocess.DEVNULL,

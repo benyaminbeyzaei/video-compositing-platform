@@ -342,6 +342,64 @@ def test_the_tier_from_runtimes_local_json_reaches_the_submit(session_dir, tmp_p
     assert live_session.read()["starter_pid"] == os.getpid() and "job" not in live_session.read()
 
 
+def test_a_gpu_type_reaches_the_submit_and_the_session(session_dir, tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    for d in ("live", "prep/normals", "tools"):
+        (root / d).mkdir(parents=True)
+    for f in ("prep/models.py", "prep/contract.py", "tools/make_sheet.py"):
+        (root / f).touch()
+    own = '{"cluster": {"ssh_host": "mlp", "sbatch": {"paid": ["--account=mine", "--gres=gpu:nvidia_l40s:1"]}}}'
+    (root / "runtimes.local.json").write_text(own)
+    monkeypatch.setattr(live_session, "ROOT", root)
+    calls = []
+
+    def helper(*a):
+        calls.append(a)
+        if a[0] == "submit":
+            raise SystemExit("submitted")
+
+    monkeypatch.setattr(live_session, "helper", helper)
+    with pytest.raises(SystemExit, match="submitted"):
+        live_session.start_cluster(20)  # none asked for: the tier's own options, untouched
+    assert calls[-1][3:] == ("--account=mine", "--gres=gpu:nvidia_l40s:1") and "gpu_type" not in live_session.read()
+    with pytest.raises(SystemExit, match="submitted"):
+        live_session.start_cluster(20, None, "a40")  # asked for: it replaces the tier's own GPU option
+    assert calls[-1][3:] == ("--account=mine", "--gres=gpu:a40:1") and live_session.read()["gpu_type"] == "a40"
+    for bad in ("a40; rm -rf ~", "$(id)", "-x", ""):
+        assert not live_session.GPU_TYPE.fullmatch(bad), bad
+    live_session.SESSION.unlink()  # the made-up start's record: start refuses while a session is there
+    with pytest.raises(SystemExit, match="--gpu"):
+        live_session.start(20, False, None, "a40; id")
+    with pytest.raises(SystemExit, match="--gpu"):
+        live_session.start(20, True, None, "a40")  # this machine has no GPU types to choose from
+
+
+def test_gpu_types_come_from_the_settings_or_the_cluster(tmp_path, monkeypatch):
+    listing = "gpu:nvidia_l40s:4(S:0-1),gpu:a40:2\n(null)\ngpu:nvidia_l40s:8\ngpu:2\n"
+    assert live_session.gpu_types(listing) == ["a40", "nvidia_l40s"] and live_session.gpu_types("") == []
+    monkeypatch.setattr(live_session, "ROOT", tmp_path)
+    monkeypatch.setattr(live_session, "checked", {})
+    asked = []
+
+    def run(argv, **k):
+        asked.append(argv[-1])
+        return types.SimpleNamespace(returncode=0, stdout="login01\n" + listing, stderr="")
+
+    monkeypatch.setattr(live_session.subprocess, "run", run)
+    (tmp_path / "runtimes.local.json").write_text('{"cluster": {"ssh_host": "mlp", "live_tier": "free"}}')
+    cluster = live_session.environments(fresh=True)[0]
+    assert (
+        cluster["ready"]
+        and cluster["detail"] == "Logged in: login01"
+        and cluster["gpu_types"] == ["a40", "nvidia_l40s"]
+    )
+    assert "sinfo -h -o %G -p ICF-Free" in asked[-1], asked  # the tier's partition only
+    (tmp_path / "runtimes.local.json").write_text('{"cluster": {"ssh_host": "mlp", "gpu_types": ["h100", "x; id"]}}')
+    assert live_session.environments()[0]["gpu_types"] == [
+        "h100"
+    ]  # the settings win; a name that is not one is dropped
+
+
 def test_a_start_that_dies_before_submitting_ends_with_its_reason(session_dir):
     live_session.write({"mode": "cluster", "minutes": 30, "submitted": time.time(), "starter_pid": os.getpid()})
     assert live_session.status()["state"] == "starting"

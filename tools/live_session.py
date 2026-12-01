@@ -1,20 +1,22 @@
 """A live session (live/README.md): live/server.py runs in an environment, the cluster (one batch job on a GPU, reached
 through an SSH port forward) or this machine, and the website's back end (tools/serve.py) talks to it.
 
-    .venv/bin/python tools/live_session.py start [--env cluster|local] [--minutes 30] [--bg <name>]
+    .venv/bin/python tools/live_session.py start [--env cluster|local] [--minutes 30] [--gpu <type>] [--bg <name>]
     .venv/bin/python tools/live_session.py status
     .venv/bin/python tools/live_session.py stop
     .venv/bin/python tools/live_session.py environments
 
 The cluster is described in runtimes.local.json (runtimes.example.json): "cluster": {"ssh_host", "dir", "run", "setup",
 "live_tier": "paid" or "free", "sbatch": {"paid": [sbatch options], "free": [...]}}. Everyone uses their own login: the
-ssh host is an alias in their own ~/.ssh/config, and nothing here ever sees a password. --env local runs the same
+ssh host is an alias in their own ~/.ssh/config, and nothing here ever sees a password. --gpu <type> asks the cluster for
+that kind of GPU (a Slurm name such as nvidia_l40s, gpu_types() lists them); without it the job takes any GPU the tier's
+options allow. --env local runs the same
 program on this machine ("local": {"python"} names the Python with torch, default prep/.venv/bin/python). --bg <name>
 (a background as in the page's bg= address) copies its files for the methods (copy_background). The session's facts go
 to data/live/session.json, its token to data/live/token (readable only by you); VC_LIVE_DIR moves both.
 """
 
-import argparse, json, os, platform, shutil, signal, socket, subprocess, sys, time, urllib.request
+import argparse, json, os, platform, re, shlex, shutil, signal, socket, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -84,6 +86,21 @@ def runtime():
     return conf
 
 
+GPU_TYPE = re.compile(
+    r"[A-Za-z0-9][A-Za-z0-9_.-]*"
+)  # a Slurm GPU type name; it goes into a shell command on the cluster
+
+
+def gres(options, gpu_type):
+    """The tier's sbatch options asking for one GPU of gpu_type: any --gres=gpu... of their own is replaced."""
+    return [o for o in options if not o.startswith("--gres=gpu")] + [f"--gres=gpu:{gpu_type}:1"]
+
+
+def gpu_types(sinfo):
+    """The GPU types in `sinfo -h -o %G`'s output (lines such as "gpu:nvidia_l40s:4(S:0-1),gpu:a40:2"), sorted."""
+    return sorted(set(re.findall(r"gpu:([A-Za-z0-9][A-Za-z0-9_.-]*):\d", sinfo)))
+
+
 def helper(cmd, *args):
     """The three things done on the cluster, over the user's own ssh login: run <shell command> on the login host;
     sync <folder> to the run's folder there; submit <script> [sbatch options] from the run's folder. Returns the output."""
@@ -137,7 +154,9 @@ checked = {}  # the cluster login's last check: {"at", "ok", "detail"}
 
 def environments(fresh=False):
     """Where a session can run: [{"id", "title", "ready", "detail", "fix"}]. The cluster is ready when its settings are
-    there and its ssh login answers; this machine always is. The login is asked at most once a minute while it answers
+    there and its ssh login answers; this machine always is. The cluster's entry also has "gpu_types", the kinds of GPU a
+    session may ask for: runtimes.local.json's "gpu_types" when it names them, else what the tier's partition lists
+    (sinfo, asked in the same ssh call as the login). The login is asked at most once a minute while it answers
     and once in ten minutes while it does not (a login host may lock out an address that keeps failing), or now with
     `fresh` (the page's "check again")."""
     try:
@@ -163,13 +182,18 @@ def environments(fresh=False):
     except RuntimeError as e:
         return [{**cluster, "detail": str(e), "fix": "cp runtimes.example.json runtimes.local.json"}, local]
     if fresh or time.time() - checked.get("at", 0) > (60 if checked.get("ok") else 600):
-        out = subprocess.run([*SSH, c["ssh_host"], "hostname"], capture_output=True, text=True)
+        part = next((o.split("=", 1)[1] for o in c["sbatch"][c["live_tier"]] if o.startswith("--partition=")), None)
+        sinfo = f"sinfo -h -o %G{f' -p {shlex.quote(part)}' if part else ''} 2>/dev/null"
+        out = subprocess.run([*SSH, c["ssh_host"], f"hostname; {sinfo}"], capture_output=True, text=True)
+        lines = out.stdout.strip().splitlines()
         checked.update(
             at=time.time(),
-            ok=out.returncode == 0,
-            detail=(out.stdout if out.returncode == 0 else out.stderr).strip().splitlines()[-1:],
+            ok=out.returncode == 0 and bool(lines),
+            detail=lines[:1] if out.returncode == 0 and lines else out.stderr.strip().splitlines()[-1:],
+            gpu_types=gpu_types("\n".join(lines[1:])),
         )
     cluster["title"] = f"Cluster ({c['ssh_host']}, {c['live_tier']} tier)"
+    cluster["gpu_types"] = [t for t in c.get("gpu_types", checked.get("gpu_types", [])) if GPU_TYPE.fullmatch(t)]
     if checked["ok"]:
         return [{**cluster, "ready": True, "detail": f"Logged in: {' '.join(checked['detail'])}"}, local]
     return [
@@ -342,7 +366,7 @@ def copy_background(name, dest):
     (dest / "background.json").write_text(json.dumps({"name": name, "source": source}))
 
 
-def start(minutes, local, bg=None):
+def start(minutes, local, bg=None, gpu_type=None):
     st = status()
     if st["state"] not in ("none", "ended"):
         sys.exit(
@@ -350,9 +374,11 @@ def start(minutes, local, bg=None):
         )
     if not 1 <= minutes <= 120:
         sys.exit("--minutes: 1 to 120")
+    if gpu_type and (local or not GPU_TYPE.fullmatch(gpu_type)):
+        sys.exit("--gpu: a GPU type of the cluster (letters, digits, _ . -), not with --env local")
     TOKEN.unlink(missing_ok=True)
     try:
-        connect(minutes, local, bg)
+        connect(minutes, local, bg, gpu_type)
     except (RuntimeError, OSError, subprocess.CalledProcessError) as e:  # the website shows the reason
         if (s := read()) and not s.get("ended"):
             if s.get("job"):
@@ -363,7 +389,7 @@ def start(minutes, local, bg=None):
         sys.exit(f"the start failed: {e}")
 
 
-def connect(minutes, local, bg):
+def connect(minutes, local, bg, gpu_type=None):
     if local:
         info_dir = LIVE / "local"
         shutil.rmtree(info_dir, ignore_errors=True)
@@ -399,7 +425,7 @@ def connect(minutes, local, bg):
         write_token((info_dir / "token").read_text())
         s.update(node=info["host"], port=info["port"], local_port=info["port"])
     else:
-        s = start_cluster(minutes, bg)
+        s = start_cluster(minutes, bg, gpu_type)
     s.update(started=time.time(), bg=bg)
     write(s)  # status and the website work out the time left from it, even if no answer comes below
     print(
@@ -419,10 +445,22 @@ def connect(minutes, local, bg):
     print(f"connected: {h['gpu']} on {s['node']}, {minutes} min (ends after {IDLE_S // 60} min without a browser)")
 
 
-def start_cluster(minutes, bg=None):
+def start_cluster(minutes, bg=None, gpu_type=None):
+    """gpu_type: the kind of GPU to ask for (GPU_TYPE); None takes whatever the tier's options give."""
     c = runtime()
     ssh_host, tier = c["ssh_host"], c["live_tier"]
-    write({"mode": "cluster", "tier": tier, "minutes": minutes, "submitted": time.time(), "starter_pid": os.getpid()})
+    asked = {"gpu_type": gpu_type} if gpu_type else {}  # kept in the session's facts, so a restart asks for the same
+    options = gres(c["sbatch"][tier], gpu_type) if gpu_type else c["sbatch"][tier]
+    write(
+        {
+            "mode": "cluster",
+            "tier": tier,
+            **asked,
+            "minutes": minutes,
+            "submitted": time.time(),
+            "starter_pid": os.getpid(),
+        }
+    )
     copy = LIVE / "run"  # the job's copy: the program, the normals stage's code and the clips' object frames
     shutil.rmtree(copy, ignore_errors=True)
     # symlinks stay links: live/compositor/source/data points at the models, which are on the cluster already (tools/setup.py)
@@ -442,12 +480,13 @@ def start_cluster(minutes, bg=None):
     if bg:  # live/session.sbatch passes data/live/background, from the copy's root
         copy_background(bg, copy / "data" / "live" / "background")
     helper("sync", str(copy))
-    job = helper("submit", "live/session.sbatch", f"--time={minutes}", *c["sbatch"][tier]).splitlines()[-1]
-    s = {"mode": "cluster", "tier": tier, "job": job, "minutes": minutes, "submitted": time.time(), "state": "queued"}
+    job = helper("submit", "live/session.sbatch", f"--time={minutes}", *options).splitlines()[-1]
+    s = {"mode": "cluster", "tier": tier, **asked, "job": job, "minutes": minutes, "submitted": time.time()}
+    s["state"] = "queued"
     write(s)
     # the website shows this line too (tools/serve.py keeps the output in start.log): the Ctrl+C hint is for a terminal only
     hint = " (Ctrl+C leaves it queued: status, stop)" if sys.stdout.isatty() else ""
-    print(f"job {job} submitted ({tier} tier); waiting for a GPU{hint}")
+    print(f"job {job} submitted ({tier} tier); waiting for {f'a {gpu_type} GPU' if gpu_type else 'a GPU'}{hint}")
     last = None
     while (js := job_state(job)) != "RUNNING":
         if js not in (None, "PENDING"):
@@ -513,13 +552,14 @@ def main():
         "--env", choices=("cluster", "local"), default="cluster", help="where the program runs (default cluster)"
     )
     a.add_argument("--local", action="store_true", help="the same as --env local")
+    a.add_argument("--gpu", help="the kind of GPU to ask the cluster for, such as nvidia_l40s (default: any)")
     a.add_argument("--bg", help="copy this background's files for the methods (a name as in the page's bg= address)")
     sub.add_parser("status")
     sub.add_parser("stop")
     sub.add_parser("environments")
     args = p.parse_args()
     if args.cmd == "start":
-        start(args.minutes, args.local or args.env == "local", args.bg)
+        start(args.minutes, args.local or args.env == "local", args.bg, args.gpu)
     elif args.cmd == "environments":
         for e in environments():
             print(

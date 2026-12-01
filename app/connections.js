@@ -6,7 +6,8 @@ import { live } from './live.js';
 
 let envs = null,
   busy = '',
-  timer = null;
+  timer = null,
+  gpuType = ''; // the kind of GPU to ask the cluster for; '' takes any (the view is redrawn often, so it is kept here)
 const MINUTES = [15, 30, 60, 120];
 const STATE = {
   none: 'No session.',
@@ -52,7 +53,7 @@ function sessionHtml() {
     live.state === 'connected'
       ? `${esc(live.gpu)}${live.node ? ` on ${esc(live.node)}` : ''}, ${live.minutes_left} min left${live.mode === 'cluster' ? `, job ${esc(live.job)}, ${esc(live.tier)} tier` : ''}`
       : live.job
-        ? `job ${esc(live.job)}`
+        ? `job ${esc(live.job)}${live.gpu_type ? `, asked for ${esc(live.gpu_type)}` : ''}`
         : '';
   return `<section class="section"><h2>Session</h2>
   <p class="session" data-state="${esc(live.state)}"><span class="dot" aria-hidden="true"></span><b>${esc(busy || STATE[live.state] || '')}</b> ${facts}</p>
@@ -76,8 +77,9 @@ function envHtml() {
     <p class="small"><span class="badge${e.ready ? '' : ' warn'}">${e.ready ? 'Ready' : 'Not ready'}</span> ${esc(e.detail)}</p>
     ${e.fix ? `<p class="small muted">In a terminal: <code>${esc(e.fix)}</code>, then <button type="button" class="link" id="recheck">check again</button>.</p>` : ''}
     <div class="buttons"><label class="field">Minutes<select data-minutes="${e.id}">${MINUTES.map(m => `<option${m === 30 ? ' selected' : ''}>${m}</option>`).join('')}</select></label>
+    ${e.gpu_types?.length ? `<label class="field">GPU type<select id="gpu-type"><option value="">Any</option>${e.gpu_types.map(t => `<option${t === gpuType ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>` : ''}
     <button type="button" class="primary" data-start="${e.id}"${e.ready && !off ? '' : ' disabled'}>Start a session</button></div>
-    ${e.id === 'cluster' ? '<p class="small muted">Uses one GPU of your allowance for that many minutes at most.</p>' : ''}</div>`,
+    ${e.id === 'cluster' ? `<p class="small muted">Uses one GPU of your allowance for that many minutes at most.${e.gpu_types?.length ? ' A named GPU type can mean a longer wait in the queue.' : ''}</p>` : ''}</div>`,
     )
     .join('')}</div>`;
 }
@@ -101,11 +103,15 @@ function draw(error = '') {
   main.querySelector('.connections').innerHTML = `${error ? `<p class="alert">${esc(error)}</p>` : ''}${sessionHtml()}
   <section class="section"><h2>Where to run</h2>${envHtml()}</section>${methodsHtml()}`;
   const minutes = id => +main.querySelector(`[data-minutes="${id}"]`).value;
+  const asked = env => (env === 'cluster' && gpuType ? { gpu: gpuType } : {});
+  main.querySelector('#gpu-type')?.addEventListener('change', e => (gpuType = e.target.value));
   main
     .querySelectorAll('[data-start]')
     .forEach(b =>
       b.addEventListener('click', () =>
-        act('Starting…', () => call('POST', { env: b.dataset.start, minutes: minutes(b.dataset.start) })),
+        act('Starting…', () =>
+          call('POST', { env: b.dataset.start, minutes: minutes(b.dataset.start), ...asked(b.dataset.start) }),
+        ),
       ),
     );
   main.querySelector('#stop')?.addEventListener('click', () => act('Stopping…', () => call('DELETE')));
@@ -113,8 +119,9 @@ function draw(error = '') {
     act('Restarting…', async () => {
       const env = live.mode,
         m = live.minutes ?? 30;
+      const gpu = live.gpu_type ? { gpu: live.gpu_type } : {}; // the same kind of GPU as the session being restarted
       await call('DELETE');
-      await call('POST', { env, minutes: m });
+      await call('POST', { env, minutes: m, ...gpu });
     }),
   );
   main.querySelector('#recheck')?.addEventListener('click', () => loadEnvs(true));

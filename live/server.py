@@ -149,6 +149,10 @@ class Live:
         """First a separate process preloads, so the files come into the OS cache: torch's libraries are gigabytes on the
         cluster's network disk, and loading them here directly holds Python's lock for minutes (no answers meanwhile).
         Then the same here, from the cache, in seconds."""
+        for f in sorted(METHODS.glob("[a-z]*.py")):  # /health says "loading" from the start, not "ready" until its turn
+            m = load_method(f.stem)
+            if hasattr(m, "preload") and not (hasattr(m, "check") and m.check()):
+                self.loaded[f.stem] = {"state": "loading", "detail": "reading its files from the disk"}
         p = await asyncio.create_subprocess_exec(sys.executable, __file__, "--preload-only")
         await p.wait()
         await asyncio.to_thread(self.preload, "in the program", self.loaded)
