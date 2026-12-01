@@ -10,8 +10,8 @@ Usage (from the checkout root, with the cluster helper .ai/bin/cluster.sh of the
   prep/.venv/bin/python tools/cluster_batch.py collect <folder> [--replace]   new outputs and model outputs into data/store
 then prep/run.py --config <config> --background <background> runs the local stages and makes the run as usual.
 --runtime and --force are prep/run.py's (give run.py the same --runtime afterwards; a forced object stage is left
-out for a run without an object). A stage that several runs share is
-made by the first run that needs it, in the order the job runs them, also when it is forced. A forced stage is already
+out for a run without an object). A stage that several runs share is made by the first run of the job that gets
+to it, also when it is forced; the later runs find it there. A forced stage is already
 in the store, so collect needs --replace to put the new output and its record in the old one's place."""
 import json, os, shutil, subprocess, sys, time
 
@@ -45,12 +45,6 @@ def build(folder, specs, runtime=None, force=()):
             print(f"{spec}: no cluster stage to run (all in the store)")
         manifest += [[config, spec, p[0]] for p in plans[n:]]
     shutil.rmtree(f"{folder}/dry")
-    order, made = [], set()  # a stage two runs share: only in the job that runs first
-    in_order(manifest, lambda *m: order.append(m) or True)
-    for _, _, name in order:
-        tasks = [t for t in json.load(open(f"{folder}/jobs/{name}.json")) if t["out"] not in made]
-        made |= {t["out"] for t in tasks}
-        json.dump(tasks, open(f"{folder}/jobs/{name}.json", "w"), indent=1)
     obj = json.load(open(f"{run.RUNS}/depthpro-dav2/park-v1-obj/run.json"))["keys"]  # the smoke test: depthpro-dav2's normals again
     rec = json.load(open(f"{run.STORE}/normals/{obj['normals']}/stage.json"))
     smoke = [{"stage": "normals", "entry": {"method": rec["method"], "params": rec["params"], "runtime": "cluster"},
@@ -68,7 +62,7 @@ def build(folder, specs, runtime=None, force=()):
     json.dump(manifest, open(f"{folder}/jobs/manifest.json", "w"), indent=1)
     for config, spec, name in manifest:
         stages = [t["stage"] for t in json.load(open(f"{folder}/jobs/{name}.json"))]
-        print(f"{spec}: job file {name} with {', '.join(stages) or 'nothing of its own (shared with earlier runs)'}")
+        print(f"{spec}: job file {name} with {', '.join(stages)}")
 
 
 def smoke():
@@ -111,6 +105,11 @@ def in_order(manifest, one):
     return results
 
 
+def not_made(tasks):
+    """The tasks whose output is not there yet: an earlier run of this job made the others (a stage two runs share)."""
+    return [t for t in tasks if not os.path.exists(t["out"])]
+
+
 def job():
     """On the node: the smoke test (it ends the job when it fails), then the runs of jobs/manifest.json in_order."""
     os.chdir(ROOT)
@@ -124,7 +123,8 @@ def job():
 
     def one(config, spec, name):
         t = time.time()
-        ok = subprocess.run([sys.executable, "prep/run.py", "--job", f"jobs/{name}.json"]).returncode == 0
+        json.dump(not_made(json.load(open(f"jobs/{name}.json"))), open(f"jobs/{name}.todo.json", "w"))
+        ok = subprocess.run([sys.executable, "prep/run.py", "--job", f"jobs/{name}.todo.json"]).returncode == 0
         print(f"RUN {spec}: {'passed' if ok else 'failed'} in {time.time() - t:.0f} s")
         return ok
 

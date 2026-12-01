@@ -2,7 +2,7 @@
 import json
 import os
 
-from cluster_batch import build_args, collect, in_order
+from cluster_batch import build_args, collect, in_order, not_made
 
 
 def test_a_failed_first_run_skips_the_rest_of_its_config_only():
@@ -39,6 +39,12 @@ def test_collect_replaces_a_forced_output_when_asked(tmp_path):
     collect(str(src), str(store), replace=True)
     assert json.loads((store / "camera" / "old" / "stage.json").read_text()) == "gpu"
     assert (store / "models" / "m.npz").read_text() == "laptop"
+
+
+def test_a_stage_an_earlier_run_made_is_not_made_again(tmp_path):
+    (tmp_path / "plate").mkdir()
+    tasks = [{"stage": "plate", "out": str(tmp_path / "plate")}, {"stage": "camera", "out": str(tmp_path / "camera")}]
+    assert not_made(tasks) == tasks[1:]
 
 
 def test_build_args():
