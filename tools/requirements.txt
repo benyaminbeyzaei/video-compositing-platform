@@ -1,5 +1,3 @@
-numpy
-pillow
 pytest
 OpenEXR
-aiohttp
+-r compositor-web-requirements.txt

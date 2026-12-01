@@ -439,7 +439,9 @@ function route() {
   } else if (view === 'configs') renderConfigs(main, a);
   else if (!catalog) {
     main.innerHTML = `<div class="empty">${intro('No catalogue yet', `The studio reads <code>data/catalog/catalog.json</code>, which could not
-      be loaded (${esc(catalogError)}). From the repository root, build it and reload this page:`, commandBox('.venv/bin/python tools/build_catalog.py'))}</div>`;
+      be loaded (${esc(catalogError)}).`, `<div class="buttons"><a class="button primary" href="#stage/${ICF_CONFIG.name}">Open ICF compositor</a></div>
+      <p class="small muted">For prepared clips, build the catalogue from the repository root and reload this page.</p>
+      ${commandBox('.venv/bin/python tools/build_catalog.py')}`)}</div>`;
   } else if (view === 'process') renderProcess(a, b);
   else renderLibrary();
   if (view === 'configs' && a) return;  // renderConfigs scrolls to the opened card

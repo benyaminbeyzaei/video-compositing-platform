@@ -82,6 +82,55 @@ PY
 
 exec 9>"$worker/.bootstrap.lock"
 flock 9
+if [[ $use_joint == 1 ]]; then
+    "$python" -P - "$source/data/heads/shared/runs/dinov3_20261127/assets/vitb" <<'PY'
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+
+
+revision = '5931719e67bbdb9737e363e781fb0c67687896bc'
+hashes = {
+    'config.json': '3c9cc418f4622fd6d5587fd142b6f3cba0ba6a69f67ced907d8b7f26118451ec',
+    'model.safetensors': '9a21ac3df0c63839d62612dda6f454d816c25611cc7a52966ed5a5a94921dc8b',
+}
+destination = Path(sys.argv[1])
+override = os.environ.get('VC_COMPOSITOR_DINO_MODEL_DIR')
+
+
+def valid(path, expected):
+    if not path.is_file():
+        return False
+    with path.open('rb') as handle:
+        return hashlib.file_digest(handle, 'sha256').hexdigest() == expected
+
+
+missing = {name: digest for name, digest in hashes.items() if not valid(destination / name, digest)}
+if missing:
+    if not override:
+        sys.exit(
+            f'DINOv3 snapshot files missing or corrupt: {", ".join(missing)}. '
+            'Run git lfs pull in the platform checkout and rebuild the worker archive, '
+            f'or set VC_COMPOSITOR_DINO_MODEL_DIR to a local snapshot of revision {revision}.'
+        )
+    destination.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='.bootstrap-', dir=destination) as temp:
+        for name, digest in missing.items():
+            source = Path(override) / name
+            if not source.is_file():
+                sys.exit(f'Missing {source}. Supply both DINOv3 snapshot files for revision {revision}.')
+            staged = Path(temp) / name
+            shutil.copyfile(source, staged)
+            if not valid(staged, digest):
+                sys.exit(f'DINOv3 SHA-256 mismatch for {source}. Expected {digest}.')
+        for name in missing:
+            (Path(temp) / name).replace(destination / name)
+PY
+fi
+
 probe=$source/data/vjepa21_probe
 mkdir -p "$probe/src" "$probe/ckpt"
 stage=$(mktemp -d "$probe/.bootstrap.XXXXXXXX")
@@ -137,61 +186,10 @@ fi
 "${pip[@]}" install --no-compile --only-binary=:all: --index-url https://pypi.org/simple -r "$requirements"
 "${pip[@]}" check
 
-if [[ $use_joint == 1 ]]; then
-    "$venv/bin/python" -P - "$source/data/heads/shared/runs/dinov3_20261127/assets/vitb" <<'PY'
-import hashlib
-import os
-from pathlib import Path
-import shutil
-import sys
-from tempfile import TemporaryDirectory
-
-from huggingface_hub import hf_hub_download
-from huggingface_hub.errors import GatedRepoError, LocalTokenNotFoundError
-
-repo = 'facebook/dinov3-vitb16-pretrain-lvd1689m'
-revision = '5931719e67bbdb9737e363e781fb0c67687896bc'
-hashes = {
-    'config.json': '3c9cc418f4622fd6d5587fd142b6f3cba0ba6a69f67ced907d8b7f26118451ec',
-    'model.safetensors': '9a21ac3df0c63839d62612dda6f454d816c25611cc7a52966ed5a5a94921dc8b',
-}
-destination = Path(sys.argv[1])
-override = os.environ.get('VC_COMPOSITOR_DINO_MODEL_DIR')
-
-
-def valid(path, expected):
-    if not path.is_file():
-        return False
-    with path.open('rb') as handle:
-        return hashlib.file_digest(handle, 'sha256').hexdigest() == expected
-
-
-missing = {name: digest for name, digest in hashes.items() if not valid(destination / name, digest)}
-if missing:
-    destination.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix='.bootstrap-', dir=destination) as temp:
-        for name, digest in missing.items():
-            if override:
-                source = Path(override) / name
-                if not source.is_file():
-                    sys.exit(f'Missing {source}. Supply both DINOv3 snapshot files.')
-            else:
-                try:
-                    source = Path(hf_hub_download(repo, name, revision=revision, token=True))
-                except (GatedRepoError, LocalTokenNotFoundError):
-                    sys.exit(f'DINOv3 access is required for {repo}. Use an authorized Hugging Face login '
-                             'or set VC_COMPOSITOR_DINO_MODEL_DIR to the pinned local snapshot.')
-            staged = Path(temp) / name
-            shutil.copyfile(source, staged)
-            if not valid(staged, digest):
-                sys.exit(f'DINOv3 SHA-256 mismatch for {source}. Expected {digest}.')
-        for name in missing:
-            (Path(temp) / name).replace(destination / name)
-PY
-fi
-
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$source:$encoder_code:$source/compositor/vjepa/shims" \
-    "$venv/bin/python" -P - <<'PY'
+    "$venv/bin/python" -P - "$use_joint" <<'PY'
+import sys
+
 import aiohttp
 import cv2
 import numpy
@@ -199,6 +197,10 @@ import torch
 from PIL import Image
 from app.vjepa_2_1.models import vision_transformer
 from compositor import shared_heads, stream
+
+if sys.argv[1] == '1':
+    from transformers import DINOv3ViTModel
+    from compositor import joint_demo
 PY
 
 printf 'Compositor ready. Python: %s\n' "$venv/bin/python"

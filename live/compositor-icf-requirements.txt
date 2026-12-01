@@ -4,3 +4,8 @@ numpy==2.4.2
 opencv-python-headless==4.11.0.86
 Pillow==11.1.0
 transformers==4.57.3
+# Model-loading dependencies from the verified Python 3.12 ICF worker.
+huggingface-hub==0.36.2
+hf-xet==1.8.0
+safetensors==0.8.0
+tokenizers==0.22.2

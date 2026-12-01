@@ -9,10 +9,28 @@ if [[ $# -ne 1 ]]; then
 fi
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+demo=$root/icf_demo
+dino_dir=encoders/dinov3-vitb16
+dino_files=(config.json model.safetensors LICENSE.md)
+lfs_pointer='version https://git-lfs.github.com/spec/v1'
+for file in "${dino_files[@]}"; do
+    relative=$dino_dir/$file
+    path=$demo/$relative
+    if [[ ! -f $path || ! -s $path || -L $path ]] ||
+       cmp -s <(head -c "${#lfs_pointer}" "$path") <(printf '%s' "$lfs_pointer"); then
+        echo "Missing or unhydrated DINOv3 file: $relative. Run git lfs pull from the platform checkout." >&2
+        exit 1
+    fi
+    if ! awk -v name="$relative" '$2 == name && length($1) == 64 && $1 !~ /[^0-9a-f]/ { count++ }
+        END { exit count != 1 }' "$demo/SHA256SUMS"; then
+        echo "Missing or invalid SHA256SUMS entry for $relative." >&2
+        exit 1
+    fi
+done
 if command -v sha256sum > /dev/null; then
-    (cd "$root/icf_demo" && sha256sum -c SHA256SUMS)
+    (cd "$demo" && sha256sum -c SHA256SUMS)
 else
-    (cd "$root/icf_demo" && shasum -a 256 -c SHA256SUMS)
+    (cd "$demo" && shasum -a 256 -c SHA256SUMS)
 fi
 mkdir -p -- "$1"
 output=$(cd -- "$1" && pwd)
@@ -40,7 +58,12 @@ head_checkpoints=(camera/checkpoints/camera.pt occlusion/checkpoints/expanded_oc
 for checkpoint in "${head_checkpoints[@]}"; do
     target=$worker/source/data/heads/$checkpoint
     mkdir -p -- "${target%/*}"
-    cp -- "$root/icf_demo/assets/${checkpoint##*/}" "$target"
+    cp -- "$demo/assets/${checkpoint##*/}" "$target"
+done
+dino_target=$worker/source/data/heads/shared/runs/dinov3_20261127/assets/vitb
+mkdir -p -- "$dino_target"
+for file in "${dino_files[@]}"; do
+    cp -- "$demo/$dino_dir/$file" "$dino_target/"
 done
 
 # Copy tracked source and media, excluding local build outputs and model caches.

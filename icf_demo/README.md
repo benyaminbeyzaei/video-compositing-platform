@@ -2,12 +2,13 @@
 
 The bundled clips and presenter-camera preset use the 1280×720 joint compositor. Single-frame V-JEPA supplies the fresh 192×2 camera estimate, occlusion context and epoch-25 joint sun/HDR. The worker places the cutout and resolves its visible matte. DINOv3-B encodes the rough composite for the shared depth, normals and materials decoder. The renderer casts the fast ground shadow, relights the cutout and blends the output.
 
-The renderer combines the existing source snapshot from video-compositing commit `fa60523f0b0b2158a4e768a8fc2543c766f22206` with the joint inference code. Bootstrap verifies and stages the frozen V-JEPA and DINOv3-B encoder assets. [ICF setup](../docs/ICF_COMPOSITOR.md)
+The renderer combines the existing source snapshot from video-compositing commit `fa60523f0b0b2158a4e768a8fc2543c766f22206` with the joint inference code. Git LFS supplies the DINOv3-B snapshot for packaging. Bootstrap verifies both frozen encoders and downloads the public V-JEPA asset. [ICF setup](../docs/ICF_COMPOSITOR.md)
 
 ## Asset provenance
 
 | File | Project source |
 | --- | --- |
+| `encoders/dinov3-vitb16/` | Meta DINOv3 ViT-B/16, frozen snapshot revision `5931719e67bbdb9737e363e781fb0c67687896bc`. [Upstream snapshot](https://huggingface.co/facebook/dinov3-vitb16-pretrain-lvd1689m/tree/5931719e67bbdb9737e363e781fb0c67687896bc) · [DINOv3 licence](encoders/dinov3-vitb16/LICENSE.md) |
 | `assets/fresh_192x2_720p.pt` | `data/heads/camera/runs/arch_sweep_20261130/control_192x2/best.pt`, epoch 10 EMA, 929,860 parameters, SHA-256 prefix `37857d88c017` |
 | `assets/jepa_sun_hdr_720p.pt` | `data/heads/lighting/checkpoints/jepa_sun_hdr_720p.pt`, joint sun/HDR epoch 25 |
 | `assets/separate_compositor_720p_1x1_icf_e15.pt` | `data/heads/shared/checkpoints/separate_compositor_720p_1x1_icf_e15.pt`, used for the epoch-15 occlusion head |

@@ -220,6 +220,11 @@ try {
   await waitUntil(() => session.closed, 'Leaving the Stage did not close the socket');
   await page.keyboard.up('w');
   assert.equal(await screen.count(), 0);
+  const libraryDemo = page.getByRole('link', { name: 'Open ICF compositor', exact: true });
+  await libraryDemo.waitFor();
+  assert.equal(await libraryDemo.getAttribute('href'), '#stage/icf', 'The catalogue-free Library links directly to the demo');
+  assert.ok(await page.getByText('.venv/bin/python tools/build_catalog.py', { exact: true }).isVisible(),
+    'The catalogue-free Library retains the prepared setup command');
 
   prepared = true;
   await page.goto(preparedStage);
