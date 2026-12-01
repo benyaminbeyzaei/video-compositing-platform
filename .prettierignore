@@ -1,0 +1,7 @@
+# Files Prettier leaves alone (it also skips everything in .gitignore).
+# Written by tools, or frozen once merged:
+package-lock.json
+results/
+bench/
+web/clips/
+tools/starter.json
