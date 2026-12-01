@@ -10,7 +10,7 @@ const scenes = presets.map((preset, index) => ({ ...preset, default_actor: actor
   requires_selection: preset.id === 'camera' }));
 const cameraScenes = scenes.map(scene => scene.id === 'camera' ? { ...scene, browser_camera: true } : scene);
 
-function setup(t, { href = 'http://localhost/app/', camera } = {}) {
+function setup(t, { href = 'http://localhost/app/', camera, clock } = {}) {
   const sockets = [], painted = [], decoded = [], frames = [], statuses = [], notices = [], actorLists = [], timers = new Set();
   const canvas = { width: 1280, height: 720, dataset: {},
     getContext: () => ({ drawImage: bitmap => painted.push(bitmap.frame), clearRect() {} }),
@@ -23,8 +23,8 @@ function setup(t, { href = 'http://localhost/app/', camera } = {}) {
     constructor() { super(); sockets.push(this); }
     send(message) { this.sent.push(typeof message === 'string' ? JSON.parse(message) : message); }
     receive(message) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) })); }
-    packet(frame) {
-      const bytes = Buffer.concat([Buffer.from(`${JSON.stringify({ frame, placed: true })}\n`), Uint8Array.of(frame)]);
+    packet(frame, fields = {}) {
+      const bytes = Buffer.concat([Buffer.from(`${JSON.stringify({ frame, placed: true, ...fields })}\n`), Uint8Array.of(frame)]);
       this.dispatchEvent(new MessageEvent('message', { data: bytes }));
     }
     close() { this.readyState = 3; this.dispatchEvent(new Event('close')); }
@@ -41,6 +41,7 @@ function setup(t, { href = 'http://localhost/app/', camera } = {}) {
   for (const [key, value] of Object.entries({ WebSocket: Socket, location: { href },
     createImageBitmap: bitmap, setInterval: callback => { timers.add(callback); return callback; },
     clearInterval: callback => timers.delete(callback),
+    ...(clock && { performance: { timeOrigin: clock.origin, now: () => clock.now } }),
     ...(camera && { navigator: { mediaDevices: { getUserMedia: camera.getUserMedia } }, MediaRecorder: camera.Recorder }) })) {
     const before = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { configurable: true, value });
@@ -84,6 +85,102 @@ function fakeCamera() {
   }
   return { requests, recordings, getUserMedia, Recorder };
 }
+
+test('timed workers sample the clock, ignore stale pongs, and reset frame rates on scene change', async t => {
+  const clock = { origin: 10_000, now: 0 };
+  const { client, sockets, frames, decoded, timers } = setup(t, { clock });
+  const tick = () => { for (const callback of timers) callback(); };
+  client.connect();
+  const [socket] = sockets;
+  socket.ready('fixed', presets, { timing_sync: true });
+  const pings = () => socket.sent.filter(message => message.type === 'ping').map(message => message.t);
+  assert.deepEqual(pings(), [10_000], 'The initial ping uses the browser epoch');
+  socket.loading();
+  socket.hello('fixed');
+  clock.now = 20;
+  socket.receive({ type: 'pong', t: 9_999, worker_ms: 9000 });
+  clock.now = 23;
+  socket.packet(1, { captured: 8_980, rendered: 8_998, sent: 9_002, produced: 3 });
+  await settle();
+  clock.now = 25;
+  decoded.shift().finish();
+  await settle();
+  assert.equal(frames.at(-1).metrics.delay.total, null);
+  assert.equal(frames.at(-1).metrics.rtt, null);
+  assert.equal(frames.at(-1).metrics.delay.browser, 2);
+
+  clock.now = 40;
+  socket.receive({ type: 'pong', t: 10_000, worker_ms: 9_020 });
+  clock.now = 60;
+  socket.packet(2, { captured: 9_004, decoded: 9_009, started: 9_015, finished: 9_041,
+    rendered: 9_043, sent: 9_048, produced: 7 });
+  await settle();
+  clock.now = 64;
+  decoded.shift().finish();
+  await settle();
+  assert.deepEqual(frames.at(-1).metrics.delay,
+    { total: 60, worker: 39, decode: 5, queue: 6, render: 26, encode: 7, relay: 12, browser: 4 });
+  assert.equal(frames.at(-1).metrics.rtt, 40);
+  assert.ok(frames.at(-1).metrics.throughput.renderedFps > frames.at(-1).metrics.throughput.receivedFps);
+  assert.ok(frames.at(-1).metrics.throughput.mbps > 0);
+
+  client.selectPreset('tracked');
+  socket.loading();
+  socket.hello('tracked');
+  clock.now = 130;
+  socket.packet(3, { captured: 9_101, rendered: 9_115, sent: 9_120, produced: 1 });
+  await settle();
+  clock.now = 133;
+  decoded.shift().finish();
+  await settle();
+  assert.equal(frames.at(-1).metrics.delay.total, 32, 'Scene changes keep the clock on this socket');
+  assert.deepEqual(frames.at(-1).metrics.throughput, { renderedFps: null, receivedFps: null, mbps: null });
+
+  clock.now = 1_990;
+  tick();
+  clock.now = 2_000;
+  tick();
+  clock.now = 4_100;
+  tick();
+  assert.deepEqual(pings(), [10_000, 12_000], 'The client keeps a slow ping pending');
+  clock.now = 12_000;
+  tick();
+  assert.deepEqual(pings(), [10_000, 12_000, 22_000], 'The client retries an expired ping');
+  client.disconnect();
+  client.connect();
+  sockets[1].ready('tracked', presets, { timing_sync: true });
+  sockets[1].loading();
+  sockets[1].hello('tracked');
+  clock.now = 12_060;
+  sockets[1].packet(1, { captured: 21_040, rendered: 21_055, sent: 21_059, produced: 1 });
+  await settle();
+  decoded.shift().finish();
+  await settle();
+  assert.equal(frames.at(-1).metrics.delay.total, null, 'Reconnects need a new clock measurement');
+  client.destroy();
+  assert.equal(timers.size, 0);
+});
+
+test('legacy frame timing provides partial metrics without sending pings', async t => {
+  const clock = { origin: 5000, now: 0 };
+  const { client, sockets, frames, decoded, timers } = setup(t, { clock });
+  client.connect();
+  const [socket] = sockets;
+  socket.ready('fixed');
+  socket.loading();
+  socket.hello('fixed');
+  socket.packet(1, { captured: 1200, rendered: 1240, sent: 1250 });
+  await settle();
+  clock.now = 8;
+  decoded.shift().finish();
+  await settle();
+  assert.deepEqual(frames.at(-1).metrics.delay,
+    { total: null, worker: 40, decode: null, queue: null, render: null, encode: 10, relay: null, browser: 8 });
+  clock.now = 2000;
+  for (const callback of timers) callback();
+  assert.deepEqual(socket.sent, [{ type: 'open', preset: 'fixed' }]);
+  client.destroy();
+});
 
 test('implicit connections follow the active scene and legacy workers offer a default actor', t => {
   const { client, sockets, timers, actorLists } = setup(t);

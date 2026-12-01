@@ -394,7 +394,7 @@ class Session:
             t = message.get('t')
             if set(message) != {'type', 't'} or not finite_number(t) or abs(t) > MAX_INT:
                 raise ValueError('Ping requires a timestamp')
-            await timed(self.ws.send_json({'type': 'pong', 't': t}))
+            await timed(self.ws.send_json({'type': 'pong', 't': t, 'worker_ms': time.time_ns() // 1_000_000}))
             return
         if not self.ready:
             return
@@ -579,7 +579,7 @@ class Worker:
         for offered in presets:
             if self.accepts_browser_camera(self.presets[offered['id']]):
                 offered['browser_camera'] = True
-        ready = {'type': 'ready', 'protocol': PROTOCOL, 'actor_resize': True, 'default_preset': self.default,
+        ready = {'type': 'ready', 'protocol': PROTOCOL, 'actor_resize': True, 'timing_sync': True, 'default_preset': self.default,
                  'active_preset': self.active_preset, 'presets': presets}
         if self.actors is not None:
             for offered in presets:

@@ -1,5 +1,6 @@
 import { imagePoint, readFrame } from './protocol.js';
 import { recordBrowserCamera, requestBrowserCamera, stopCameraTracks } from './browser-camera.js';
+import { createStreamMetrics } from './metrics.js';
 
 const movement = new Map([
   ['KeyW', 'KeyW'], ['KeyA', 'KeyA'], ['KeyS', 'KeyS'], ['KeyD', 'KeyD'],
@@ -8,6 +9,9 @@ const movement = new Map([
 const defaultActor = { id: '', label: 'Default actor' };
 const choices = list => new Map(list.filter(item => typeof item?.id === 'string' && item.id && typeof item.label === 'string')
   .map(item => [item.id, item]));
+const browserTime = () => performance.timeOrigin + performance.now();
+const TIMING_INTERVAL_MS = 2000;
+const TIMING_TIMEOUT_MS = 10000;
 
 export function createCompositorClient({ canvas, onStatus, onPresets, onActors, onPreset, onFrame, onHeld, onInputError }) {
   const context = canvas.getContext('2d', { alpha: false });
@@ -26,6 +30,17 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
     if (session !== current || current.socket.readyState !== WebSocket.OPEN) return false;
     current.socket.send(JSON.stringify(message));
     return true;
+  }
+
+  function sampleClock(current) {
+    if (!current.timingSync) return;
+    const t = browserTime();
+    if (t - current.lastPing < TIMING_INTERVAL_MS) return;
+    if (current.pendingPing !== null && t - current.pendingPing < TIMING_TIMEOUT_MS) return;
+    if (send(current, { type: 'ping', t })) {
+      current.lastPing = t;
+      current.pendingPing = t;
+    }
   }
 
   function sendKeys() {
@@ -207,6 +222,8 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
         if (message.protocol !== 1) throw new Error('The compositor and Stage use different protocol versions.');
         if (!Array.isArray(message.presets)) throw new Error('The compositor did not provide a scene list.');
         current.actorResize = message.actor_resize === true;
+        current.timingSync = message.timing_sync === true;
+        if (current.timingSync) current.metrics = createStreamMetrics();
         current.presets = choices(message.presets);
         if (!current.presets.size) throw new Error('The compositor has no scenes configured.');
         if (message.actors !== undefined) {
@@ -227,6 +244,15 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
         onPresets?.([...current.presets.values()], scene);
         onActors?.(current.actors ? [...current.actors.values()] : [defaultActor], actor);
         if (session === current && !current.requested) choose(current, current.selected);
+        sampleClock(current);
+        break;
+      }
+      case 'pong': {
+        if (current.timingSync && Number.isFinite(message.t) && message.t === current.pendingPing &&
+            Number.isFinite(message.worker_ms)) {
+          current.pendingPing = null;
+          current.metrics.notePong(message.t, message.worker_ms, browserTime());
+        }
         break;
       }
       case 'loading':
@@ -262,6 +288,8 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
         if (![width, height].every(n => Number.isSafeInteger(n) && n > 0 && n <= 4096)) {
           throw new Error('The compositor reported an invalid picture size.');
         }
+        if (current.timingSync) current.metrics.reset();
+        else current.metrics = null;
         current.size = { width, height };
         status('loading', 'Waiting for the first frame…');
         break;
@@ -282,7 +310,7 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
     }
   }
 
-  function paint(current, head, bitmap) {
+  function paint(current, head, bitmap, receivedMs) {
     if (bitmap.width !== current.size.width || bitmap.height !== current.size.height) {
       throw new Error('The compositor returned a picture with a different size.');
     }
@@ -307,7 +335,10 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
         current.sampleStart = now;
       }
     }
-    if (session === current && current.shownFrame === head.frame) onFrame?.({ ...head, fps: current.fps });
+    if (session === current && current.shownFrame === head.frame) {
+      const metrics = current.metrics?.paint(head, receivedMs, performance.timeOrigin + now);
+      onFrame?.({ ...head, fps: current.fps, ...(metrics ? { metrics } : {}) });
+    }
   }
 
   // Decode one JPEG at a time. Keep only the newest arrival while decoding.
@@ -315,12 +346,12 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
     if (current.drawing) return;
     current.drawing = true;
     while (session === current && current.pendingFrame) {
-      const { head, jpeg, generation } = current.pendingFrame;
+      const { head, jpeg, generation, receivedMs } = current.pendingFrame;
       current.pendingFrame = null;
       let bitmap;
       try {
         bitmap = await createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' }));
-        if (session === current && generation === current.generation) paint(current, head, bitmap);
+        if (session === current && generation === current.generation) paint(current, head, bitmap, receivedMs);
       } catch (error) {
         if (session === current && generation === current.generation) close('error', `Could not display a frame. ${error.message}`);
       } finally {
@@ -345,7 +376,8 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
     }
     const current = { socket, presets: null, actors: null, camera: null, actorResize: false, selected: null, requested: null,
       sceneConsent: null, actorConsent: null, waitingForConsent: false, size: null, seq: 0, generation: 0, opensWaiting: 0,
-      shownFrame: null, receivedFrame: -1, pendingFrame: null, drawing: false };
+      shownFrame: null, receivedFrame: -1, pendingFrame: null, drawing: false,
+      timingSync: false, metrics: null, lastPing: -Infinity, pendingPing: null };
     session = current;
     socket.binaryType = 'arraybuffer';
     socket.addEventListener('open', () => {
@@ -357,10 +389,14 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
         if (typeof event.data === 'string') {
           applyMessage(current, JSON.parse(event.data));
         } else if (current.size) {
+          const receivedMs = browserTime();
           const frame = readFrame(event.data);
           if (frame.head.frame <= current.receivedFrame) return;
           current.receivedFrame = frame.head.frame;
-          current.pendingFrame = { ...frame, generation: current.generation };
+          const { captured, rendered, sent } = frame.head;
+          if (!current.metrics && [captured, rendered, sent].every(Number.isFinite)) current.metrics = createStreamMetrics();
+          current.metrics?.receive(frame.head, event.data.byteLength, receivedMs);
+          current.pendingFrame = { ...frame, generation: current.generation, receivedMs };
           drawPending(current);
         }
       } catch (error) {
@@ -375,7 +411,9 @@ export function createCompositorClient({ canvas, onStatus, onPresets, onActors, 
     });
     // The worker releases controls when these updates stop arriving.
     current.renewKeys = setInterval(() => {
-      if (session === current && held.size) sendKeys();
+      if (session !== current) return;
+      if (held.size) sendKeys();
+      sampleClock(current);
     }, 250);
     status('connecting', 'Connecting to the platform relay…');
   }

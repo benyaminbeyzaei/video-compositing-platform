@@ -146,6 +146,12 @@ For the browser smoke test, disconnect any browser using the worker, then run `n
 
 Ctrl+C in the relay terminal detaches the worker. Ctrl+C in the web terminal stops the site. The worker can keep rendering after either action or when you close the browser. Use `scancel JOB_ID` from your ICF shell to stop that worker before its Slurm time limit.
 
+## Read Stage timing
+
+Beside the display FPS, Stage shows the delay from input at the worker to drawing the frame on the browser canvas. The breakdown shows input decode time, the wait before rendering, rendering, JPEG encoding and worker output queue time, estimated transit through the relay, and the browser's wait, decode, and draw time. Stage estimates the clock offset with repeated round-trip pings to the worker, so the transit and total are approximate. Presenter camera capture and upload happen before the worker's input timestamp. For recorded clips, the input timer starts when the decoded frame arrives.
+
+Throughput shows worker frames rendered, frames received, frames drawn, and incoming video payload in Mb/s. Rates use roughly one second of activity. The browser and worker can skip pending frames to keep playback current, so the rendered, received, and drawn rates can differ. Stage shows the timing fields available from the connected worker.
+
 ## Use a different renderer
 
 The same Slurm template accepts your own renderer checkout, preset file and absolute Python executable or wrapper as its last three arguments. Your renderer release provides its matching model weights and dependencies. [Source project's staging example](../tools/stage_icf_compositor.sh)

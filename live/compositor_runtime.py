@@ -150,20 +150,29 @@ class Output:
         self.clock_offset = time.time() - time.perf_counter()
         self.condition = threading.Condition()
         self.latest = None
+        self.produced = 0
         self.closed = False
         self.thread = threading.Thread(target=self.send, daemon=True)
         self.thread.start()
 
     def publish(self, item):
         rendered = time.time_ns() // 1_000_000
-        captured = int((item['t_input'] + self.clock_offset) * 1000) if 't_input' in item else rendered
+        captured = self.epoch_ms(item['t_input']) if 't_input' in item else rendered
         epoch, seq = self.controls.acknowledged()
         with self.condition:
+            self.produced += 1
             metadata = {'source_frame': item['n_bg'], 'input_seq': seq, 'input_epoch': epoch,
-                        'captured': captured, 'rendered': rendered, 'placed': bool(item.get('placed', True)),
+                        'captured': captured, 'rendered': rendered, 'produced': self.produced,
+                        'placed': bool(item.get('placed', True)),
                         'relit': bool(item.get('relit', False)), 'shadowed': bool(item.get('shadowed', False))}
+            for field, timestamp in (('decoded', 't_arrive'), ('started', 't_start'), ('finished', 't_done')):
+                if timestamp in item:
+                    metadata[field] = self.epoch_ms(item[timestamp])
             self.latest = (item['frame'], metadata)
             self.condition.notify()
+
+    def epoch_ms(self, monotonic_seconds):
+        return int((monotonic_seconds + self.clock_offset) * 1000)
 
     def send(self):
         try:

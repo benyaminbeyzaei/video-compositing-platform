@@ -41,7 +41,38 @@ def test_frame_metadata_reports_renderer_effects(frame_flags, expected):
     header, jpeg = payload[4:].split(b'\n', 1)
     metadata = json.loads(header)
     assert (metadata['relit'], metadata['shadowed']) == expected
+    assert metadata['produced'] == 1
+    assert not {'decoded', 'started', 'finished'} & metadata.keys()
     assert jpeg.startswith(b'\xff\xd8')
+
+
+def test_frame_timing_uses_epoch_milliseconds_and_counts_coalesced_frames():
+    stream = io.BytesIO()
+    output = Output(stream, Controls())
+    output.clock_offset = 1_700_000_000.0
+    frame = Image.new('RGB', (WIDTH, HEIGHT))
+    with output.condition:
+        output.publish({'n_bg': 6, 'frame': frame})
+        output.publish({
+            'n_bg': 7, 'frame': frame, 't_input': 12.125, 't_arrive': 12.25,
+            't_start': 12.5, 't_done': 13.0,
+        })
+    output.close()
+    payload = stream.getvalue()
+    assert int.from_bytes(payload[:4], 'big') == len(payload) - 4
+    header = json.loads(payload[4:].split(b'\n', 1)[0])
+    assert {name: header[name] for name in ('source_frame', 'produced', 'captured', 'decoded', 'started', 'finished')} == {
+        'source_frame': 7, 'produced': 2, 'captured': 1_700_000_012_125, 'decoded': 1_700_000_012_250,
+        'started': 1_700_000_012_500, 'finished': 1_700_000_013_000,
+    }
+
+
+def test_pong_includes_worker_clock_before_renderer_is_ready(monkeypatch):
+    monkeypatch.setattr(time, 'time_ns', lambda: 1_700_000_000_123_456_789)
+    ws = SimpleNamespace(send_json=AsyncMock())
+    session = Session(ws, SimpleNamespace())
+    asyncio.run(session.control({'type': 'ping', 't': 12.75}))
+    ws.send_json.assert_awaited_once_with({'type': 'pong', 't': 12.75, 'worker_ms': 1_700_000_000_123})
 
 
 def test_track_click_uses_displayed_source_frame():
@@ -581,6 +612,7 @@ def test_worker_websocket_controls_and_track(tmp_path):
                 assert ready['default_preset'] == 'test'
                 assert ready['active_preset'] == 'test'
                 assert ready['actor_resize'] is True
+                assert ready['timing_sync'] is True
                 assert ready['active_actor'] == 'test-actor'
                 assert ready['presets'][0]['default_actor'] == 'test-actor'
                 assert [actor['id'] for actor in ready['actors']] == ['test-actor', 'test-actor-alt']

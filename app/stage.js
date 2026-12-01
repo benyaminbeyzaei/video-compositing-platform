@@ -107,9 +107,16 @@ function compositorStage(main, preferredPreset, autoConnect) {
   const scenes = main.querySelector('#pick-preset'), actors = main.querySelector('#pick-actor');
   const notice = main.querySelector('#notice');
   const onScreen = main.querySelector('#onscreen'), fps = main.querySelector('#pos');
+  const delayLine = main.querySelector('#icf-delay'), throughputLine = main.querySelector('#icf-throughput');
   const movement = main.querySelector('#movement'), error = main.querySelector('#error');
   const actorSize = main.querySelector('#icf-actor-size');
   let label = '', connected = false;
+  let lastMetricsUpdate = -Infinity;
+  const line = (element, parts) => {
+    const text = parts.filter(Boolean).join(' · ');
+    if (element.textContent !== text) element.textContent = text;
+    element.hidden = !text;
+  };
   const updateHash = id => history.replaceState(null, '', `#stage/${ICF_CONFIG.name}${id ? `/${encodeURIComponent(id)}` : ''}`);
   compositor = createCompositorClient({
     canvas,
@@ -128,7 +135,10 @@ function compositorStage(main, preferredPreset, autoConnect) {
       notice.textContent = live ? '' : message;
       onScreen.hidden = !live;
       onScreen.textContent = live ? `On screen: ${label}.` : '';
-      fps.textContent = '';
+      line(fps, []);
+      line(delayLine, []);
+      line(throughputLine, []);
+      lastMetricsUpdate = -Infinity;
       error.hidden = true;
       setCompositorStatus(state);
     },
@@ -150,9 +160,25 @@ function compositorStage(main, preferredPreset, autoConnect) {
       label = actorName ? `${actorName} on ${name}` : name;
     },
     onFrame: sample => {
-      if (sample.fps === null) return;
-      const text = `From ICF: ${sample.fps.toFixed(1)} fps`;
-      if (fps.textContent !== text) fps.textContent = text;
+      const now = performance.now();
+      const { metrics } = sample;
+      if (now - lastMetricsUpdate < 1000 || (!metrics && sample.fps === null)) return;
+      lastMetricsUpdate = now;
+      if (!metrics) {
+        line(fps, [`From ICF: ${sample.fps.toFixed(1)} fps`]);
+        return;
+      }
+      const { delay, throughput } = metrics;
+      line(fps, [Number.isFinite(sample.fps) && `Display ${sample.fps.toFixed(1)} fps`,
+        Number.isFinite(delay.total) && `≈${Math.round(delay.total)} ms worker ingress to canvas`]);
+      const detailed = [delay.decode, delay.queue, delay.render].some(Number.isFinite);
+      line(delayLine, [
+        ['Worker', detailed ? null : delay.worker], ['Decode', delay.decode], ['Queue', delay.queue],
+        ['Render', delay.render], ['Encode', delay.encode], ['Relay', delay.relay, '≈'], ['Browser', delay.browser],
+      ].map(([name, ms, approx = '']) => Number.isFinite(ms) && `${name} ${approx}${Math.round(ms)} ms`));
+      line(throughputLine, [Number.isFinite(throughput.renderedFps) && `Render ${throughput.renderedFps.toFixed(1)} fps`,
+        Number.isFinite(throughput.receivedFps) && `Receive ${throughput.receivedFps.toFixed(1)} fps`,
+        Number.isFinite(throughput.mbps) && `${throughput.mbps.toFixed(1)} Mb/s received`]);
     },
     onHeld: keys => main.querySelectorAll('[data-hold]').forEach(button => button.classList.toggle('held', keys.has(button.dataset.hold))),
     onInputError: message => { error.textContent = message; error.hidden = false; },
@@ -210,7 +236,11 @@ export function renderStage(main, { icf = false, preset = null, autoConnect = fa
     ${icf ? '' : `<figure class="screen" id="ref" hidden><video muted loop playsinline aria-label="Reference render"></video>
       <figcaption>Reference: Blender’s render, on its own walk</figcaption></figure>`}
   </div>
-  <div class="status"${icf ? '' : ' aria-live="polite"'}><p class="alert" id="error" role="status" hidden></p><p class="pos" id="pos">${icf ? '' : 'Loading the scene…'}</p>${icf ? '' : '<p class="small" id="gpu-stats" hidden></p><p class="small" id="gpu-steps" hidden></p><p class="muted" id="estimated"></p>'}</div>
+  <div class="status"${icf ? '' : ' aria-live="polite"'}><p class="alert" id="error" role="status" hidden></p>${icf ? `
+    <p class="pos" id="pos" title="Estimated from worker video ingress to canvas draw. Presenter capture and upload occur before ingress." hidden></p>
+    <p class="pos muted" id="icf-delay" title="Worker processing, estimated relay transfer, and browser decoding and paint." hidden></p>
+    <p class="pos muted" id="icf-throughput" hidden></p>` : `
+    <p class="pos" id="pos">Loading the scene…</p><p class="small" id="gpu-stats" hidden></p><p class="small" id="gpu-steps" hidden></p><p class="muted" id="estimated"></p>`}</div>
   ${icf ? '' : `
   <div class="small muted" id="gpu-start" hidden><p>Objects streamed from a GPU need a session. Start one from the repository root:</p>${commandBox(START)}</div>
   <p class="small cost" id="cost"></p>`}
