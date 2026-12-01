@@ -327,7 +327,9 @@ def start_cluster(minutes, bg=None):
     job = helper('submit', 'live/session.sbatch', f'--time={minutes}', *c['sbatch'][tier]).splitlines()[-1]
     s = {'mode': 'cluster', 'tier': tier, 'job': job, 'minutes': minutes, 'submitted': time.time(), 'state': 'queued'}
     write(s)
-    print(f'job {job} submitted ({tier} tier); waiting for a GPU (Ctrl+C leaves it queued: status, stop)')
+    # the website shows this line too (tools/serve.py keeps the output in start.log): the Ctrl+C hint is for a terminal only
+    hint = ' (Ctrl+C leaves it queued: status, stop)' if sys.stdout.isatty() else ''
+    print(f'job {job} submitted ({tier} tier); waiting for a GPU{hint}')
     last = None
     while (js := job_state(job)) != 'RUNNING':
         if js not in (None, 'PENDING'):
