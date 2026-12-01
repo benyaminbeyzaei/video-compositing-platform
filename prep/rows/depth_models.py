@@ -15,9 +15,9 @@ VERSION = 1
 # A point's ground row is the image row at which the flat ground is as far away as the point. Farther ground is higher in
 # the picture, so the models' values are tied to rows instead of metres: the page compares an object's foot row with it.
 ROWS_RECIPE = {"method": "rows", "version": 1}  # recorded in rows.json; the store follows VERSION
-ROWS_SCALE = 16          # stored value = row * ROWS_SCALE + 1; 0 = beyond the found ground (sky, far backdrop)
-ROWS_MAX_ERR = 6         # rows: a larger median leftover on the ground means the ground is not flat or not found
-ROWS_MIN_GROUND = 0.1    # share of the picture that must be found ground
+ROWS_SCALE = 16  # stored value = row * ROWS_SCALE + 1; 0 = beyond the found ground (sky, far backdrop)
+ROWS_MAX_ERR = 6  # rows: a larger median leftover on the ground means the ground is not flat or not found
+ROWS_MIN_GROUND = 0.1  # share of the picture that must be found ground
 
 
 def ground_rows(x):
@@ -30,7 +30,7 @@ def ground_rows(x):
     rows = np.broadcast_to(np.arange(h)[:, None] + 0.5, (h, w))
     gy, gx = np.gradient(np.log(x))
     ok = np.hypot(gx, gy) < 3 * np.median(np.hypot(gx, gy))  # strong depth edges: an object's outline
-    ok[:int(h * (1 - GROUND))] = False
+    ok[: int(h * (1 - GROUND))] = False
     a, b = np.polyfit(x[ok], rows[ok], 1)
     for _ in range(3):  # drop pixels far off the line (things standing on the ground), refit
         r = np.abs(rows[ok] - (a * x[ok] + b))
@@ -38,7 +38,7 @@ def ground_rows(x):
         a, b = np.polyfit(x[ok][keep], rows[ok][keep], 1)
     climb = median_filter(np.gradient(median_filter(x, size=5), axis=0), size=5) * a  # line rows per picture row
     ground, _ = label(climb > GROUND_SLOPE)  # the ground reaches the picture's bottom: a far wall that recedes does not
-    ground = np.isin(ground, np.unique(ground[-h // 10:])[1:])
+    ground = np.isin(ground, np.unique(ground[-h // 10 :])[1:])
     for _ in range(2):  # the curve through the ground's rows; then without ground pixels far off it
         use = [r for r in range(h) if ground[r].sum() >= 20]
         if not use:  # no ground found (a wall, a close-up): nothing to tie the rows to
@@ -48,7 +48,9 @@ def ground_rows(x):
         xs = xr[o]
         ys = isotonic_regression(rows[use, 0][o], weights=ground[use].sum(1)[o].astype(float)).x
         g = np.where(x > xs[-1], ys[-1] + a * (x - xs[-1]), np.interp(x, xs, ys))
-        g = np.where(x <= xs[0], np.nan, g)  # the farthest row's own value too: the sky leaks into it through the filters
+        g = np.where(
+            x <= xs[0], np.nan, g
+        )  # the farthest row's own value too: the sky leaks into it through the filters
         err = np.abs(g - rows)
         ground &= err <= max(3 * np.nanmedian(err[ground]), 1.0)
     return g, ground, float(np.median(err[ground]))
@@ -59,7 +61,9 @@ def estimate_rows(rgb, cache, metric=depthpro_cached):
     V2 Large (rows_from_models)."""
     pro = metric(rgb, cache)[0]
     da = dav2_cached(rgb, cache, DAV2_LARGE)
-    return rows_from_models(1 / np.maximum(pro, 1e-6), da - da.min() + 1e-3 * np.ptp(da))  # made positive, as in metric_depth.estimate()
+    return rows_from_models(
+        1 / np.maximum(pro, 1e-6), da - da.min() + 1e-3 * np.ptp(da)
+    )  # made positive, as in metric_depth.estimate()
 
 
 def rows_from_models(*xs):
@@ -72,13 +76,26 @@ def rows_from_models(*xs):
     share = float(np.mean([f[1].mean() for f in fits]))
     err = [round(f[2], 2) if np.isfinite(f[2]) else None for f in fits]  # None: no ground (JSON has no infinity)
     worst = max(f[2] for f in fits)
-    why = [m for bad, m in ((worst > ROWS_MAX_ERR, f"ground leftover {worst:.2f} rows > {ROWS_MAX_ERR}"),
-                            (share < ROWS_MIN_GROUND, f"ground {100 * share:.0f} % of the picture < {100 * ROWS_MIN_GROUND:.0f} %"))
-           if bad]
-    print(f"ground rows: ground {100 * share:.1f} % of the picture, median leftover "
-          f"{err[0]} and {err[1]} rows" + (f"; not usable: {'; '.join(why)}" if why else ""))
-    return g, {"recipe": ROWS_RECIPE, "scale": ROWS_SCALE, "rows_ok": not why, "reason": "; ".join(why),
-               "leftover_rows": err, "ground_share": round(share, 3)}
+    why = [
+        m
+        for bad, m in (
+            (worst > ROWS_MAX_ERR, f"ground leftover {worst:.2f} rows > {ROWS_MAX_ERR}"),
+            (share < ROWS_MIN_GROUND, f"ground {100 * share:.0f} % of the picture < {100 * ROWS_MIN_GROUND:.0f} %"),
+        )
+        if bad
+    ]
+    print(
+        f"ground rows: ground {100 * share:.1f} % of the picture, median leftover "
+        f"{err[0]} and {err[1]} rows" + (f"; not usable: {'; '.join(why)}" if why else "")
+    )
+    return g, {
+        "recipe": ROWS_RECIPE,
+        "scale": ROWS_SCALE,
+        "rows_ok": not why,
+        "reason": "; ".join(why),
+        "leftover_rows": err,
+        "ground_share": round(share, 3),
+    }
 
 
 def run(inputs, out, params, metric=depthpro_cached):

@@ -3,8 +3,8 @@
   "description": "Depth Pro + Depth Anything V2, but Apple's Depth Pro 2 (large) in DepthPro's place for the camera, the ground rows and the depth picture. Runs on the cluster only.",
   "kind": "prepared",
   "stages": {
-    "camera": {"method": "depthpro2", "runtime": "cluster"},
-    "rows": {"method": "depthpro2", "runtime": "cluster"},
-    "depth": {"method": "depthpro2", "runtime": "cluster"}
+    "camera": { "method": "depthpro2", "runtime": "cluster" },
+    "rows": { "method": "depthpro2", "runtime": "cluster" },
+    "depth": { "method": "depthpro2", "runtime": "cluster" }
   }
 }

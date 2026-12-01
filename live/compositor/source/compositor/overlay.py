@@ -20,6 +20,7 @@ Pixel convention as in ground.py: continuous coordinates, pixel (i, j) covers
 [j, j + 1] x [i, i + 1]. Images are torch tensors, uint8, [H, W, 3], any fixed channel
 order (the same for object and background).
 """
+
 import math
 from fractions import Fraction
 
@@ -31,6 +32,7 @@ _LUT = {}
 
 
 # ---------------------------------------------------------------- colour
+
 
 def srgb_to_linear(x):
     return torch.where(x <= 0.04045, x / 12.92, ((x + 0.055) / 1.055) ** 2.4)
@@ -60,6 +62,7 @@ def to_u8(lin):
 
 
 # ---------------------------------------------------------------- size and timing
+
 
 def output_size(bg_h, bg_w, min_short=720):
     """(H, W, k): the output size and the factor from background to output pixels. The
@@ -91,6 +94,7 @@ def object_frame_index(n, fps_out, fps_obj, n_obj):
 
 # ---------------------------------------------------------------- object canvas
 
+
 class Canvas:
     """The object for one frame: premultiplied linear RGBA at native resolution, and the
     foot anchor that object coordinates are measured from.
@@ -102,6 +106,7 @@ class Canvas:
                  object coordinates are p_fg = size_factor * (x - ax, y - ay), so that one
                  unit is one pixel of the clip's reference frame in every frame
     """
+
     __slots__ = ("rgba", "anchor", "origin", "bbox", "size_factor")
 
     def __init__(self, rgba, anchor, origin, bbox, size_factor=1.0):
@@ -130,7 +135,7 @@ def _box3(x):
     return F.avg_pool2d(x[None], 3, stride=1, padding=1, count_include_pad=True)[0] * 9.0
 
 
-SOFT_EDGE = 0.125   # side weight of the soft-alpha kernel [side, 1 - 2 side, side]
+SOFT_EDGE = 0.125  # side weight of the soft-alpha kernel [side, 1 - 2 side, side]
 
 
 def _soften(x, side):
@@ -187,13 +192,13 @@ def stream_canvas(rgba, device, *, soft=True, clean=1, size_factor=1.0):
     if w == 0:
         return None
     box = (x, y, x + w, y + h)
-    moments = cv2.moments(binary[y:y+h, x:x+w], binaryImage=True)
+    moments = cv2.moments(binary[y : y + h, x : x + w], binaryImage=True)
     # The centroid uses original image coordinates, including the half-pixel offset.
-    ax = (moments["m10"] + x * moments["m00"]) / moments["m00"] + .5
+    ax = (moments["m10"] + x * moments["m00"]) / moments["m00"] + 0.5
     left, top, right, bottom = _canvas_bounds(box, binary.shape, 3)
     crop = torch.from_numpy(rgba[top:bottom, left:right].copy()).to(device)
     layer = _canvas_rgba(crop[..., :3], crop[..., 3] > 127, soft, clean, None)
-    return Canvas(layer, (ax - left, float(y+h-top)), (left, top), box, size_factor)
+    return Canvas(layer, (ax - left, float(y + h - top)), (left, top), box, size_factor)
 
 
 def make_canvas(rgb_u8, mask, soft=True, clean=1, margin=3, centre="centroid", size_factor=1.0, reach=None):
@@ -237,10 +242,11 @@ def _canvas_rgba(rgb, mask, soft, clean, reach):
         raise ValueError("the soft-edge side weight must lie between 0 and 0.25")
     soft = side > 0.0
     alpha = _soften(m, side) if soft else m
-    grow = int(clean) + (1 if soft else 0)          # how far colours must reach beyond the core
+    grow = int(clean) + (1 if soft else 0)  # how far colours must reach beyond the core
     if grow > 0:
         valid = _erode(m, int(clean)) if clean else m
         colour = lin * valid
+
         def spread(colour, valid, inside_only):
             total = _box3(colour)
             weight = _box3(valid[None])[0]
@@ -254,14 +260,14 @@ def _canvas_rgba(rgb, mask, soft, clean, reach):
             colour, valid, _ = spread(colour, valid, False)
         reach = (0 if clean <= 1 else 4 * int(clean)) if reach is None else int(reach)
         carried = False
-        for _ in range(reach):                       # into thin parts that have no clean pixel of their own
+        for _ in range(reach):  # into thin parts that have no clean pixel of their own
             colour, valid, new = spread(colour, valid, True)
             if not bool(new.any()):
                 break
             carried = True
-        if carried and soft:                         # and one pixel beyond them, for the soft edge
+        if carried and soft:  # and one pixel beyond them, for the soft edge
             colour, valid, _ = spread(colour, valid, False)
-        own = (m > 0) & (valid == 0)                 # thin parts too far from any clean pixel keep their own colour
+        own = (m > 0) & (valid == 0)  # thin parts too far from any clean pixel keep their own colour
         colour = torch.where(own, lin, colour)
         valid = torch.where(own, torch.ones_like(valid), valid)
         alpha = alpha * valid
@@ -271,6 +277,7 @@ def _canvas_rgba(rgb, mask, soft, clean, reach):
 
 
 # ---------------------------------------------------------------- resampling
+
 
 def _weights(n_src, o0, o1, s, t, device):
     """Weights [o1 - o0, n_src] of one axis for x_out = s * x_src + t.
@@ -291,8 +298,14 @@ def _weights(n_src, o0, o1, s, t, device):
 
 
 def _is_scale_and_shift(M):
-    return (abs(M[0, 1]) < 1e-12 and abs(M[1, 0]) < 1e-12 and abs(M[2, 0]) < 1e-12 and abs(M[2, 1]) < 1e-12
-            and M[0, 0] > 0 and M[1, 1] > 0)
+    return (
+        abs(M[0, 1]) < 1e-12
+        and abs(M[1, 0]) < 1e-12
+        and abs(M[2, 0]) < 1e-12
+        and abs(M[2, 1]) < 1e-12
+        and M[0, 0] > 0
+        and M[1, 1] > 0
+    )
 
 
 def warp(canvas, C, out_hw, method="auto", max_taps=8, *, values=None):
@@ -364,8 +377,9 @@ def warp(canvas, C, out_hw, method="auto", max_taps=8, *, values=None):
                 u = (inv[0, 0] * qx + inv[0, 1] * qy + inv[0, 2]) / d
                 v = (inv[1, 0] * qx + inv[1, 1] * qy + inv[1, 2]) / d
                 grid = torch.stack([u / w * 2.0 - 1.0, v / h * 2.0 - 1.0], dim=-1).to(torch.float32)
-                out += F.grid_sample(values[None], grid[None], mode="bilinear", padding_mode="zeros",
-                                     align_corners=False)
+                out += F.grid_sample(
+                    values[None], grid[None], mode="bilinear", padding_mode="zeros", align_corners=False
+                )
         out = out[0] / float(len(offs_x) * len(offs_y))
         sx, sy, used = 1.0 / shrink[0], 1.0 / shrink[1], "general"
     return out, (y0, y1, x0, x1), dict(scale=(sx, sy), method=used)
@@ -373,8 +387,10 @@ def warp(canvas, C, out_hw, method="auto", max_taps=8, *, values=None):
 
 # ---------------------------------------------------------------- blend
 
-def composite(bg_u8, canvas, C, occlusion=None, shadow=None, relight=None, method="auto", *, return_mask=False,
-              return_layer=False):
+
+def composite(
+    bg_u8, canvas, C, occlusion=None, shadow=None, relight=None, method="auto", *, return_mask=False, return_layer=False
+):
     """One output frame: out = A' F' + (1 - A') S B.
 
     bg_u8      uint8 [H, W, 3], already at the output size (see resize_background)
@@ -415,8 +431,13 @@ def composite(bg_u8, canvas, C, occlusion=None, shadow=None, relight=None, metho
         back = back * gain[y0:y1, x0:x1]
     lin = colour.permute(1, 2, 0) + (1.0 - alpha)[..., None] * back
     out[y0:y1, x0:x1] = torch.where((alpha > 0)[..., None], to_u8(lin), out[y0:y1, x0:x1])
-    info.update(visible=bool((alpha > 0).any()), region=(y0, y1, x0, x1), scale=winfo["scale"],
-                magnified=max(winfo["scale"]) > 1.0 + 1e-9, method=winfo["method"])
+    info.update(
+        visible=bool((alpha > 0).any()),
+        region=(y0, y1, x0, x1),
+        scale=winfo["scale"],
+        magnified=max(winfo["scale"]) > 1.0 + 1e-9,
+        method=winfo["method"],
+    )
     if return_mask:
         info["mask"] = alpha > 0
     if return_layer:

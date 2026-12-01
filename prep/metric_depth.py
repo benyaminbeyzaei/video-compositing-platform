@@ -15,7 +15,7 @@ from scipy.optimize import isotonic_regression
 
 from models import DAV2_LARGE, DEPTHPRO2, ROOT, dav2_cached, depthpro2_cached, depthpro_cached
 
-GROUND = 0.4      # the lower 40% of the picture is taken as ground
+GROUND = 0.4  # the lower 40% of the picture is taken as ground
 
 
 def ground_zc(cam, h, w):
@@ -38,7 +38,7 @@ def camera(folder, page_name, setup=None):
     return cam
 
 
-GROUND_TOL = 0.05   # share of zc: wider than the page's occlusion band, monocular depth is soft
+GROUND_TOL = 0.05  # share of zc: wider than the page's occlusion band, monocular depth is soft
 GROUND_SLOPE = 0.35  # tuned on park-v1 against the exact depth's ground
 
 
@@ -53,7 +53,7 @@ def ground_mask(zc, cam):
 
 
 METHOD = "agree"  # the default method
-VERSION = 1       # one more each time a method's output changes: recorded beside the output, part of the store key
+VERSION = 1  # one more each time a method's output changes: recorded beside the output, part of the store key
 
 
 def recipe(method=METHOD):
@@ -72,7 +72,7 @@ def fit(inv_model, inv_ground):
     gy, gx = np.gradient(np.log(inv_model))
     calm = np.hypot(gx, gy) < 3 * np.median(np.hypot(gx, gy))  # strong depth edges: an object's outline
     ok = np.zeros((h, w), bool)
-    ok[int(h * (1 - GROUND)):] = True
+    ok[int(h * (1 - GROUND)) :] = True
     ok &= calm
     x, y = inv_model[ok], inv_ground[ok]
     a, b = np.polyfit(x, y, 1)
@@ -98,7 +98,7 @@ def monotone(x, cam):
     xs, ys = xr[o], isotonic_regression(yr[o], weights=ground[rows].sum(1)[o].astype(float)).x
     y = np.interp(x, xs, ys)
     y = np.where(x > xs[-1], ys[-1] + a * (x - xs[-1]), y)  # nearer than the nearest ground row
-    y = np.where(x < xs[0], ys[0] + a * (x - xs[0]), y)     # further than the furthest
+    y = np.where(x < xs[0], ys[0] + a * (x - xs[0]), y)  # further than the furthest
     return 1 / np.maximum(y, 1e-10)  # 1/zc <= 0: infinitely far
 
 
@@ -108,18 +108,26 @@ def estimate(rgb, cam, cache, method=METHOD, size=DEPTHPRO2):
     if method == "fit":
         x = 1 / np.maximum(dav2_cached(rgb, cache), 1e-6)
         a, b, err, share = fit(x, 1 / ground_zc(cam, *rgb.shape[:2]))
-        print(f"fit 1/zc = {a:.5g} / d + {b:.5g} on {100 * share:.1f} % of the picture; "
-              f"ground zc median error after the fit {100 * err:.2f} %")
+        print(
+            f"fit 1/zc = {a:.5g} / d + {b:.5g} on {100 * share:.1f} % of the picture; "
+            f"ground zc median error after the fit {100 * err:.2f} %"
+        )
         return 1 / np.maximum(a * x + b, 1e-10)  # 1/zc <= 0: infinitely far (sky beyond the fitted range)
-    pro = (depthpro2_cached(rgb, cache, size) if method == "agree2" else depthpro_cached(rgb, cache))[0]  # the camera stage's
+    pro = (depthpro2_cached(rgb, cache, size) if method == "agree2" else depthpro_cached(rgb, cache))[
+        0
+    ]  # the camera stage's
     da = dav2_cached(rgb, cache, DAV2_LARGE)
-    inv = [1 / monotone(1 / np.maximum(pro, 1e-6), cam),
-           1 / monotone(da - da.min() + 1e-3 * np.ptp(da), cam)]  # made positive (the sky is negative); offset absorbed
+    inv = [
+        1 / monotone(1 / np.maximum(pro, 1e-6), cam),
+        1 / monotone(da - da.min() + 1e-3 * np.ptp(da), cam),
+    ]  # made positive (the sky is negative); offset absorbed
     zc = 1 / np.maximum(np.mean(inv, 0), 1e-10)
     zg = ground_zc(cam, *zc.shape)
     g = ground_mask(zc, cam)
-    print(f"{'Depth Pro 2' if method == 'agree2' else 'DepthPro'} and Depth Anything V2 Large, monotone remap, mean 1/zc; ground ({100 * g.mean():.1f} % of the "
-          f"picture) zc median error {100 * np.median(np.abs(zc[g] / zg[g] - 1)):.2f} %")
+    print(
+        f"{'Depth Pro 2' if method == 'agree2' else 'DepthPro'} and Depth Anything V2 Large, monotone remap, mean 1/zc; ground ({100 * g.mean():.1f} % of the "
+        f"picture) zc median error {100 * np.median(np.abs(zc[g] / zg[g] - 1)):.2f} %"
+    )
     return zc
 
 

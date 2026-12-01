@@ -10,6 +10,7 @@ imports the downloaded encoder code:
 Prints one line of JSON: the four target values ("y"), the video's size and frame count,
 and the spread of the per-clip predictions. Inputs are the video and nothing else.
 """
+
 import argparse
 import json
 import os
@@ -31,8 +32,19 @@ from compositor import camhead as CH  # noqa: E402
 
 def probe(path):
     """(width, height, frames) of a video."""
-    cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
-           "stream=width,height,nb_read_packets", "-of", "json", path]
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-count_packets",
+        "-show_entries",
+        "stream=width,height,nb_read_packets",
+        "-of",
+        "json",
+        path,
+    ]
     st = json.loads(subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, check=True).stdout)["streams"][0]
     return int(st["width"]), int(st["height"]), int(st["nb_read_packets"])
 
@@ -44,7 +56,9 @@ def main():
     ap.add_argument("head")
     ap.add_argument("video")
     ap.add_argument("--windows", type=int, default=2, help="clips taken from the video, spread over it")
-    ap.add_argument("--clip-frames", type=int, default=16, help="frames per clip; must be what the head was trained with")
+    ap.add_argument(
+        "--clip-frames", type=int, default=16, help="frames per clip; must be what the head was trained with"
+    )
     ap.add_argument("--encoder", default="real", choices=("real", "stub"))
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     a = ap.parse_args()
@@ -62,12 +76,25 @@ def main():
     grid = CH.sampling_grid(np.eye(3), (V.BASE[1], V.BASE[0]), (float(w), float(h)), V.INPUT)
     ys = []
     for b in range(len(starts)):
-        feats = V.encode(enc, clips[b:b + 1], grid[None], a.device)
+        feats = V.encode(enc, clips[b : b + 1], grid[None], a.device)
         with torch.no_grad():
             ys.append(head(feats).double().cpu().numpy()[0])
     y = np.array(ys)
-    print(json.dumps(dict(y=[float(x) for x in y.mean(axis=0)], spread=[float(x) for x in y.std(axis=0)], width=w, height=h,
-                          frames=n, clips=len(starts), clip_frames=a.clip_frames, seconds=round(time.time() - t0, 2), head=extra)))
+    print(
+        json.dumps(
+            dict(
+                y=[float(x) for x in y.mean(axis=0)],
+                spread=[float(x) for x in y.std(axis=0)],
+                width=w,
+                height=h,
+                frames=n,
+                clips=len(starts),
+                clip_frames=a.clip_frames,
+                seconds=round(time.time() - t0, 2),
+                head=extra,
+            )
+        )
+    )
 
 
 if __name__ == "__main__":

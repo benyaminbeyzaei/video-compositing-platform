@@ -22,7 +22,9 @@ def error(config):
 
 def test_bad_names_are_refused():
     assert "unknown stage 'dept'" in error({"stages": {"dept": {"method": "fit"}}})
-    assert "stage depth: no method 'fitt'; methods: agree, depthpro2, fit" in error({"stages": {"depth": {"method": "fitt"}}})
+    assert "stage depth: no method 'fitt'; methods: agree, depthpro2, fit" in error(
+        {"stages": {"depth": {"method": "fitt"}}}
+    )
     run.cluster.SETTINGS = "/nonexistent/runtimes.local.json"
     assert "stage camera: runtime 'cluster' is not set up: copy runtimes.example.json" in error({})
     run.resolve({}, "t", "local")  # --runtime local needs no cluster
@@ -56,21 +58,32 @@ def test_keys_are_shared_and_follow_what_changed():
     smooth = run.keys(run.resolve({"stages": {"normals": {"params": {"smooth": False}}}}, "t"), VIDEOS, SETTINGS)
     assert changed(default, smooth) == ["normals"]
     # a given camera height changes the camera and everything that reads it
-    high = run.keys(run.load_config("depthpro-dav2"), VIDEOS, run.stage_settings({"camera_height": 2.0}, {"object_height": 0.6}, 30.0))
+    high = run.keys(
+        run.load_config("depthpro-dav2"),
+        VIDEOS,
+        run.stage_settings({"camera_height": 2.0}, {"object_height": 0.6}, 30.0),
+    )
     assert changed(default, high) == ["camera", "light", "movers", "shadow", "gbuffer", "depth"], changed(default, high)
     # a set-up saved from the page: the stages that use its camera; the sun alone changes nothing
     setup = {"f": 1200.0, "theta_deg": 8.0, "sun": [0, 1, 0], "shadow": [0.6, 0.6, 0.6]}
-    saved = run.keys(run.load_config("depthpro-dav2"), VIDEOS, run.stage_settings({"setup": setup}, {"object_height": 0.6}, 30.0))
+    saved = run.keys(
+        run.load_config("depthpro-dav2"), VIDEOS, run.stage_settings({"setup": setup}, {"object_height": 0.6}, 30.0)
+    )
     assert changed(default, saved) == ["shadow", "gbuffer", "depth"], changed(default, saved)
-    sun = run.keys(run.load_config("depthpro-dav2"), VIDEOS, run.stage_settings(
-        {"setup": {**setup, "sun": [1, 0, 0]}}, {"object_height": 0.6}, 30.0))
+    sun = run.keys(
+        run.load_config("depthpro-dav2"),
+        VIDEOS,
+        run.stage_settings({"setup": {**setup, "sun": [1, 0, 0]}}, {"object_height": 0.6}, 30.0),
+    )
     assert sun == saved
     # another object video or height: the object stages only; no object: no object stages
     other = run.keys(run.load_config("depthpro-dav2"), {**VIDEOS, "object": "x" * 40}, SETTINGS)
     assert changed(default, other) == ["matte", "normals"]
     tall = run.keys(run.load_config("depthpro-dav2"), VIDEOS, run.stage_settings({}, {"object_height": 1.8}, 30.0))
     assert changed(default, tall) == ["matte", "normals"]
-    assert list(run.keys(run.load_config("depthpro-dav2"), {**VIDEOS, "object": None}, SETTINGS)) == list(run.INPUTS)[:8]
+    assert (
+        list(run.keys(run.load_config("depthpro-dav2"), {**VIDEOS, "object": None}, SETTINGS)) == list(run.INPUTS)[:8]
+    )
     # a method's new VERSION: that stage and what reads it
     run.module("rows", "depth_models").VERSION += 1
     try:
@@ -90,12 +103,17 @@ def test_every_config_loads_and_a_cluster_runtime_is_in_the_key():
     for name in run.configs():
         run.load_config(name)
     assert "runtimes.local.json has no runtime 'gpu'" in error({"stages": {"depth": {"runtime": "gpu"}}})
-    for name in run.configs():  # every stage that loads a model on the cluster (plan 036); plate, light and movers have none
+    for (
+        name
+    ) in run.configs():  # every stage that loads a model on the cluster (plan 036); plate, light and movers have none
         c = run.load_config(name)
         assert [s for s, e in c["stages"].items() if e["runtime"] == "local"] == ["plate", "light", "movers"], (name, c)
     gpu, local = run.load_config("depthpro-dav2"), run.load_config("depthpro-dav2", "local")
     ks, laptop = run.keys(gpu, VIDEOS, SETTINGS), run.keys(local, VIDEOS, SETTINGS)
-    assert [s for s in ks if ks[s] == laptop[s]] == ["plate"], (ks, laptop)  # light, movers are local but read the camera
+    assert [s for s in ks if ks[s] == laptop[s]] == ["plate"], (
+        ks,
+        laptop,
+    )  # light, movers are local but read the camera
 
 
 def test_links_are_relative_and_leave_the_record_out():

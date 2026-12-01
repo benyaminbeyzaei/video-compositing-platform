@@ -24,11 +24,12 @@ def test_object_mask_keeps_dark_object_out():
 def test_object_mask_scales_and_places_tile(tmp_path):
     from PIL import Image
     from shadow_ratio import object_mask
+
     tile = np.zeros((10, 10, 4), np.uint8)
     tile[2:8, 3:7, 3] = 255  # object: rows 2-7, columns 3-6; foot pixel (5, 8)
-    Image.fromarray(tile).save(tmp_path / 't.png')
+    Image.fromarray(tile).save(tmp_path / "t.png")
     # 1 m is 4 tile px; foot - head = 0.5 m * 8 px/m = 4 px, so the tile is drawn at scale 2 with its foot on (50, 80)
-    mask = object_mask(tmp_path / 't.png', {'foot': [5, 8], 'px_per_m': 4}, 0.5, (50, 80), (50, 76), (120, 120))
+    mask = object_mask(tmp_path / "t.png", {"foot": [5, 8], "px_per_m": 4}, 0.5, (50, 80), (50, 76), (120, 120))
     rows, cols = np.where(mask)
     # object at rows 80 - 12 .. 80 + 0 and columns 50 - 4 .. 50 + 4 at scale 2, grown by 3 px (one more for the bilinear edge)
     assert abs(rows.min() - (68 - 3)) <= 1 and abs(rows.max() - (79 + 3)) <= 1

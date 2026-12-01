@@ -3,3 +3,4 @@ pillow
 pytest
 OpenEXR
 aiohttp
+ruff==0.17.4

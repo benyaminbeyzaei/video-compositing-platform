@@ -67,6 +67,7 @@ the device, so receiving, buffering and decoding are counted. A file has no such
 moment: its frames count as arrived when the paced reader hands them over, as a camera
 would.
 """
+
 import argparse
 from collections import deque
 from contextlib import ExitStack
@@ -92,24 +93,27 @@ from .raster import NATIVE_HW
 from .scene import Scene
 from .video import terminal_kept
 
-FIRST_FRAMES = 3            # minimum background frames before enabling foreground placement
-CLIP = (2, 1)               # default clip for the legacy encoder
+FIRST_FRAMES = 3  # minimum background frames before enabling foreground placement
+CLIP = (2, 1)  # default clip for the legacy encoder
 DEFAULT_HEADS = ("camera", "occlusion")
 HEAD_ROOT = Path(__file__).resolve().parents[1] / "data/heads"
 
 
 def clip_of(text):
-    """"2x1" -> (2, 1): frames into the encoder, and one every how many frames of the stream."""
+    """ "2x1" -> (2, 1): frames into the encoder, and one every how many frames of the stream."""
     try:
         frames, step = (int(x) for x in str(text).lower().split("x"))
     except ValueError:
         raise ValueError("--clip is FRAMESxSTEP, for example 2x1 or 16x8, not %r" % (text,))
     if frames < 2 or frames % 2 or frames > 64 or step < 1:
-        raise ValueError("--clip: an even number of frames from 2 to 64 (the encoder takes them in pairs), one every 1 or more frames")
+        raise ValueError(
+            "--clip: an even number of frames from 2 to 64 (the encoder takes them in pairs), one every 1 or more frames"
+        )
     return frames, step
 
 
 # ---------------------------------------------------------------- hand-over
+
 
 class Latest:
     """One slot that is overwritten: the newest item wins, older ones are dropped."""
@@ -123,7 +127,7 @@ class Latest:
             if self.closed:
                 return False
             if self.seq > self.taken:
-                self.dropped += 1                               # the last one was never looked at
+                self.dropped += 1  # the last one was never looked at
             self.item, self.seq = item, self.seq + 1
             self.cond.notify_all()
             return True
@@ -203,9 +207,12 @@ class LatestHistory(Latest):
 
 # ---------------------------------------------------------------- input and decode
 
-ASPECT = 16.0 / 9.0             # the shape of picture the heads were trained on
+ASPECT = 16.0 / 9.0  # the shape of picture the heads were trained on
 CAMERA = (*NATIVE_HW[::-1], 30)  # width, height, frames per second
-KEY = (0.25, 0.05)              # cutting an object off a plain backdrop: how near the backdrop's colour counts as backdrop, and the soft band
+KEY = (
+    0.25,
+    0.05,
+)  # cutting an object off a plain backdrop: how near the backdrop's colour counts as backdrop, and the soft band
 
 
 def is_live(url):
@@ -218,7 +225,7 @@ def is_camera(url):
 
 
 def camera_device(name):
-    """"camera" -> the first camera of this machine, "camera:2" -> its third; None for
+    """ "camera" -> the first camera of this machine, "camera:2" -> its third; None for
     anything that is not such a name."""
     if name == "camera":
         return "/dev/video0"
@@ -244,8 +251,12 @@ def camera_input(device, want=CAMERA, listing=None):
     that size, else whatever it gives when asked for nothing. Whatever comes is cut
     to the wanted shape and scaled afterwards (Source)."""
     if listing is None:
-        res = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-f", "v4l2", "-list_formats", "all", "-i", device],
-                             stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+        res = subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-f", "v4l2", "-list_formats", "all", "-i", device],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=20,
+        )
         listing = res.stderr.decode(errors="replace")
     size = "%dx%d" % tuple(want[:2])
     formats = camera_formats(listing)
@@ -293,22 +304,49 @@ def object_form(url, alpha=None, key=None):
     if key:
         return dict(key=tuple(int(c) for c in key))
     st = probe(url, "pix_fmt,codec_name:stream_tags=alpha_mode")
-    tagged = str((st.get("tags") or {}).get("alpha_mode", "")) == "1"          # VP8 and VP9 keep their alpha beside the picture
+    tagged = str((st.get("tags") or {}).get("alpha_mode", "")) == "1"  # VP8 and VP9 keep their alpha beside the picture
     if tagged or any(st.get("pix_fmt", "").startswith(f) for f in ALPHA_FORMATS):
         decoder = {"vp9": "libvpx-vp9", "vp8": "libvpx"}.get(st.get("codec_name")) if tagged else None
         return dict(alpha="channel", decoder=decoder)
     w, h = probe(url)
-    res = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", url, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                         stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    res = subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-i",
+            url,
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=60,
+    )
     if len(res.stdout) == w * h * 3:
         frame = np.frombuffer(res.stdout, np.uint8).reshape(h, w, 3).astype(np.int32)
         b = max(2, min(w, h) // 25)
-        border = np.concatenate([frame[:b].reshape(-1, 3), frame[-b:].reshape(-1, 3), frame[:, :b].reshape(-1, 3), frame[:, -b:].reshape(-1, 3)])
+        border = np.concatenate(
+            [
+                frame[:b].reshape(-1, 3),
+                frame[-b:].reshape(-1, 3),
+                frame[:, :b].reshape(-1, 3),
+                frame[:, -b:].reshape(-1, 3),
+            ]
+        )
         colour = np.median(border, axis=0)
         if float((np.abs(border - colour).max(axis=1) <= 24).mean()) >= 0.97:
             return dict(key=tuple(int(c) for c in colour))
-    raise ValueError("%s has no alpha channel and no plain backdrop: give a video whose grey value is the alpha (--obj-alpha) "
-                     "or the backdrop's colour (--obj-key RRGGBB)" % url)
+    raise ValueError(
+        "%s has no alpha channel and no plain backdrop: give a video whose grey value is the alpha (--obj-alpha) "
+        "or the backdrop's colour (--obj-key RRGGBB)" % url
+    )
 
 
 class Source(threading.Thread):
@@ -341,7 +379,10 @@ class Source(threading.Thread):
         self.crop = None
         if self.camera:
             self.w, self.h = size or CAMERA[:2]
-            self.scale, self.crop = True, fit or self.w / float(self.h)       # whatever the camera gives is cut to shape, then scaled
+            self.scale, self.crop = (
+                True,
+                fit or self.w / float(self.h),
+            )  # whatever the camera gives is cut to shape, then scaled
         else:
             self.w, self.h = size or probe(url)
             self.scale = size is not None
@@ -376,19 +417,34 @@ class Source(threading.Thread):
     def command(self, paced=True):
         """paced=False reads a file once, as fast as it decodes (the pass over an object
         clip before it is played)."""
+
         def opened(u, stamp=False):
             pick = ["-c:v", self.decoder] if self.decoder and u == self.url else []
             threads = ["-threads", "1"] if self.low_latency else []
             if is_camera(u):
-                return (camera_input(u) + ["-fflags", "nobuffer", "-flags", "low_delay"]
-                        + (["-use_wallclock_as_timestamps", "1"] if stamp else []) + threads + ["-i", u])
+                return (
+                    camera_input(u)
+                    + ["-fflags", "nobuffer", "-flags", "low_delay"]
+                    + (["-use_wallclock_as_timestamps", "1"] if stamp else [])
+                    + threads
+                    + ["-i", u]
+                )
             if is_live(u):
                 # In this low-delay MPEG-TS profile, the demuxer already delivers
                 # complete compressed frames. Parsing them again can hold a frame.
-                transport = (["-f", "mpegts", "-fflags", "nobuffer+nofillin+noparse"]
-                             if self.low_latency and u.startswith("udp://") else ["-fflags", "nobuffer"])
-                return (transport + ["-flags", "low_delay", "-probesize", "32768", "-analyzeduration", "0"]
-                        + (["-use_wallclock_as_timestamps", "1"] if stamp else []) + threads + pick + ["-i", u])
+                transport = (
+                    ["-f", "mpegts", "-fflags", "nobuffer+nofillin+noparse"]
+                    if self.low_latency and u.startswith("udp://")
+                    else ["-fflags", "nobuffer"]
+                )
+                return (
+                    transport
+                    + ["-flags", "low_delay", "-probesize", "32768", "-analyzeduration", "0"]
+                    + (["-use_wallclock_as_timestamps", "1"] if stamp else [])
+                    + threads
+                    + pick
+                    + ["-i", u]
+                )
             return (["-re", "-stream_loop", "-1"] if paced else []) + threads + pick + ["-i", u]
 
         cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-loglevel", "info" if self.live else "error"]
@@ -422,7 +478,9 @@ class Source(threading.Thread):
         if fps is None:
             num, _, den = str(probe(self.url, "r_frame_rate").get("r_frame_rate", "30/1")).partition("/")
             fps = float(num) / float(den or 1)
-        proc = subprocess.Popen(self.command(paced=False), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        proc = subprocess.Popen(
+            self.command(paced=False), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
         n = self.w * self.h * 4
 
         def masks():
@@ -443,10 +501,17 @@ class Source(threading.Thread):
             return None, dict(rescale=False, why="the object was not found in its clip")
         a = CL.analyse(heights, clear, fps)
         if not np.isfinite(a["smooth"]).any():
-            return None, dict(rescale=False, why="the object is never clear of the border of its clip", frames=int(len(heights)))
+            return None, dict(
+                rescale=False, why="the object is never clear of the border of its clip", frames=int(len(heights))
+            )
         k = a["smooth"][0] / a["smooth"]
-        return k, dict(rescale=True, frames=int(len(k)), clip_size_change=float(k.max() / k.min()), mode=a["mode"],
-                       first_height=float(heights[np.isfinite(heights)][0]))
+        return k, dict(
+            rescale=True,
+            frames=int(len(k)),
+            clip_size_change=float(k.max() / k.min()),
+            mode=a["mode"],
+            first_height=float(heights[np.isfinite(heights)][0]),
+        )
 
     def _listen(self, stderr):
         """What a live source's ffmpeg says: the time stamp of every frame it puts out
@@ -484,9 +549,11 @@ class Source(threading.Thread):
 
     def run(self):
         n = self.w * self.h * self.channels
-        clock = time.time() - time.perf_counter()               # ffmpeg stamps with the wall clock, the loop times with this one
+        clock = time.time() - time.perf_counter()  # ffmpeg stamps with the wall clock, the loop times with this one
         try:
-            self.proc = subprocess.Popen(self.command(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.proc = subprocess.Popen(
+                self.command(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            )
             if self.live:
                 threading.Thread(target=self._listen, args=(self.proc.stderr,), daemon=True).start()
             while not self.halt.is_set():
@@ -494,8 +561,14 @@ class Source(threading.Thread):
                 now = time.perf_counter()
                 if len(buf) != n:
                     if not self.halt.is_set():
-                        err = " | ".join(self.said) if self.live else self.proc.stderr.read().decode(errors="replace").strip()
-                        self.error = RuntimeError("%s ended after %d frames%s" % (self.url, self.count, ": " + err[-300:] if err else ""))
+                        err = (
+                            " | ".join(self.said)
+                            if self.live
+                            else self.proc.stderr.read().decode(errors="replace").strip()
+                        )
+                        self.error = RuntimeError(
+                            "%s ended after %d frames%s" % (self.url, self.count, ": " + err[-300:] if err else "")
+                        )
                     break
                 frame = np.frombuffer(buf, np.uint8).reshape(self.h, self.w, self.channels)
                 came = now
@@ -533,12 +606,34 @@ class Source(threading.Thread):
 
 # ---------------------------------------------------------------- the heads on a stream
 
+
 def first_seconds(frames, path, fps=30.0):
     """The stream's first frames as a lossless video file, for the heads (they read
     files). frames: list of uint8 [h, w, 3 or more]."""
     h, w = frames[0].shape[:2]
-    cmd = ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (w, h), "-r", str(fps), "-i", "-",
-           "-c:v", "libx264rgb", "-preset", "ultrafast", "-qp", "0", path]
+    cmd = [
+        "ffmpeg",
+        "-loglevel",
+        "error",
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        "%dx%d" % (w, h),
+        "-r",
+        str(fps),
+        "-i",
+        "-",
+        "-c:v",
+        "libx264rgb",
+        "-preset",
+        "ultrafast",
+        "-qp",
+        "0",
+        path,
+    ]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         for f in frames:
@@ -555,6 +650,7 @@ def first_seconds(frames, path, fps=30.0):
 def head_numbers(path):
     """The four numbers of step 1 from a video file, by the trained head."""
     from . import numbers as numbers_module
+
     return numbers_module.head_numbers(path, cache=False)
 
 
@@ -562,6 +658,7 @@ def camera_from_tokens(tokens, width, height, device, head=None):
     """Step 1 on the same spatial features step 3 uses, without another encoder."""
     from . import camhead as CH
     from . import numbers as N
+
     if head is None:
         head, _ = CH.load(N.HEAD, device)
     with torch.inference_mode():
@@ -575,14 +672,26 @@ def head_occluder(tokens, device):
     """Step 3 by the trained head, from the encoder's features of a window of the
     background (sliding.py). Its update(tokens) takes the features of every later one."""
     from . import occlusion as occlusion_module
+
     return occlusion_module.Occluder(tokens=tokens, device=device)
 
 
 # ---------------------------------------------------------------- the loop
 
+
 def stat(values):
     a = np.asarray(values, dtype=np.float64)
-    return dict(n=int(a.size), median=float(np.median(a)), mean=float(a.mean()), p95=float(np.percentile(a, 95)), max=float(a.max())) if a.size else dict(n=0)
+    return (
+        dict(
+            n=int(a.size),
+            median=float(np.median(a)),
+            mean=float(a.mean()),
+            p95=float(np.percentile(a, 95)),
+            max=float(a.max()),
+        )
+        if a.size
+        else dict(n=0)
+    )
 
 
 class Loop:
@@ -624,10 +733,38 @@ class Loop:
 
     START_TALL = 0.45
 
-    def __init__(self, bg, obj, window, numbers=None, occlusion=None, first=FIRST_FRAMES, start=None, size=1.0, speed=1.5, device=None,
-                 keys=None, seconds=None, soft=True, clean=1, min_scale=0.05, max_scale=4.0, log=print, factors=None, sliding=None,
-                 clip=CLIP, camera_track=None, refiner=None, pipeline=None, fov=None, on_output=None, relight=False,
-                 cast_shadow=True, foreground_gbuffer=None, shadow_mode="fast"):
+    def __init__(
+        self,
+        bg,
+        obj,
+        window,
+        numbers=None,
+        occlusion=None,
+        first=FIRST_FRAMES,
+        start=None,
+        size=1.0,
+        speed=1.5,
+        device=None,
+        keys=None,
+        seconds=None,
+        soft=True,
+        clean=1,
+        min_scale=0.05,
+        max_scale=4.0,
+        log=print,
+        factors=None,
+        sliding=None,
+        clip=CLIP,
+        camera_track=None,
+        refiner=None,
+        pipeline=None,
+        fov=None,
+        on_output=None,
+        relight=False,
+        cast_shadow=True,
+        foreground_gbuffer=None,
+        shadow_mode="fast",
+    ):
         if relight and pipeline is None:
             raise ValueError("Relighting requires the shared 720p heads")
         if foreground_gbuffer is not None and not relight:
@@ -636,15 +773,27 @@ class Loop:
         bg.keep = first
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.H, self.W, self.k = O.output_size(bg.h, bg.w)
-        self.start, self.size, self.speed, self.soft, self.clean = start, (None if size is None else float(size)), float(speed), soft, clean
+        self.start, self.size, self.speed, self.soft, self.clean = (
+            start,
+            (None if size is None else float(size)),
+            float(speed),
+            soft,
+            clean,
+        )
         self.factors = None if factors is None else np.asarray(factors, dtype=np.float64)
         self.min_scale, self.max_scale = min_scale, max_scale
         self.script, script_s = script_events(keys) if keys else ([], 0.0)
         self.seconds = seconds if seconds is not None else (script_s + 0.2 if keys else None)
         self.numbers = numbers or head_numbers
-        self.occlusion = head_occluder if occlusion is None else (None if isinstance(occlusion, str) and occlusion == "off" else occlusion)
+        self.occlusion = (
+            head_occluder
+            if occlusion is None
+            else (None if isinstance(occlusion, str) and occlusion == "off" else occlusion)
+        )
         self.clip = (int(clip[0]), int(clip[1]))
-        make = sliding or (lambda w, h, on_result: SL.Sliding(w, h, on_result, clip_frames=self.clip[0], step=self.clip[1]))
+        make = sliding or (
+            lambda w, h, on_result: SL.Sliding(w, h, on_result, clip_frames=self.clip[0], step=self.clip[1])
+        )
         self.sliding = None if self.occlusion is None or pipeline is not None else make(bg.w, bg.h, self._scene)
         self.shared_camera = self.numbers is head_numbers and self.sliding is not None
         self.feature_camera = None
@@ -670,12 +819,13 @@ class Loop:
                 raise ValueError("Live diffusion requires learned occlusion")
         if relight:
             from .relighting import COMPOSITE_HEADS, Shader
+
             self.shader = Shader(self.device)
             self.composite_heads = COMPOSITE_HEADS
         if self.ordered:
             self.bg.latest = FrameFIFO()
-        self.passed_before = 0                                  # frames not handed over while the encoder's process was starting
-        self.fed, self.updates, self.t_run = {}, [], None      # when each frame handed to the encoder came; what came back
+        self.passed_before = 0  # frames not handed over while the encoder's process was starting
+        self.fed, self.updates, self.t_run = {}, [], None  # when each frame handed to the encoder came; what came back
         self.camera, self.occluder, self.path_b, self.y_range = None, None, None, None
         self.out = FrameFIFO() if self.ordered else Latest()
         self.halt, self.error = threading.Event(), None
@@ -707,11 +857,13 @@ class Loop:
                     cam = self.numbers(path)
                     self.notes["numbers_s"] = time.perf_counter() - t1
             self.notes["read"] = [float(cam.v0), float(cam.f), float(cam.h), float(np.degrees(cam.tilt))]
-            while self.sliding is not None and self.occluder is None:      # the object is not shown before step 3 has a scene map
+            while (
+                self.sliding is not None and self.occluder is None
+            ):  # the object is not shown before step 3 has a scene map
                 if self.halt.is_set() or self.error is not None or self.sliding.error is not None:
                     return
                 time.sleep(0.01)
-            self.camera = cam.scaled(self.k)                    # from here on the object is placed
+            self.camera = cam.scaled(self.k)  # from here on the object is placed
             self.notes["ready_s"] = time.perf_counter() - t0
         except Exception as e:
             self.error = e
@@ -727,6 +879,7 @@ class Loop:
                     if self.camera_head is None:
                         from . import camhead as CH
                         from . import numbers as N
+
                         self.camera_head, _ = CH.load(N.HEAD, self.device)
                     cam = camera_from_tokens(result["tokens"], self.bg.w, self.bg.h, self.device, head=self.camera_head)
                     if self.feature_camera is None:
@@ -738,9 +891,14 @@ class Loop:
                     self.feature_camera = cam
                 if self.occluder is None:
                     occluder = self.occlusion(result["tokens"], self.device)
-                    occluder.keep_shares = False                # nothing reads them here
-                    occluder(torch.zeros(self.H, self.W, 3, dtype=torch.uint8, device=self.device),
-                             torch.ones(96, 48, device=self.device), (200, 296, 200, 248), (200, 200, 248, 296), (224.0, 296.0))
+                    occluder.keep_shares = False  # nothing reads them here
+                    occluder(
+                        torch.zeros(self.H, self.W, 3, dtype=torch.uint8, device=self.device),
+                        torch.ones(96, 48, device=self.device),
+                        (200, 296, 200, 248),
+                        (200, 200, 248, 296),
+                        (224.0, 296.0),
+                    )
                     self.occluder = occluder
                     self.passed_before = int(getattr(self.sliding, "passed_over", 0))
                     if self.t_run is not None:
@@ -748,7 +906,14 @@ class Loop:
                 else:
                     self.occluder.update(result["tokens"])
             now, came = time.perf_counter(), self.fed.get(result["frame"])
-            self.updates.append((now, result["pass_ms"], (now - came) * 1000.0 if came is not None else float("nan"), self.camera is not None))
+            self.updates.append(
+                (
+                    now,
+                    result["pass_ms"],
+                    (now - came) * 1000.0 if came is not None else float("nan"),
+                    self.camera is not None,
+                )
+            )
         except Exception as e:
             self.error = e
 
@@ -758,7 +923,7 @@ class Loop:
         its first frame shown, for a start size that was left open."""
         cam = self.camera
         if self.start is None:
-            top = max(cam.v0, 0.0)                              # a steep camera has its vanishing line above the picture
+            top = max(cam.v0, 0.0)  # a steep camera has its vanishing line above the picture
             v = min(self.H - 2.0, max(top + 20.0, top + 0.6 * (self.H - top)))
             self.start = (0.5 * self.W, v)
         if self.size is None:
@@ -767,20 +932,28 @@ class Loop:
             self.size = min(1.0, self.START_TALL * self.H / tall) if tall > 0 else 1.0
         self._placement_path()
         if self.camera_track is not None:
-            self.notes.update(camera_motion="supplied per-frame poses and intrinsics", reference_frame=self.reference_frame)
+            self.notes.update(
+                camera_motion="supplied per-frame poses and intrinsics", reference_frame=self.reference_frame
+            )
         return G.GroundState(*self.path_b.start)
 
     def _placement_path(self):
-        self.path_b = (G.PathB(self.camera, *self.start, self.size) if self.camera_track is None else
-                       G.WorldPathB(self.camera, self.camera_track, self.reference_frame, self.start, self.size))
+        self.path_b = (
+            G.PathB(self.camera, *self.start, self.size)
+            if self.camera_track is None
+            else G.WorldPathB(self.camera, self.camera_track, self.reference_frame, self.start, self.size)
+        )
         self.y_range = self.path_b.y_range(min_scale=self.min_scale * self.size, max_scale=self.max_scale * self.size)
 
     def _command(self, state, command, frame=0):
         if command[0] == "place":
             u, v = command[1:3]
             click_frame = command[3] if len(command) == 4 else frame
-            X, Y = (self.camera.to_ground(u, v) if self.camera_track is None else
-                    self.path_b.to_ground(u, v, frame=click_frame))
+            X, Y = (
+                self.camera.to_ground(u, v)
+                if self.camera_track is None
+                else self.path_b.to_ground(u, v, frame=click_frame)
+            )
             if np.isfinite(X) and np.isfinite(Y):
                 state.X, state.Y = float(X), float(Y)
         elif command[0] == "r":
@@ -806,8 +979,11 @@ class Loop:
         if fov is None and self.shader is not None and self.camera is not None:
             fov = np.degrees(2 * np.arctan(self.W / (2 * self.camera.f)))
         predict = self.pipeline.predict_window
-        outputs = (predict(anchor, images, fov, foreground=foreground) if selection is None else
-                   predict(anchor, images, fov, foreground=foreground, selection=selection))
+        outputs = (
+            predict(anchor, images, fov, foreground=foreground)
+            if selection is None
+            else predict(anchor, images, fov, foreground=foreground, selection=selection)
+        )
         if outputs is None:
             return {}
         if outputs:
@@ -816,20 +992,22 @@ class Loop:
             y = outputs.get("camera_parameters")
             if y is not None:
                 from .camhead import camera
+
                 self.camera = camera(y[0].detach().cpu().numpy(), self.W, self.H)
             else:
                 focal = self.W / (2 * np.tan(np.radians(90.0 if fov is None else fov) / 2))
                 self.camera = G.GroundCamera(self.H / 2, 0.0, focal, 1.7, self.W / 2, self.H / 2)
             self.reference_frame = ref
-            self.notes.update(ready_s=time.perf_counter() - self.t_run,
-                              placement_camera="head" if y is not None else "level fallback")
+            self.notes.update(
+                ready_s=time.perf_counter() - self.t_run, placement_camera="head" if y is not None else "level fallback"
+            )
         return outputs
 
     def _placement_intrinsics(self, frame_index):
         if self.camera_track is not None:
             return self.camera_track.k[frame_index]
         cam = self.camera
-        return np.array([[cam.f, 0., cam.cx], [0., cam.f, cam.cy], [0., 0., 1.]])
+        return np.array([[cam.f, 0.0, cam.cx], [0.0, cam.f, cam.cy], [0.0, 0.0, 1.0]])
 
     def _shading_intrinsics(self, k):
         fx, fy, cx, cy = k[0, 0], k[1, 1], k[0, 2], k[1, 2]
@@ -852,15 +1030,19 @@ class Loop:
         try:
             with torch.inference_mode():
                 state, seen, obj_seen, obj_item = None, 0, 0, None
-                ordered_history = deque(maxlen=self.history_frames) if self.pipeline is not None and self.ordered else None
+                ordered_history = (
+                    deque(maxlen=self.history_frames) if self.pipeline is not None and self.ordered else None
+                )
                 rough_frames = rough_history = None
                 if self.shader is not None:
                     rough_frames = deque(maxlen=self.history_frames)
                     rough_history = self.pipeline.new_history()
                 if self.cast_shadow:
                     from .shadows import cast
+
                     if self.shadow_mode == "fast":
                         from .fast_shadows import GroundShadow
+
                         fast_shadow = GroundShadow()
                 while not self.halt.is_set():
                     if self.pipeline is not None and ordered_history is None:
@@ -874,7 +1056,7 @@ class Loop:
                             break
                         continue
                     n_bg, t_arrive, bg_np, t_input = item
-                    if self.sliding is not None:                # hands the frame over and returns at once
+                    if self.sliding is not None:  # hands the frame over and returns at once
                         self.fed[n_bg] = t_input
                         self.fed.pop(n_bg - 900, None)
                         self.sliding.feed(n_bg, bg_np)
@@ -894,7 +1076,9 @@ class Loop:
                         if ordered_history is not None:
                             ordered_history.append(bg_np)
                             images = ordered_history
-                        head_outputs = self._predict_heads(n_bg, images, obj_item[2] if obj_item is not None else None, clean_heads)
+                        head_outputs = self._predict_heads(
+                            n_bg, images, obj_item[2] if obj_item is not None else None, clean_heads
+                        )
                     t_sample = time.perf_counter()
                     held, changes = self.keys.sample(t_sample)
                     placed, place, world, refined, relit, shadowed = False, None, None, False, False, False
@@ -911,12 +1095,14 @@ class Loop:
                         grow = 1.0 if self.factors is None else float(self.factors[obj_item[0] % len(self.factors)])
                         edge_clean = self.clean if self.soft else 0
                         if self.pipeline is not None and torch.device(self.device).type == "cuda":
-                            canvas = O.stream_canvas(obj_item[2], self.device, soft=self.soft, clean=edge_clean,
-                                                     size_factor=grow)
+                            canvas = O.stream_canvas(
+                                obj_item[2], self.device, soft=self.soft, clean=edge_clean, size_factor=grow
+                            )
                         else:
                             rgba = torch.from_numpy(obj_item[2].copy()).to(self.device)
-                            canvas = O.make_canvas(rgba[..., :3], rgba[..., 3] > 127, soft=self.soft, clean=edge_clean,
-                                                   size_factor=grow)
+                            canvas = O.make_canvas(
+                                rgba[..., :3], rgba[..., 3] > 127, soft=self.soft, clean=edge_clean, size_factor=grow
+                            )
                         if self.camera_track is None:
                             C = self.path_b.matrix(state.X, state.Y)
                         else:
@@ -931,24 +1117,37 @@ class Loop:
                                 occ = lambda alpha, region: placement(head_outputs, back, alpha, region, box, foot)
                             elif self.occluder is not None and canvas is not None:
                                 box, foot = Scene.placed(canvas, C)
-                                occ = (lambda alpha, region, b=box, f=foot, bg=back: self.occluder(bg, alpha, region, b, f))
-                            frame, info = O.composite(back, canvas, C, occlusion=occ, return_mask=self.refiner is not None,
-                                                      return_layer=self.shader is not None)
+                                occ = lambda alpha, region, b=box, f=foot, bg=back: self.occluder(
+                                    bg, alpha, region, b, f
+                                )
+                            frame, info = O.composite(
+                                back,
+                                canvas,
+                                C,
+                                occlusion=occ,
+                                return_mask=self.refiner is not None,
+                                return_layer=self.shader is not None,
+                            )
                             placed, place = bool(info["visible"]), G.projected_placement(C)
-                        if rough_history is not None and (placed or (self.cast_shadow and C is not None and canvas is not None)):
+                        if rough_history is not None and (
+                            placed or (self.cast_shadow and C is not None and canvas is not None)
+                        ):
                             rough = frame.cpu().numpy() if placed else bg_np
                             rough_frames[-1] = rough
                             bundle = rough_history.encode_window(n_bg, rough_frames)
                             k = self._placement_intrinsics(frame_index)
                             intrinsics, fov = self._shading_intrinsics(k)
                             estimates = self.pipeline.heads.predict(bundle, rough, fov, selection=composite_heads)
-                            estimates['hdr'] = head_outputs['hdr']
+                            estimates["hdr"] = head_outputs["hdr"]
                             shadow = None
                             if self.cast_shadow:
                                 down, height = self._ground_plane(frame_index)
                                 if self.shadow_mode == "fast":
-                                    rotation = (None if self.camera_track is None else
-                                                self.camera_track.c2w[frame_index, :3, :3])
+                                    rotation = (
+                                        None
+                                        if self.camera_track is None
+                                        else self.camera_track.c2w[frame_index, :3, :3]
+                                    )
                                     shadow = fast_shadow.cast(canvas, C, k, down, height, estimates, bg_np, rotation)
                                 else:
                                     shadow = cast(canvas, C, k, down, height, estimates)
@@ -960,8 +1159,11 @@ class Loop:
                             if self.on_output is not None:
                                 head_outputs.update(estimates, rough_composite=rough)
                                 if placed:
-                                    head_outputs.update(relight_region=info['region'], relight_alpha=info['alpha'],
-                                                        relight_exposure=gain)
+                                    head_outputs.update(
+                                        relight_region=info["region"],
+                                        relight_alpha=info["alpha"],
+                                        relight_exposure=gain,
+                                    )
                                 if shadowed:
                                     head_outputs.update(shadow_region=shadow.region, shadow_gain=shadow.gain)
                         if self.refiner is not None:
@@ -971,11 +1173,32 @@ class Loop:
                     elif bg_np.shape[:2] == (self.H, self.W):
                         frame_np = bg_np
                     else:
-                        frame_np = O.resize_background(torch.from_numpy(bg_np.copy()).to(self.device), (self.H, self.W)).cpu().numpy()
-                    self.out.put(dict(frame=frame_np, n_bg=n_bg, t_arrive=t_arrive, t_input=t_input, t_start=t_start, t_sample=t_sample,
-                                      t_done=time.perf_counter(), changes=changes, placed=placed, place=place,
-                                      state=(state.X, state.Y) if state is not None else None, world=world, refined=refined, relit=relit,
-                                      shadowed=shadowed, n_fg=obj_item[0] if obj_item is not None else None, heads=dict(head_outputs)))
+                        frame_np = (
+                            O.resize_background(torch.from_numpy(bg_np.copy()).to(self.device), (self.H, self.W))
+                            .cpu()
+                            .numpy()
+                        )
+                    self.out.put(
+                        dict(
+                            frame=frame_np,
+                            n_bg=n_bg,
+                            t_arrive=t_arrive,
+                            t_input=t_input,
+                            t_start=t_start,
+                            t_sample=t_sample,
+                            t_done=time.perf_counter(),
+                            changes=changes,
+                            placed=placed,
+                            place=place,
+                            state=(state.X, state.Y) if state is not None else None,
+                            world=world,
+                            refined=refined,
+                            relit=relit,
+                            shadowed=shadowed,
+                            n_fg=obj_item[0] if obj_item is not None else None,
+                            heads=dict(head_outputs),
+                        )
+                    )
         except Exception as e:
             if not self.halt.is_set():
                 self.error = e
@@ -1000,12 +1223,13 @@ class Loop:
             if self.pipeline is not None:
                 if self.shader is not None:
                     from .relighting import REQUIRED_HEADS
-                    shared_dense = 'geometry_materials' in self.pipeline.heads.names
+
+                    shared_dense = "geometry_materials" in self.pipeline.heads.names
                     for name in REQUIRED_HEADS:
-                        if shared_dense and name in ('geometry', 'materials'):
+                        if shared_dense and name in ("geometry", "materials"):
                             continue
                         self.pipeline.heads.enable(name)
-                    self.notes['enabled'] = list(self.pipeline.heads.names)
+                    self.notes["enabled"] = list(self.pipeline.heads.names)
                 self.pipeline.prepare()
             self._warm()
         except BaseException:
@@ -1013,7 +1237,7 @@ class Loop:
             raise
         self.t_run = time.perf_counter()
         if self.sliding is not None:
-            self.sliding.start()                                # the encoder loads while the first frames come
+            self.sliding.start()  # the encoder loads while the first frames come
         for s in (self.bg, self.obj):
             s.start()
         worker = threading.Thread(target=self._work, daemon=True, name="compositing")
@@ -1066,17 +1290,17 @@ class Loop:
                 if self.on_output is not None:
                     self.on_output(out)
                 if t0 is None and (out["placed"] or (self.pipeline is not None and out["state"] is not None)):
-                    t0 = t_shown                                # the key script and the clock start with the first picture of the object
+                    t0 = t_shown  # the key script and the clock start with the first picture of the object
                     placed_at = len(presents)
                 presents.append(t_shown)
-                relit_frames += out['relit']
-                shadowed_frames += out['shadowed']
+                relit_frames += out["relit"]
+                shadowed_frames += out["shadowed"]
                 if self.refiner is not None:
                     ready = (out["t_done"] - out["t_input"]) * 1000.0
                     frame_ready.append(ready)
                     if out["refined"]:
                         refined_ready.append(ready)
-                if out["placed"]:                               # the timings are of frames with the object in them
+                if out["placed"]:  # the timings are of frames with the object in them
                     lag.append((t_shown - out["t_arrive"]) * 1000.0)
                     inside.append((out["t_arrive"] - out["t_input"]) * 1000.0)
                     whole.append((t_shown - out["t_input"]) * 1000.0)
@@ -1091,10 +1315,15 @@ class Loop:
                     last_title = t_shown
                     span = presents[-1] - presents[max(0, len(presents) - 31)]
                     recent = [u[0] for u in self.updates[-60:] if u[0] > t_shown - 2.0]
-                    window.set_title("compositor stream | %.1f frames per second | %.0f ms from input to screen%s%s | W A S D move, Q quit"
-                                     % (min(30, len(presents) - 1) / span if span > 0 else 0.0, float(np.mean(whole[-30:])) if whole else 0.0,
-                                        " | scene read %.0f times a second" % (len(recent) / 2.0) if recent else "",
-                                        "" if out["placed"] else " | waiting for the heads"))
+                    window.set_title(
+                        "compositor stream | %.1f frames per second | %.0f ms from input to screen%s%s | W A S D move, Q quit"
+                        % (
+                            min(30, len(presents) - 1) / span if span > 0 else 0.0,
+                            float(np.mean(whole[-30:])) if whole else 0.0,
+                            " | scene read %.0f times a second" % (len(recent) / 2.0) if recent else "",
+                            "" if out["placed"] else " | waiting for the heads",
+                        )
+                    )
                 if self.seconds is not None and t0 is not None and t_shown - t0 >= self.seconds:
                     quit_asked = True
         except KeyboardInterrupt:
@@ -1111,101 +1340,179 @@ class Loop:
         if self.error is not None:
             raise self.error
         seconds = presents[-1] - presents[0] if len(presents) > 1 else 0.0
-        with_object = [u for u in self.updates if u[3]]         # the scene maps that came while the object was shown
+        with_object = [u for u in self.updates if u[3]]  # the scene maps that came while the object was shown
         took = with_object[-1][0] - with_object[0][0] if len(with_object) > 1 else 0.0
-        scene = dict(updates=len(self.updates), with_object=len(with_object),
-                     per_second=float((len(with_object) - 1) / took) if took > 0 else 0.0,
-                     pass_ms=stat([u[1] for u in with_object]), age_ms=stat([u[2] for u in with_object if np.isfinite(u[2])]),
-                     frames_passed_over=int(getattr(self.sliding, "passed_over", 0)) - self.passed_before,
-                     clip=list(getattr(self.sliding, "clip", self.clip))) if self.sliding is not None else None
-        summary = dict(window=window.name, frames=len(presents), seconds=float(seconds), size=(self.W, self.H),
-                    fps=float((len(presents) - 1) / seconds) if seconds > 0 else 0.0,
-                    arrived=int(self.bg.count), not_composited=int(self.bg.latest.dropped), not_shown=int(self.out.dropped),
-                    object_frames=int(self.obj.count), frames_before_the_object=placed_at, live_input=bool(self.bg.live),
-                    unstamped=int(self.bg.unstamped), input_to_screen_ms=stat(whole), input_to_decoded_ms=stat(inside),
-                    decoded_to_screen_ms=stat(lag), compose_ms=stat(work), show_ms=stat(show), key_to_picture_ms=stat(delays),
-                    gap_ms=stat(np.diff(presents) * 1000.0 if len(presents) > 1 else []), track=track, heads=dict(self.notes),
-                    start=self.start, start_scale=self.size, scene=scene)
+        scene = (
+            dict(
+                updates=len(self.updates),
+                with_object=len(with_object),
+                per_second=float((len(with_object) - 1) / took) if took > 0 else 0.0,
+                pass_ms=stat([u[1] for u in with_object]),
+                age_ms=stat([u[2] for u in with_object if np.isfinite(u[2])]),
+                frames_passed_over=int(getattr(self.sliding, "passed_over", 0)) - self.passed_before,
+                clip=list(getattr(self.sliding, "clip", self.clip)),
+            )
+            if self.sliding is not None
+            else None
+        )
+        summary = dict(
+            window=window.name,
+            frames=len(presents),
+            seconds=float(seconds),
+            size=(self.W, self.H),
+            fps=float((len(presents) - 1) / seconds) if seconds > 0 else 0.0,
+            arrived=int(self.bg.count),
+            not_composited=int(self.bg.latest.dropped),
+            not_shown=int(self.out.dropped),
+            object_frames=int(self.obj.count),
+            frames_before_the_object=placed_at,
+            live_input=bool(self.bg.live),
+            unstamped=int(self.bg.unstamped),
+            input_to_screen_ms=stat(whole),
+            input_to_decoded_ms=stat(inside),
+            decoded_to_screen_ms=stat(lag),
+            compose_ms=stat(work),
+            show_ms=stat(show),
+            key_to_picture_ms=stat(delays),
+            gap_ms=stat(np.diff(presents) * 1000.0 if len(presents) > 1 else []),
+            track=track,
+            heads=dict(self.notes),
+            start=self.start,
+            start_scale=self.size,
+            scene=scene,
+        )
         if self.camera_track is not None:
             summary["world_track"] = world_track
         if self.refiner is not None:
-            summary["diffusion"] = dict(refined_frames=len(refined_ready), frame_ready_ms=stat(frame_ready),
-                                        refined_ready_ms=stat(refined_ready), over_100ms=sum(ms > 100 for ms in frame_ready))
+            summary["diffusion"] = dict(
+                refined_frames=len(refined_ready),
+                frame_ready_ms=stat(frame_ready),
+                refined_ready_ms=stat(refined_ready),
+                over_100ms=sum(ms > 100 for ms in frame_ready),
+            )
         if self.shader is not None:
-            summary["relighting"] = dict(relit_frames=relit_frames, shadowed_frames=shadowed_frames,
-                                        cast_shadow=self.cast_shadow, shadow_mode=self.shadow_mode)
+            summary["relighting"] = dict(
+                relit_frames=relit_frames,
+                shadowed_frames=shadowed_frames,
+                cast_shadow=self.cast_shadow,
+                shadow_mode=self.shadow_mode,
+            )
         return summary
 
 
 def report(s):
     """The summary of a run as text lines."""
-    lines = ["%d frames shown in %.1f s on a %s window: %.1f frames per second" % (s["frames"], s["seconds"], s["window"], s["fps"]),
-             "background frames arrived %d, not composited (a newer one came first) %d, composited but not shown %d"
-             % (s["arrived"], s["not_composited"], s["not_shown"])]
+    lines = [
+        "%d frames shown in %.1f s on a %s window: %.1f frames per second"
+        % (s["frames"], s["seconds"], s["window"], s["fps"]),
+        "background frames arrived %d, not composited (a newer one came first) %d, composited but not shown %d"
+        % (s["arrived"], s["not_composited"], s["not_shown"]),
+    ]
     a, i, c, w = s["input_to_screen_ms"], s["input_to_decoded_ms"], s["compose_ms"], s["show_ms"]
     if a["n"]:
-        lines.append("from a frame's arrival at the input to the screen, over the %d frames with the object: %.1f ms at the median, "
-                     "%.1f ms at the 95th percentile, %.1f ms at worst" % (a["n"], a["median"], a["p95"], a["max"]))
+        lines.append(
+            "from a frame's arrival at the input to the screen, over the %d frames with the object: %.1f ms at the median, "
+            "%.1f ms at the 95th percentile, %.1f ms at worst" % (a["n"], a["median"], a["p95"], a["max"])
+        )
         if s["live_input"]:
-            lines.append("  of that at the median: %.1f ms in ffmpeg (receiving, buffering, decoding), %.1f ms compositing, %.1f ms showing"
-                         % (i["median"], c["median"], w["median"]))
+            lines.append(
+                "  of that at the median: %.1f ms in ffmpeg (receiving, buffering, decoding), %.1f ms compositing, %.1f ms showing"
+                % (i["median"], c["median"], w["median"])
+            )
         else:
-            lines.append("  of that at the median: %.1f ms compositing, %.1f ms showing. The input is a file read at its own rate: a frame "
-                         "counts as arrived when the reader hands it over, as from a camera; a network stream adds its receiving and decoding"
-                         % (c["median"], w["median"]))
+            lines.append(
+                "  of that at the median: %.1f ms compositing, %.1f ms showing. The input is a file read at its own rate: a frame "
+                "counts as arrived when the reader hands it over, as from a camera; a network stream adds its receiving and decoding"
+                % (c["median"], w["median"])
+            )
     d = s["key_to_picture_ms"]
     if d["n"]:
-        lines.append("from a key going down or up to the picture that shows it: %.0f ms on average, %.0f ms at the 95th percentile, "
-                     "%.0f ms at worst (%d key events)" % (d["mean"], d["p95"], d["max"], d["n"]))
+        lines.append(
+            "from a key going down or up to the picture that shows it: %.0f ms on average, %.0f ms at the 95th percentile, "
+            "%.0f ms at worst (%d key events)" % (d["mean"], d["p95"], d["max"], d["n"])
+        )
     h = s["heads"]
     if "history" in h:
-        lines.append("%s shared JEPA: %s, %d frames inferred" % (h["history"], ", ".join(h["enabled"]) or "heads disabled",
-                                                              h["inference_frames"]))
+        lines.append(
+            "%s shared JEPA: %s, %d frames inferred"
+            % (h["history"], ", ".join(h["enabled"]) or "heads disabled", h["inference_frames"])
+        )
         if "ready_s" in h:
             lines.append("placement ready after %.2f s, camera from %s" % (h["ready_s"], h["placement_camera"]))
     elif h:
         if h.get("shared_encoder"):
-            lines.append("shared encoder: first features %.1f s after the start; camera inferred from %d feature result(s), then held fixed"
-                         % (h.get("features_s", 0.0), h.get("camera_updates", 0)))
-        lines.append("step 1's head: %.1f s for the stream's first frames, then %.1f s for the numbers%s; the object was on screen %.1f s "
-                     "after the start" % (h.get("waited_s", 0.0), h.get("numbers_s", 0.0),
-                                          "; step 3 had its first scene map %.1f s after the start" % h["scene_s"] if "scene_s" in h else "",
-                                          h.get("ready_s", 0.0)))
+            lines.append(
+                "shared encoder: first features %.1f s after the start; camera inferred from %d feature result(s), then held fixed"
+                % (h.get("features_s", 0.0), h.get("camera_updates", 0))
+            )
+        lines.append(
+            "step 1's head: %.1f s for the stream's first frames, then %.1f s for the numbers%s; the object was on screen %.1f s "
+            "after the start"
+            % (
+                h.get("waited_s", 0.0),
+                h.get("numbers_s", 0.0),
+                "; step 3 had its first scene map %.1f s after the start" % h["scene_s"] if "scene_s" in h else "",
+                h.get("ready_s", 0.0),
+            )
+        )
     c = s.get("scene")
     if c and c["with_object"] > 1:
-        lines.append("step 3 read the background anew %d times while the object was shown, %.1f times a second (one pass of the encoder "
-                     "over %s: %.0f ms at the median, its waits for the gaps between frames included); a new scene map "
-                     "was in use %.0f ms after the newest frame in it had arrived (95th percentile %.0f ms)%s"
-                     % (c["with_object"], c["per_second"],
-                        "the %d newest frames" % c["clip"][0] if c["clip"][1] == 1 else "%d frames, one every %d, up to the newest" % tuple(c["clip"]),
-                        c["pass_ms"]["median"], c["age_ms"].get("median", float("nan")),
-                        c["age_ms"].get("p95", float("nan")),
-                        "; %d frames were not handed to the encoder in time" % c["frames_passed_over"] if c["frames_passed_over"] else ""))
+        lines.append(
+            "step 3 read the background anew %d times while the object was shown, %.1f times a second (one pass of the encoder "
+            "over %s: %.0f ms at the median, its waits for the gaps between frames included); a new scene map "
+            "was in use %.0f ms after the newest frame in it had arrived (95th percentile %.0f ms)%s"
+            % (
+                c["with_object"],
+                c["per_second"],
+                "the %d newest frames" % c["clip"][0]
+                if c["clip"][1] == 1
+                else "%d frames, one every %d, up to the newest" % tuple(c["clip"]),
+                c["pass_ms"]["median"],
+                c["age_ms"].get("median", float("nan")),
+                c["age_ms"].get("p95", float("nan")),
+                "; %d frames were not handed to the encoder in time" % c["frames_passed_over"]
+                if c["frames_passed_over"]
+                else "",
+            )
+        )
     if h.get("read"):
-        lines.append("the head read off the background: vanishing line row %.0f, focal length %.0f px, camera %.2f m from the ground, "
-                     "tilted down %.1f degrees; the object started at pixel (%.0f, %.0f), %.2f output pixels per object pixel"
-                     % (h["read"][0], h["read"][1], h["read"][2], h["read"][3], s["start"][0], s["start"][1], s["start_scale"]))
+        lines.append(
+            "the head read off the background: vanishing line row %.0f, focal length %.0f px, camera %.2f m from the ground, "
+            "tilted down %.1f degrees; the object started at pixel (%.0f, %.0f), %.2f output pixels per object pixel"
+            % (h["read"][0], h["read"][1], h["read"][2], h["read"][3], s["start"][0], s["start"][1], s["start_scale"])
+        )
     if h.get("camera_motion"):
-        lines.append("World placement uses the learned ground plane from frame %d and the supplied camera track." % h["reference_frame"])
+        lines.append(
+            "World placement uses the learned ground plane from frame %d and the supplied camera track."
+            % h["reference_frame"]
+        )
     if (relighting := s.get("relighting")) is not None:
         lines.append(f"Second pass shaded the foreground in {relighting['relit_frames']} frames")
         if relighting["cast_shadow"]:
-            lines.append(f"{relighting['shadow_mode']} ground shadow rendered in {relighting['shadowed_frames']} frames")
+            lines.append(
+                f"{relighting['shadow_mode']} ground shadow rendered in {relighting['shadowed_frames']} frames"
+            )
     if (refinement := s.get("diffusion")) is not None:
         ready = refinement["frame_ready_ms"]
-        lines.append(f"Live diffusion completed on {refinement['refined_frames']} frames, "
-                     f"{refinement['over_100ms']} of {ready['n']} frames over 100 ms to ready")
+        lines.append(
+            f"Live diffusion completed on {refinement['refined_frames']} frames, "
+            f"{refinement['over_100ms']} of {ready['n']} frames over 100 ms to ready"
+        )
         if ready["n"]:
-            lines.append(f"Input to frame ready: {ready['median']:.1f} ms median, {ready['p95']:.1f} ms p95, {ready['max']:.1f} ms max")
+            lines.append(
+                f"Input to frame ready: {ready['median']:.1f} ms median, {ready['p95']:.1f} ms p95, {ready['max']:.1f} ms max"
+            )
     return lines
 
 
 # ---------------------------------------------------------------- command line
 
+
 def take_source(name, role):
-    """"take:<id>[/cam]" -> (url, alpha url or None): the video files of a stored take.
+    """ "take:<id>[/cam]" -> (url, alpha url or None): the video files of a stored take.
     Only file names are taken from the take; no label is read."""
     from .takes import Take
+
     spec = name[5:]
     tid, slash, cam = spec.rpartition("/")
     if not slash or os.path.isdir(spec):
@@ -1243,10 +1550,38 @@ def open_sources(bg, obj, obj_alpha=None, obj_key=None, log=print, *, background
     return back, thing, (2 if form.get("key") or not obj.startswith("take:") else 1)
 
 
-def run(bg, obj, obj_alpha=None, obj_key=None, start=None, size=None, speed=1.5, window="auto", keys=None, seconds=None, device=None,
-        rescale=True, log=print, clip=None, *, background_size=CAMERA[:2], camera_track=None, diffusion_checkpoint=None,
-        heads=None, pipeline=None, fov=None, on_output=None, head_output=None, relight=False, cast_shadow=None,
-        single_frame=False, dino_size=None, dino_generation=2, relight_geometry_checkpoint=None, shadow_mode="fast"):
+def run(
+    bg,
+    obj,
+    obj_alpha=None,
+    obj_key=None,
+    start=None,
+    size=None,
+    speed=1.5,
+    window="auto",
+    keys=None,
+    seconds=None,
+    device=None,
+    rescale=True,
+    log=print,
+    clip=None,
+    *,
+    background_size=CAMERA[:2],
+    camera_track=None,
+    diffusion_checkpoint=None,
+    heads=None,
+    pipeline=None,
+    fov=None,
+    on_output=None,
+    head_output=None,
+    relight=False,
+    cast_shadow=None,
+    single_frame=False,
+    dino_size=None,
+    dino_generation=2,
+    relight_geometry_checkpoint=None,
+    shadow_mode="fast",
+):
     """Run a stream and optionally send each presented RGB frame and head outputs to a sink.
 
     ``on_output`` receives the composite (``frame``), source indices (``n_bg`` and
@@ -1284,7 +1619,10 @@ def run(bg, obj, obj_alpha=None, obj_key=None, start=None, size=None, speed=1.5,
     if rescale:
         factors, found = thing.own_size_factors()
         if factors is not None:
-            log("the object changes its own size %.2f times within its clip of %d frames; that is taken out" % (found["clip_size_change"], found["frames"]))
+            log(
+                "the object changes its own size %.2f times within its clip of %d frames; that is taken out"
+                % (found["clip_size_change"], found["frames"])
+            )
         elif not thing.live:
             log("the object clip is played as it is: %s" % found.get("why"))
     H, W, _ = O.output_size(back.h, back.w)
@@ -1293,19 +1631,25 @@ def run(bg, obj, obj_alpha=None, obj_key=None, start=None, size=None, speed=1.5,
             raise ValueError("The shared heads require a 1280×720 background")
         if single_frame:
             from .shared_heads import Pipeline
-            pipeline = Pipeline.single_frame_relight(HEAD_ROOT, device=device, dino_size=dino_size,
-                                                      dino_generation=dino_generation,
-                                                      geometry_checkpoint=relight_geometry_checkpoint)
+
+            pipeline = Pipeline.single_frame_relight(
+                HEAD_ROOT,
+                device=device,
+                dino_size=dino_size,
+                dino_generation=dino_generation,
+                geometry_checkpoint=relight_geometry_checkpoint,
+            )
         elif pipeline is None:
             from .shared_heads import HEAD_NAMES, Pipeline
+
             selected = DEFAULT_HEADS if heads is None else heads
             if isinstance(selected, str):
-                if selected == 'all':
+                if selected == "all":
                     selected = HEAD_NAMES
-                elif selected == 'none':
+                elif selected == "none":
                     selected = ()
                 else:
-                    selected = tuple(name.strip() for name in selected.split(','))
+                    selected = tuple(name.strip() for name in selected.split(","))
             pipeline = Pipeline(HEAD_ROOT, device=device, enabled=selected)
         elif torch.device(pipeline.device) != torch.device(device):
             raise ValueError("The supplied pipeline and compositor must use the same device")
@@ -1327,6 +1671,7 @@ def run(bg, obj, obj_alpha=None, obj_key=None, start=None, size=None, speed=1.5,
             if (H, W) != NATIVE_HW:
                 raise ValueError("Live diffusion requires 1280×720 input")
             from diffuse.live import LiveDiffusion
+
             threads = torch.get_num_threads()
             if threads > 4:
                 torch.set_num_threads(4)
@@ -1340,25 +1685,52 @@ def run(bg, obj, obj_alpha=None, obj_key=None, start=None, size=None, speed=1.5,
         if head_output is not None:
             folder = Path(head_output)
             folder.mkdir(parents=True, exist_ok=True)
-            if any(folder.glob('frame_*.npz')):
+            if any(folder.glob("frame_*.npz")):
                 raise ValueError("--head-output requires a directory without previous frame outputs")
 
             def sink(item):
-                values = {k: v.detach().cpu().numpy() if isinstance(v, torch.Tensor) else np.asarray(v)
-                          for k, v in item['heads'].items() if k != 'occlusion_context'}
+                values = {
+                    k: v.detach().cpu().numpy() if isinstance(v, torch.Tensor) else np.asarray(v)
+                    for k, v in item["heads"].items()
+                    if k != "occlusion_context"
+                }
                 path = folder / f"frame_{item['n_bg']:08d}.npz"
-                with path.with_suffix('.tmp').open('wb') as file:
-                    np.savez(file, frame=item['frame'], n_bg=item['n_bg'],
-                             n_fg=-1 if item['n_fg'] is None else item['n_fg'], **values)
-                path.with_suffix('.tmp').replace(path)
+                with path.with_suffix(".tmp").open("wb") as file:
+                    np.savez(
+                        file,
+                        frame=item["frame"],
+                        n_bg=item["n_bg"],
+                        n_fg=-1 if item["n_fg"] is None else item["n_fg"],
+                        **values,
+                    )
+                path.with_suffix(".tmp").replace(path)
                 if on_output is not None:
                     on_output(item)
 
         win = open_window(window, W, H, "compositor")
-        loop = Loop(back, thing, win, start=start, size=size, speed=speed, device=device, keys=keys, seconds=seconds, clean=clean,
-                    factors=factors, log=log, clip=clip or CLIP, camera_track=camera_track, refiner=refiner,
-                    pipeline=pipeline, fov=fov, on_output=sink, relight=relight, cast_shadow=cast_shadow is not False,
-                    shadow_mode=shadow_mode)
+        loop = Loop(
+            back,
+            thing,
+            win,
+            start=start,
+            size=size,
+            speed=speed,
+            device=device,
+            keys=keys,
+            seconds=seconds,
+            clean=clean,
+            factors=factors,
+            log=log,
+            clip=clip or CLIP,
+            camera_track=camera_track,
+            refiner=refiner,
+            pipeline=pipeline,
+            fov=fov,
+            on_output=sink,
+            relight=relight,
+            cast_shadow=cast_shadow is not False,
+            shadow_mode=shadow_mode,
+        )
         summary = loop.run()
     for line in report(summary):
         log(line)
@@ -1366,60 +1738,137 @@ def run(bg, obj, obj_alpha=None, obj_key=None, start=None, size=None, speed=1.5,
 
 
 def colour(text):
-    """"00FF00" or "0,255,0" -> (r, g, b)."""
+    """ "00FF00" or "0,255,0" -> (r, g, b)."""
     text = text.strip().lstrip("#")
     if "," in text:
         return tuple(int(x) for x in text.split(","))
-    return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
+    return tuple(int(text[i : i + 2], 16) for i in (0, 2, 4))
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Live streaming: input, decode, control and inference, overlay, play.")
-    ap.add_argument("--bg", required=True, help="background: camera (this machine's first camera; camera:1 the second), a device, a network "
-                                                "address, a video file, or take:<id>[/cam]")
-    ap.add_argument("--obj", "--fg", required=True, help="object video: take:<id>[/cam], or a video with an alpha channel, with --obj-alpha, "
-                                                 "or of the object on a plain backdrop")
+    ap.add_argument(
+        "--bg",
+        required=True,
+        help="background: camera (this machine's first camera; camera:1 the second), a device, a network "
+        "address, a video file, or take:<id>[/cam]",
+    )
+    ap.add_argument(
+        "--obj",
+        "--fg",
+        required=True,
+        help="object video: take:<id>[/cam], or a video with an alpha channel, with --obj-alpha, "
+        "or of the object on a plain backdrop",
+    )
     ap.add_argument("--obj-alpha", "--fg-alpha", default=None, help="a video whose grey value is the object's alpha")
-    ap.add_argument("--obj-key", default=None, help="colour of the plain backdrop the object stands on, RRGGBB (default: found from the border "
-                                                    "of the object video's first frame)")
-    ap.add_argument("--start", default=None, help="u,v: start pixel of the foot (default: the middle, below the vanishing line)")
-    ap.add_argument("--size", type=float, default=None, help="output pixels per object pixel at the start (default: as the object video has "
-                                                             "it, at most 45 %% of the picture's height); + and - change it while running")
+    ap.add_argument(
+        "--obj-key",
+        default=None,
+        help="colour of the plain backdrop the object stands on, RRGGBB (default: found from the border "
+        "of the object video's first frame)",
+    )
+    ap.add_argument(
+        "--start", default=None, help="u,v: start pixel of the foot (default: the middle, below the vanishing line)"
+    )
+    ap.add_argument(
+        "--size",
+        type=float,
+        default=None,
+        help="output pixels per object pixel at the start (default: as the object video has "
+        "it, at most 45 %% of the picture's height); + and - change it while running",
+    )
     ap.add_argument("--speed", type=float, default=1.5, help="metres per second")
-    ap.add_argument("--rescale", action=argparse.BooleanOptionalAction, default=True,
-                    help="take the object's own size change out of its clip (an object video that is a file; default: on)")
+    ap.add_argument(
+        "--rescale",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="take the object's own size change out of its clip (an object video that is a file; default: on)",
+    )
     ap.add_argument("--window", default="auto", choices=("auto", "glfw", "tk", "none"))
     ap.add_argument("--keys", default=None, help='key script instead of a person, for example "d:1,w:2"')
     ap.add_argument("--seconds", type=float, default=None, help="end the run this long after the object appears")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    ap.add_argument("--camera-track", help="frame-aligned OpenCV poses and intrinsics for world placement on a background file")
+    ap.add_argument(
+        "--camera-track", help="frame-aligned OpenCV poses and intrinsics for world placement on a background file"
+    )
     ap.add_argument("--diffusion-checkpoint", help="One-pass RGB or RGB+JEPA checkpoint for live 720p refinement")
-    ap.add_argument("--relight", action="store_true", help="Shade the foreground using clean-background HDR and rough-composite G-buffers")
-    ap.add_argument("--single-frame", action="store_true",
-                    help="Use the retrained 1x1 JEPA and shared geometry/material head with --relight")
-    ap.add_argument("--dino-size", choices=('s', 'b', 'l'),
-                    help="Use DINO for rough-composite geometry with --single-frame --relight")
-    ap.add_argument("--dino-generation", type=int, choices=(2, 3), default=2,
-                    help="DINO generation for the rough-composite pass (default: 2)")
+    ap.add_argument(
+        "--relight",
+        action="store_true",
+        help="Shade the foreground using clean-background HDR and rough-composite G-buffers",
+    )
+    ap.add_argument(
+        "--single-frame",
+        action="store_true",
+        help="Use the retrained 1x1 JEPA and shared geometry/material head with --relight",
+    )
+    ap.add_argument(
+        "--dino-size",
+        choices=("s", "b", "l"),
+        help="Use DINO for rough-composite geometry with --single-frame --relight",
+    )
+    ap.add_argument(
+        "--dino-generation",
+        type=int,
+        choices=(2, 3),
+        default=2,
+        help="DINO generation for the rough-composite pass (default: 2)",
+    )
     ap.add_argument("--relight-geometry-checkpoint", help="Override the single-frame relighting geometry checkpoint")
-    ap.add_argument("--cast-shadow", action=argparse.BooleanOptionalAction, default=None,
-                    help="Cast a ground shadow (enabled with --relight)")
-    ap.add_argument("--shadow-mode", choices=('fast', 'hdr'), default='fast',
-                    help="Use a stable soft key and contact shadow, or integrate all HDR directions (hdr)")
-    ap.add_argument("--heads", help="Comma-separated camera,occlusion,geometry,segmentation,materials,sun,hdr, or all or none. Default: camera,occlusion")
-    ap.add_argument("--head-output", help="Save the composite and enabled head outputs by background frame in this directory (.npz)")
-    ap.add_argument("--fov", type=float, help="Background horizontal FOV in degrees for HDR lighting and fallback placement")
-    ap.add_argument('--source-resolution',action='store_true',help='Use the source raster and legacy encoder')
+    ap.add_argument(
+        "--cast-shadow",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Cast a ground shadow (enabled with --relight)",
+    )
+    ap.add_argument(
+        "--shadow-mode",
+        choices=("fast", "hdr"),
+        default="fast",
+        help="Use a stable soft key and contact shadow, or integrate all HDR directions (hdr)",
+    )
+    ap.add_argument(
+        "--heads",
+        help="Comma-separated camera,occlusion,geometry,segmentation,materials,sun,hdr, or all or none. Default: camera,occlusion",
+    )
+    ap.add_argument(
+        "--head-output", help="Save the composite and enabled head outputs by background frame in this directory (.npz)"
+    )
+    ap.add_argument(
+        "--fov", type=float, help="Background horizontal FOV in degrees for HDR lighting and fallback placement"
+    )
+    ap.add_argument("--source-resolution", action="store_true", help="Use the source raster and legacy encoder")
     ap.add_argument("--clip", help="Use the legacy FRAMESxSTEP encoder, for example 2x1 or 16x8")
     a = ap.parse_args(argv)
     try:
-        run(a.bg, a.obj, obj_alpha=a.obj_alpha, obj_key=colour(a.obj_key) if a.obj_key else None,
-            start=tuple(float(x) for x in a.start.split(",")) if a.start else None, size=a.size, speed=a.speed, window=a.window, keys=a.keys,
-            seconds=a.seconds, device=a.device, rescale=a.rescale, clip=clip_of(a.clip) if a.clip else CLIP if a.source_resolution else None,
-            background_size=None if a.source_resolution else CAMERA[:2], camera_track=a.camera_track,
-            diffusion_checkpoint=a.diffusion_checkpoint, heads=a.heads, fov=a.fov, head_output=a.head_output,
-            relight=a.relight, cast_shadow=a.cast_shadow, shadow_mode=a.shadow_mode, single_frame=a.single_frame, dino_size=a.dino_size,
-            dino_generation=a.dino_generation, relight_geometry_checkpoint=a.relight_geometry_checkpoint)
+        run(
+            a.bg,
+            a.obj,
+            obj_alpha=a.obj_alpha,
+            obj_key=colour(a.obj_key) if a.obj_key else None,
+            start=tuple(float(x) for x in a.start.split(",")) if a.start else None,
+            size=a.size,
+            speed=a.speed,
+            window=a.window,
+            keys=a.keys,
+            seconds=a.seconds,
+            device=a.device,
+            rescale=a.rescale,
+            clip=clip_of(a.clip) if a.clip else CLIP if a.source_resolution else None,
+            background_size=None if a.source_resolution else CAMERA[:2],
+            camera_track=a.camera_track,
+            diffusion_checkpoint=a.diffusion_checkpoint,
+            heads=a.heads,
+            fov=a.fov,
+            head_output=a.head_output,
+            relight=a.relight,
+            cast_shadow=a.cast_shadow,
+            shadow_mode=a.shadow_mode,
+            single_frame=a.single_frame,
+            dino_size=a.dino_size,
+            dino_generation=a.dino_generation,
+            relight_geometry_checkpoint=a.relight_geometry_checkpoint,
+        )
     except ValueError as e:
         ap.error(str(e))
 

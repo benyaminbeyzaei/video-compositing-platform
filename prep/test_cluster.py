@@ -13,16 +13,30 @@ LIGHT = {"method": "ground_ratio", "params": {}}
 
 def task(data, stage, runtime, inputs, out):
     entry = {**LIGHT, "runtime": runtime}
-    return {"stage": stage, "entry": entry, "inputs": {i: f"{data}/store/{i}/{k}" for i, k in inputs.items()},
-            "out": f"{data}/store/{stage}/{out}", "extra": {}, "record": {"stage": stage, "inputs": inputs}}
+    return {
+        "stage": stage,
+        "entry": entry,
+        "inputs": {i: f"{data}/store/{i}/{k}" for i, k in inputs.items()},
+        "out": f"{data}/store/{stage}/{out}",
+        "extra": {},
+        "record": {"stage": stage, "inputs": inputs},
+    }
 
 
 def setup(tmp):
     data = f"{tmp}/data"
     for s, k in PARK.items():
         shutil.copytree(f"{run.STORE}/{s}/{k}", f"{data}/store/{s}/{k}")
-    json.dump({"cluster": {"helper": os.path.join(run.ROOT, "tools/test_cluster_helper.sh"), "poll_s": 1,
-                           "setup": f"source {run.ROOT}/prep/.venv/bin/activate"}}, open(f"{tmp}/runtimes.json", "w"))
+    json.dump(
+        {
+            "cluster": {
+                "helper": os.path.join(run.ROOT, "tools/test_cluster_helper.sh"),
+                "poll_s": 1,
+                "setup": f"source {run.ROOT}/prep/.venv/bin/activate",
+            }
+        },
+        open(f"{tmp}/runtimes.json", "w"),
+    )
     cluster.SETTINGS, run.DATA = f"{tmp}/runtimes.json", data
     os.environ["FAKE_CLUSTER"] = f"{tmp}/cluster"
     return data
@@ -43,9 +57,11 @@ def test_light_through_the_runtime_equals_a_local_run(data):
 def test_one_job_for_the_stages_that_can_share_it(data, tmp):
     # camera and rows on the cluster, light (reads camera) here: one job with both, light after it
     os.environ["FAKE_CLUSTER"] = f"{tmp}/untouched"
-    tasks = [task(data, "camera", "cluster", {"plate": PARK["plate"]}, "c"),
-             task(data, "light", "local", {"plate": PARK["plate"], "camera": "c"}, "l"),
-             task(data, "rows", "cluster", {"plate": PARK["plate"]}, "r")]
+    tasks = [
+        task(data, "camera", "cluster", {"plate": PARK["plate"]}, "c"),
+        task(data, "light", "local", {"plate": PARK["plate"], "camera": "c"}, "l"),
+        task(data, "rows", "cluster", {"plate": PARK["plate"]}, "r"),
+    ]
     assert run.run_tasks(tasks, f"{tmp}/dry") == ["camera", "rows", "light"]
     jobs = [f for f in os.listdir(f"{tmp}/dry/jobs") if f.endswith(".json")]
     assert len(jobs) == 1, jobs

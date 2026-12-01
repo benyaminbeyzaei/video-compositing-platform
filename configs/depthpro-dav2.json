@@ -3,15 +3,15 @@
   "description": "The camera from the sky and two depth models, DepthPro and Depth Anything V2, hiding behind things by ground rows, the shadow from the scene's own, the object cut out with BiRefNet. Every stage that loads a model (DepthPro, Depth Anything V2, BiRefNet) runs on the cluster's GPU. The other configs build on this one and inherit that.",
   "kind": "prepared",
   "stages": {
-    "plate": {"method": "median", "params": {}},
-    "camera": {"method": "sky_and_depth", "params": {}, "runtime": "cluster"},
-    "light": {"method": "ground_ratio", "params": {}},
-    "movers": {"method": "auto", "params": {}},
-    "rows": {"method": "depth_models", "params": {}, "runtime": "cluster"},
-    "shadow": {"method": "scene", "params": {}, "runtime": "cluster"},
-    "gbuffer": {"method": "from_depth", "params": {"depth_method": "agree", "exact": false}, "runtime": "cluster"},
-    "depth": {"method": "agree", "params": {}, "runtime": "cluster"},
-    "matte": {"method": "birefnet", "params": {}, "runtime": "cluster"},
-    "normals": {"method": "model", "params": {"smooth": true}, "runtime": "cluster"}
+    "plate": { "method": "median", "params": {} },
+    "camera": { "method": "sky_and_depth", "params": {}, "runtime": "cluster" },
+    "light": { "method": "ground_ratio", "params": {} },
+    "movers": { "method": "auto", "params": {} },
+    "rows": { "method": "depth_models", "params": {}, "runtime": "cluster" },
+    "shadow": { "method": "scene", "params": {}, "runtime": "cluster" },
+    "gbuffer": { "method": "from_depth", "params": { "depth_method": "agree", "exact": false }, "runtime": "cluster" },
+    "depth": { "method": "agree", "params": {}, "runtime": "cluster" },
+    "matte": { "method": "birefnet", "params": {}, "runtime": "cluster" },
+    "normals": { "method": "model", "params": { "smooth": true }, "runtime": "cluster" }
   }
 }

@@ -13,11 +13,14 @@ from metric_depth import GROUND
 from models import dav2_cached, depthpro_cached
 
 VERSION = 2  # 2: the own estimate always, no standard camera when uncertain (plan 036)
-WARN_PX = 15      # horizon estimates further apart than this need the user's correction
-SKY_CLEAR = 3     # the sky edge counts when it is this many times stronger than any other row change
-MARGIN, BLOCKS, SPAN = 0.04, 16, 0.6   # sky edge: rows ignored at top and bottom, column blocks, share that must agree
-AGREE_PX = 25     # horizon rows this close count as agreeing (confidence)
-FOV_RANGE = (35, 80)   # usual horizontal field of view in degrees of real and game cameras for such shots (a warning only)
+WARN_PX = 15  # horizon estimates further apart than this need the user's correction
+SKY_CLEAR = 3  # the sky edge counts when it is this many times stronger than any other row change
+MARGIN, BLOCKS, SPAN = 0.04, 16, 0.6  # sky edge: rows ignored at top and bottom, column blocks, share that must agree
+AGREE_PX = 25  # horizon rows this close count as agreeing (confidence)
+FOV_RANGE = (
+    35,
+    80,
+)  # usual horizontal field of view in degrees of real and game cameras for such shots (a warning only)
 
 
 def ground_rows(h):
@@ -28,7 +31,7 @@ def line_fit(depth):
     """On flat ground 1/depth is linear in the image row and zero at the horizon. Returns (horizon row, slope)."""
     h, w = depth.shape
     rows = ground_rows(h)
-    inv = np.median(1 / depth[rows, int(w * 0.3):int(w * 0.7)], axis=1)  # central columns: depth ~ distance
+    inv = np.median(1 / depth[rows, int(w * 0.3) : int(w * 0.7)], axis=1)  # central columns: depth ~ distance
     v = rows + 0.5
     a, b = np.polyfit(v, inv, 1)
     for _ in range(3):  # drop rows far off the line (an object on the ground), refit
@@ -65,19 +68,19 @@ def sky_edge(plate):
     h, w = p.shape[:2]
     m = p.mean(axis=1)
     g = np.linalg.norm(m[1:] - m[:-1], axis=1)  # g[r]: change between rows r and r + 1
-    b = p[:, :w // BLOCKS * BLOCKS].reshape(h, BLOCKS, -1, 3).mean(axis=2)
+    b = p[:, : w // BLOCKS * BLOCKS].reshape(h, BLOCKS, -1, 3).mean(axis=2)
     gb = maximum_filter1d(np.linalg.norm(b[1:] - b[:-1], axis=2), 7, axis=0)
     span = (gb >= 0.5 * g[:, None]).mean(axis=1)
     # shortcut: only dark bars count, because a flat rendered sky is one colour too; upgrade if light bars turn up.
     bar = (p.std(axis=1).max(axis=1) < 2) & (m.max(axis=1) < 24)
     ok = ~bar[:-1] & ~bar[1:]
     margin = round(MARGIN * h)
-    ok[:margin] = ok[h - 1 - margin:] = False
+    ok[:margin] = ok[h - 1 - margin :] = False
     r = int(np.where(ok & (span >= SPAN), g, -1).argmax())
     if not (ok[r] and span[r] >= SPAN):  # no edge across the picture
         return {"horizon_v": r + 1.0, "strength_ratio": 0.0, "span": float(span[r])}
     rest = np.where(ok, g, 0)
-    rest[max(0, r - 2):r + 3] = 0
+    rest[max(0, r - 2) : r + 3] = 0
     return {"horizon_v": r + 1.0, "strength_ratio": float(g[r] / max(rest.max(), 1e-9)), "span": float(span[r])}
 
 
@@ -101,8 +104,14 @@ def estimate(plate, cache, metric=depthpro_cached, name="depthpro"):
     if n[1] > 0:  # make n point up: up has negative y in camera coordinates (y down)
         n, d = -n, -d
     theta = math.atan2(-n[2], -n[1])  # up is (0, -cos theta, -sin theta) in camera coordinates
-    est[f"{name}_plane"] = {"f": f, "theta_deg": math.degrees(theta), "roll_deg": math.degrees(math.atan2(n[0], -n[1])),
-                             "h": abs(d), "horizon_v": cy - f * math.tan(theta), "inlier_share": float(share)}
+    est[f"{name}_plane"] = {
+        "f": f,
+        "theta_deg": math.degrees(theta),
+        "roll_deg": math.degrees(math.atan2(n[0], -n[1])),
+        "h": abs(d),
+        "horizon_v": cy - f * math.tan(theta),
+        "inlier_share": float(share),
+    }
     vh, slope = line_fit(depth)
     est[f"{name}_line"] = {"horizon_v": vh, "slope": slope}
     est["dav2_line"] = {"horizon_v": line_fit(dav2_cached(plate, cache))[0]}
@@ -126,15 +135,22 @@ def combine(est, w, h, name="depthpro"):
     depth_rows = [e["horizon_v"] for k, e in est.items() if k != "sky_edge"]
     rows = depth_rows + ([sky["horizon_v"]] if sky["strength_ratio"] > 0 else [])  # 0: no edge across the picture
     clear = sky["strength_ratio"] >= SKY_CLEAR
-    high = (clear and min(abs(r - sky["horizon_v"]) for r in depth_rows) <= AGREE_PX
-            or max(depth_rows) - min(depth_rows) <= AGREE_PX)
+    high = (
+        clear
+        and min(abs(r - sky["horizon_v"]) for r in depth_rows) <= AGREE_PX
+        or max(depth_rows) - min(depth_rows) <= AGREE_PX
+    )
     fields = {"confidence": "high" if high else "low", "horizon_spread_px": float(max(rows) - min(rows))}
     warnings = []
     if not FOV_RANGE[0] <= fov_deg(f, w) <= FOV_RANGE[1]:
-        warnings.append(f"estimated field of view {fov_deg(f, w):.0f} deg is outside the usual {FOV_RANGE[0]}..{FOV_RANGE[1]}")
+        warnings.append(
+            f"estimated field of view {fov_deg(f, w):.0f} deg is outside the usual {FOV_RANGE[0]}..{FOV_RANGE[1]}"
+        )
     vh = sky["horizon_v"] if clear else float(np.median(depth_rows))
     if not high:
-        warnings.append(f"camera uncertain (horizon estimates {min(rows):.0f} to {max(rows):.0f}): check the horizon by hand")
+        warnings.append(
+            f"camera uncertain (horizon estimates {min(rows):.0f} to {max(rows):.0f}): check the horizon by hand"
+        )
     elif max(rows) - min(rows) > WARN_PX:
         warnings.append(f"horizon estimates differ by {max(rows) - min(rows):.1f} px: check the horizon by hand")
     roll = est[f"{name}_plane"]["roll_deg"]
@@ -155,9 +171,17 @@ def run(inputs, out, params, metric=depthpro_cached, name="depthpro"):
     cam, warnings, scale_source, fields = combine(est, w, h, name)
     for k, e in est.items():
         print(f"  {k:15s} " + "  ".join(f"{q}={x:.4g}" for q, x in e.items()))
-    print("  camera          " + "  ".join(f"{q}={x:.4g}" for q, x in cam.items()) + f"  confidence={fields['confidence']}")
+    print(
+        "  camera          "
+        + "  ".join(f"{q}={x:.4g}" for q, x in cam.items())
+        + f"  confidence={fields['confidence']}"
+    )
     for line in warnings:
         print("  warning:", line)
     with open(f"{out}/camera.json", "w") as fh:
-        json.dump({"camera": cam, **fields, "scale_source": scale_source, "estimates": est, "warnings": warnings}, fh, indent=2)
+        json.dump(
+            {"camera": cam, **fields, "scale_source": scale_source, "estimates": est, "warnings": warnings},
+            fh,
+            indent=2,
+        )
     print(f"wrote {out}/camera.json")

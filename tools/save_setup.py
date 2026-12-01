@@ -2,6 +2,7 @@
 "setup" also goes into data/inputs/<video>.json, the video's own settings, so the next prep/run.py makes the stages that
 use the camera again.
 Usage: .venv/bin/python tools/save_setup.py <bg> < setup.json   (or paste the text, then Ctrl+D)"""
+
 import json
 import sys
 from pathlib import Path
@@ -19,7 +20,9 @@ def merge(old, new):
 
 if __name__ == "__main__":
     lists = [Path("web/clips.json"), Path("web/clips.local.json")]
-    entries = {e if isinstance(e, str) else e["name"]: e for f in lists if f.exists() for e in json.loads(f.read_text())}
+    entries = {
+        e if isinstance(e, str) else e["name"]: e for f in lists if f.exists() for e in json.loads(f.read_text())
+    }
     if sys.argv[1] not in entries:
         sys.exit(f"{sys.argv[1]} is not in web/clips.json or web/clips.local.json")
     path = Path("web/clips") / f"{sys.argv[1]}.json"

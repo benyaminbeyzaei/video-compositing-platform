@@ -10,7 +10,7 @@ from matte import foot_and_height
 
 def test_foot_and_height():
     a = np.zeros((3, 50, 50))
-    a[:2, 10:30, 20:31] = 1                                  # the last frame is empty and is skipped
+    a[:2, 10:30, 20:31] = 1  # the last frame is empty and is skipped
     assert foot_and_height(a) == ([25.5, 30.0], 20.0)
 
 

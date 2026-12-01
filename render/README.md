@@ -1,16 +1,16 @@
 # render: test clips with exact ground truth
 
-| Clip | Level | Script | What it looks like | Full render time |
-|---|---|---|---|---|
-| `lawn-v1` | 1 | `render/lawn_v1.py` | procedural lawn, plain sky, block figure | 56 min 48 s |
-| `meadow-v1` | 1 | `render/meadow_v1.py` | photographed grass, HDRI sky and light, walking fox | 78 min 15 s |
-| `park-v1` | 2 | `render/park_v1.py` | as meadow-v1, plus a tree and a bench the fox passes behind and in front of | 67 min 45 s |
-| `lawn-cloud-v1` | 1, changing light | `render/lawn_light_v1.py --light cloud` | lawn-v1 while a cloud passes over the sun | 2 h 03 min 41 s (CPU shared) |
-| `lawn-sunmove-v1` | 1, changing light | `render/lawn_light_v1.py --light sunmove` | lawn-v1 while the sun turns 60° | 1 h 29 min 25 s (CPU shared) |
-| `park-movers-v1` | 3 | `render/moving_v1.py --scene movers` | park-v1 with a ball rolling in front of the fox's path and a second fox walking behind it | 41 min 23 s for all three at once, one L40S (below) |
-| `park-dolly-v1` | 4 | `render/moving_v1.py --scene dolly` | park-v1's layout 1.5 m further away and a pole; the camera moves 3 m forward | (same job) |
-| `park-pullback-v1` | 4 | `render/moving_v1.py --scene pullback` | park-v1 with a crate for the bench; the camera moves back and right, a fox walks behind the crate, a ball rolls out of view and back | (same job) |
-| `park-sunturn-v1` | 2, five stills | `render/park_v1.py --sunturn` | park-v1 with the sun turned 0° to 60° in 15° steps, empty and with the fox | about 3.5 min |
+| Clip               | Level             | Script                                    | What it looks like                                                                                                                   | Full render time                                    |
+| ------------------ | ----------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| `lawn-v1`          | 1                 | `render/lawn_v1.py`                       | procedural lawn, plain sky, block figure                                                                                             | 56 min 48 s                                         |
+| `meadow-v1`        | 1                 | `render/meadow_v1.py`                     | photographed grass, HDRI sky and light, walking fox                                                                                  | 78 min 15 s                                         |
+| `park-v1`          | 2                 | `render/park_v1.py`                       | as meadow-v1, plus a tree and a bench the fox passes behind and in front of                                                          | 67 min 45 s                                         |
+| `lawn-cloud-v1`    | 1, changing light | `render/lawn_light_v1.py --light cloud`   | lawn-v1 while a cloud passes over the sun                                                                                            | 2 h 03 min 41 s (CPU shared)                        |
+| `lawn-sunmove-v1`  | 1, changing light | `render/lawn_light_v1.py --light sunmove` | lawn-v1 while the sun turns 60°                                                                                                      | 1 h 29 min 25 s (CPU shared)                        |
+| `park-movers-v1`   | 3                 | `render/moving_v1.py --scene movers`      | park-v1 with a ball rolling in front of the fox's path and a second fox walking behind it                                            | 41 min 23 s for all three at once, one L40S (below) |
+| `park-dolly-v1`    | 4                 | `render/moving_v1.py --scene dolly`       | park-v1's layout 1.5 m further away and a pole; the camera moves 3 m forward                                                         | (same job)                                          |
+| `park-pullback-v1` | 4                 | `render/moving_v1.py --scene pullback`    | park-v1 with a crate for the bench; the camera moves back and right, a fox walks behind the crate, a ball rolls out of view and back | (same job)                                          |
+| `park-sunturn-v1`  | 2, five stills    | `render/park_v1.py --sunturn`             | park-v1 with the sun turned 0° to 60° in 15° steps, empty and with the fox                                                           | about 3.5 min                                       |
 
 All the scripts take the same options (below) and write the same files; the code they share is in `render/common.py`. `meadow_v1.py` and `park_v1.py` read downloaded CC0 files from `data/assets/`, listed with their sources in `render/ASSETS.md`.
 
@@ -24,28 +24,28 @@ This builds the scene from nothing (no `.blend` file, no downloads), renders eve
 
 Options, for tests and partial runs:
 
-| Option | Effect |
-|---|---|
-| `--frames N` | only frames 0 to N−1 |
-| `--frame-list 0,60,130` | only these frames |
-| `--scale S` | resolution × S (for example 0.5 gives 640 × 360) |
-| `--only background\|reference\|object` | render one layer only |
-| `--only markers` | coordinate check: render five marker spheres, print measured and predicted pixel positions |
-| `--only encode` | write `clip.json` and `track.json` and encode both videos from frames already on disk |
+| Option                                 | Effect                                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `--frames N`                           | only frames 0 to N−1                                                                       |
+| `--frame-list 0,60,130`                | only these frames                                                                          |
+| `--scale S`                            | resolution × S (for example 0.5 gives 640 × 360)                                           |
+| `--only background\|reference\|object` | render one layer only                                                                      |
+| `--only markers`                       | coordinate check: render five marker spheres, print measured and predicted pixel positions |
+| `--only encode`                        | write `clip.json` and `track.json` and encode both videos from frames already on disk      |
 
 `clip.json`, `track.json` and the videos are written automatically only by a full run (all 150 frames, scale 1, no `--only`).
 
 ### Output in `data/clips/lawn-v1/`
 
-| File | What |
-|---|---|
-| `background/0000.png` … `0149.png` | the lawn without the object, 1280 × 720 RGB |
-| `reference/0000.png` … `0149.png` | the same scene with the object walking the path and casting its shadow, 1280 × 720 RGB |
-| `object/0000.png` … `0029.png` | the object alone at (0, 0, 8), transparent, no ground or shadow, a 512 × 512 tile with straight alpha; the animation loops every 30 frames |
-| `atlas.mp4` | 1280 × 1232 H.264: background on rows 0–719; below it the colour premultiplied by alpha (columns 0–511), the alpha as grey (512–1023), and the frame code (1024–1279) |
-| `reference.mp4` | the reference frames, 1280 × 720 |
-| `clip.json` | every scene value: picture, camera, sun, atlas rectangles `[x, y, width, height]`, loop length, object height, tile origin, foot pixel and pixels per metre |
-| `track.json` | one entry per frame: true ground position `x`, `z` and the pixels `foot` and `head` (the object height above the foot), computed by Blender |
+| File                               | What                                                                                                                                                                  |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `background/0000.png` … `0149.png` | the lawn without the object, 1280 × 720 RGB                                                                                                                           |
+| `reference/0000.png` … `0149.png`  | the same scene with the object walking the path and casting its shadow, 1280 × 720 RGB                                                                                |
+| `object/0000.png` … `0029.png`     | the object alone at (0, 0, 8), transparent, no ground or shadow, a 512 × 512 tile with straight alpha; the animation loops every 30 frames                            |
+| `atlas.mp4`                        | 1280 × 1232 H.264: background on rows 0–719; below it the colour premultiplied by alpha (columns 0–511), the alpha as grey (512–1023), and the frame code (1024–1279) |
+| `reference.mp4`                    | the reference frames, 1280 × 720                                                                                                                                      |
+| `clip.json`                        | every scene value: picture, camera, sun, atlas rectangles `[x, y, width, height]`, loop length, object height, tile origin, foot pixel and pixels per metre           |
+| `track.json`                       | one entry per frame: true ground position `x`, `z` and the pixels `foot` and `head` (the object height above the foot), computed by Blender                           |
 
 Both videos: 30 fps, 150 frames, `yuv420p`, bt709 limited range, CRF 14, a key frame every 15 frames, no B-frames, `+faststart`. The frame code is eight 32 × 32 squares starting at (1024, 720): white for 1, black for 0, most significant bit first.
 
@@ -60,15 +60,15 @@ blender -b -P render/park_v1.py -- --out data/clips/park-v1
 
 The render times in the table were measured while another job shared the CPU (12–36 s per frame; about 11–18 s on an idle machine). Same outputs as lawn-v1, with these differences (every value is also in each `clip.json`):
 
-| | meadow-v1 | park-v1 |
-|---|---|---|
-| Camera | h = 1.4 m, θ = 6°, lens 28 mm, f = 995.56 px | h = 1.7 m, θ = 10°, lens 35 mm, f = 1244.44 px |
-| Sky and light | HDRI `meadow_2`, turned 120° so the sun is behind-left of the camera | HDRI `green_point_park`, turned 25°, sun behind-right |
-| Ground | `leafy_grass` texture (2 m repeat) with its normal map, tinted green at grazing angles; 300 low grass clumps 2.9–4.6 m from the camera | the same, clumps 3.4–4.6 m |
-| Object | Quaternius fox, 0.6 m tall, walk cycle stretched to 30 frames, heading 45° (away and right) | the same fox, heading 156° (towards the camera, a little right) |
-| Walk path (x, z), 2 m/s | (−2.6, 5.0) → (2.0, 9.6) → (5.5, 9.6) | (−2.1, 9.75) → (2.55, 9.55) → (−0.85, 5.4) |
-| Occluders | none | tree trunk at (1.2, 9.0), bench centre at (−1.7, 6.7) |
-| Reference position of the object tile | z = 6 | z = 8 |
+|                                       | meadow-v1                                                                                                                              | park-v1                                                         |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Camera                                | h = 1.4 m, θ = 6°, lens 28 mm, f = 995.56 px                                                                                           | h = 1.7 m, θ = 10°, lens 35 mm, f = 1244.44 px                  |
+| Sky and light                         | HDRI `meadow_2`, turned 120° so the sun is behind-left of the camera                                                                   | HDRI `green_point_park`, turned 25°, sun behind-right           |
+| Ground                                | `leafy_grass` texture (2 m repeat) with its normal map, tinted green at grazing angles; 300 low grass clumps 2.9–4.6 m from the camera | the same, clumps 3.4–4.6 m                                      |
+| Object                                | Quaternius fox, 0.6 m tall, walk cycle stretched to 30 frames, heading 45° (away and right)                                            | the same fox, heading 156° (towards the camera, a little right) |
+| Walk path (x, z), 2 m/s               | (−2.6, 5.0) → (2.0, 9.6) → (5.5, 9.6)                                                                                                  | (−2.1, 9.75) → (2.55, 9.55) → (−0.85, 5.4)                      |
+| Occluders                             | none                                                                                                                                   | tree trunk at (1.2, 9.0), bench centre at (−1.7, 6.7)           |
+| Reference position of the object tile | z = 6                                                                                                                                  | z = 8                                                           |
 
 - **Sun:** the HDRI pixels brighter than 50 (the sun disk) are clamped away and replaced by a sun lamp pointing at their energy-weighted centre, with the same irradiance. `clip.json` `sun` is that lamp's direction (ground towards the sun).
 - **The fox never turns,** so that the object tile matches the reference at every frame. So it walks at an angle to its heading (meadow: 0° then 45°; park: 63° on both stretches).
@@ -90,10 +90,10 @@ park-v1's scene, sky, sun, camera height, tilt and lens, and the same fox walkin
 and the layout 1.5 m further away). The scene list is `SCENES` in `render/moving_v1.py`; every value is also in each
 `clip.json` (`movers` lists each moving thing's size and its ground position at frames 0, 30, …, 149).
 
-| Clip | Camera | What moves or hides |
-|---|---|---|
-| `park-movers-v1` | fixed, as park-v1 | a ball (0.2 m radius, red and white) rolls left to right at z = 6.2 m over frames 30–140, in front of the fox about frame 100; a second fox 0.9 m tall walks right to left at z = 12 m, behind the fox about frame 51 |
-| `park-dolly-v1` | moves 3 m forward (z 0 → 3 m) at constant speed | a pole 3 m tall at (2.6, 7.0) leaves the picture on the right (gone from frame 112), the grass clumps leave it at the bottom; tree at (1.2, 10.5), bench at (−1.7, 8.2) |
+| Clip               | Camera                                                                    | What moves or hides                                                                                                                                                                                                                                                                                                                         |
+| ------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `park-movers-v1`   | fixed, as park-v1                                                         | a ball (0.2 m radius, red and white) rolls left to right at z = 6.2 m over frames 30–140, in front of the fox about frame 100; a second fox 0.9 m tall walks right to left at z = 12 m, behind the fox about frame 51                                                                                                                       |
+| `park-dolly-v1`    | moves 3 m forward (z 0 → 3 m) at constant speed                           | a pole 3 m tall at (2.6, 7.0) leaves the picture on the right (gone from frame 112), the grass clumps leave it at the bottom; tree at (1.2, 10.5), bench at (−1.7, 8.2)                                                                                                                                                                     |
 | `park-pullback-v1` | moves 2.5 m back and 1.2 m right ((0, 0) → (1.2, −2.5)) at constant speed | a crate (1.8 × 1.2 × 1.5 m, 0.8 m above the ground) stands in the bench's place, because the bench's open seat would show what is behind it; a fox 0.6 m tall walks left to right at z = 7.8 m, fully hidden behind the crate in frames 24–39 and shown again; a ball rolls right out of the picture (out of view in frames 47–86) and back |
 
 What is different from park-v1:
@@ -140,12 +140,12 @@ for s in two-trunks bench-box pole-bush low-wide; do
 done
 ```
 
-| scene | camera | occluders `(model, x, z, turn°, scale)` |
-|---|---|---|
-| `two-trunks` | as park-v1 | the tree at (0.2, 6.5), the tree turned 70° at (1.0, 11.5): the near trunk partly in front of the far one |
-| `bench-box` | as park-v1 | the bench turned 90° (end-on) at (−1.2, 7.0), a 60 × 50 × 40 cm box at (0.9, 4.6) |
-| `pole-bush` | as park-v1 | a pole 3 m tall and 8 cm thick at (0.8, 7.5), the tree scaled 0.4 at (−1.2, 6.5) as a leafy bush |
-| `low-wide` | h = 1.0 m, θ = 4°, lens 20 mm (f = 711.11 px) | the tree at (−4.0, 6.5) and the bench turned 30° at (2.6, 4.5), near the picture's edges |
+| scene        | camera                                        | occluders `(model, x, z, turn°, scale)`                                                                   |
+| ------------ | --------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `two-trunks` | as park-v1                                    | the tree at (0.2, 6.5), the tree turned 70° at (1.0, 11.5): the near trunk partly in front of the far one |
+| `bench-box`  | as park-v1                                    | the bench turned 90° (end-on) at (−1.2, 7.0), a 60 × 50 × 40 cm box at (0.9, 4.6)                         |
+| `pole-bush`  | as park-v1                                    | a pole 3 m tall and 8 cm thick at (0.8, 7.5), the tree scaled 0.4 at (−1.2, 6.5) as a leafy bush          |
+| `low-wide`   | h = 1.0 m, θ = 4°, lens 20 mm (f = 711.11 px) | the tree at (−4.0, 6.5) and the bench turned 30° at (2.6, 4.5), near the picture's edges                  |
 
 Each folder has `background/0000.png`, `depth/0000.exr`, `occluders/0000.png` (as park-v1's) and `clip.json` (the true camera, `"frames": 1`, `"depth_test"` and the occluder list). `data/clips/depth-test-v1/park-v1/` is a copy of park-v1's still, depth, mask and `clip.json`; `garden/` holds the garden recording's plate and its estimated `clip.json` (no truth). The depth check on low-wide prints FAIL: its five fixed check pixels land on grass clumps with this camera; prep/depth.py's ground formula agrees with the depth pass to 0.002 % on a bare ground pixel of every still. Without `--depthtest` the script renders exactly as before (a half-size background differs from the old script's by at most 1 on 387 pixels, Cycles' own noise).
 
@@ -158,9 +158,9 @@ blender -b -P render/lawn_light_v1.py -- --light sunmove --out data/clips/lawn-s
 
 Everything is as in lawn-v1 (scene, camera, figure, path, outputs, options). Only the light changes from frame to frame. Both full renders ran while another worker's jobs shared the CPU (12–40 s per frame instead of about 6.5 s on an idle machine, which would be about 75 min for both clips).
 
-| Clip | Light over frames 0–149 |
-|---|---|
-| `lawn-cloud-v1` | Sun direction fixed. Sun strength 0.625 + 0.375 · cos(2π f / 149): 1.0 at frame 0, 0.25 at frame 74.5, 1.0 at frame 149. The sky stays the same, so in the middle shadows are weaker and bluer. The lit lawn is 1.75 times darker at frame 75 than at frame 0. |
+| Clip              | Light over frames 0–149                                                                                                                                                                                                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lawn-cloud-v1`   | Sun direction fixed. Sun strength 0.625 + 0.375 · cos(2π f / 149): 1.0 at frame 0, 0.25 at frame 74.5, 1.0 at frame 149. The sky stays the same, so in the middle shadows are weaker and bluer. The lit lawn is 1.75 times darker at frame 75 than at frame 0.                                |
 | `lawn-sunmove-v1` | Sun strength fixed. The sun turns about the vertical at constant speed, 60° from frame 0 to 149, height unchanged: the shadow swings from pointing right-back to pointing right-front (towards the camera). A stress test for the shadow's direction; a real 5-second video does not do this. |
 
 What is different from lawn-v1:
@@ -205,9 +205,9 @@ lawn-v1: h = 1.6 m, θ = 8°, f = 35 × 1280 / 36 = 1244.44 px, cx = 640, cy = 3
 
 Each clip states how hard it is to composite into, so results are compared like with like. lawn-v1 is level 1: `"complexity": {"level": 1, "ground": "flat", "occluders": "none", "camera": "fixed"}`.
 
-| Level | Scene | What it adds for the compositor |
-|---|---|---|
-| 1 | Empty flat ground, fixed camera | Nothing can be in front of the object: no occlusion |
-| 2 | Static things on the ground (trunk, bench), fixed camera | The object can pass behind something that does not move |
-| 3 | Moving occluders or uneven ground, fixed camera | Occlusion changes over time; feet do not follow one plane |
-| 4 | Moving camera | Every per-clip value becomes per-frame |
+| Level | Scene                                                    | What it adds for the compositor                           |
+| ----- | -------------------------------------------------------- | --------------------------------------------------------- |
+| 1     | Empty flat ground, fixed camera                          | Nothing can be in front of the object: no occlusion       |
+| 2     | Static things on the ground (trunk, bench), fixed camera | The object can pass behind something that does not move   |
+| 3     | Moving occluders or uneven ground, fixed camera          | Occlusion changes over time; feet do not follow one plane |
+| 4     | Moving camera                                            | Every per-clip value becomes per-frame                    |

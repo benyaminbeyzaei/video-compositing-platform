@@ -49,4 +49,7 @@ def test_a_stage_an_earlier_run_made_is_not_made_again(tmp_path):
 
 def test_build_args():
     assert build_args(["--runtime", "cluster", "a:b", "--force", "plate", "--force", "matte", "c:d:e"]) == (
-        ["a:b", "c:d:e"], "cluster", ["plate", "matte"])
+        ["a:b", "c:d:e"],
+        "cluster",
+        ["plate", "matte"],
+    )

@@ -17,21 +17,21 @@ import torch
 from . import overlay
 
 
-LUMA = (.2126, .7152, .0722)
+LUMA = (0.2126, 0.7152, 0.0722)
 ENV = (32, 64)
 CLIP_CODE = 250
-MAX_DISPLAY = .995
-GAIN_RANGE = (1 / 8, 8.)
+MAX_DISPLAY = 0.995
+GAIN_RANGE = (1 / 8, 8.0)
 
 
 @dataclass(frozen=True)
 class Emission:
-    radiance: torch.Tensor      # [H, W, 3] linear, on the background's own scale
-    clipped: torch.Tensor       # [H, W] bool, any channel at or above CLIP_CODE
+    radiance: torch.Tensor  # [H, W, 3] linear, on the background's own scale
+    clipped: torch.Tensor  # [H, W] bool, any channel at or above CLIP_CODE
     glossy: torch.Tensor | None  # [H, W] bool, capped as non-diffuse
-    env: torch.Tensor           # [32, 64, 3] gain * hdr, OpenGL camera lat-long
-    gain: float                 # env units -> emission units
-    gain_fitted: bool           # False when too few texels overlapped the view
+    env: torch.Tensor  # [32, 64, 3] gain * hdr, OpenGL camera lat-long
+    gain: float  # env units -> emission units
+    gain_fitted: bool  # False when too few texels overlapped the view
 
 
 def radiance(background_u8):
@@ -53,9 +53,9 @@ def clipped_mask(background_u8):
 def _pixel_rays(k, hw, device):
     fx, fy, cx, cy = k
     h, w = hw
-    rows = torch.arange(h, dtype=torch.float32, device=device) + .5
-    cols = torch.arange(w, dtype=torch.float32, device=device) + .5
-    y, x = torch.meshgrid((rows - cy) / fy, (cols - cx) / fx, indexing='ij')
+    rows = torch.arange(h, dtype=torch.float32, device=device) + 0.5
+    cols = torch.arange(w, dtype=torch.float32, device=device) + 0.5
+    y, x = torch.meshgrid((rows - cy) / fy, (cols - cx) / fx, indexing="ij")
     rays = torch.stack((x, y, torch.ones_like(x)), dim=-1)
     norm = rays.norm(dim=-1)
     # A pinhole pixel covers cos^3 / (fx fy) steradians, and cos = 1 / |ray|.
@@ -73,7 +73,7 @@ def texel_index(directions, env=ENV):
     """Flat lat-long texel of optical directions, in the HDR head's OpenGL convention."""
     h, w = env
     x, y, z = directions[..., 0], -directions[..., 1], -directions[..., 2]
-    u = torch.atan2(x, -z) / (2 * torch.pi) + .5
+    u = torch.atan2(x, -z) / (2 * torch.pi) + 0.5
     v = torch.acos(y.clamp(-1, 1)) / torch.pi
     row = (v * h).long().clamp(0, h - 1)
     col = (u * w).long() % w
@@ -83,11 +83,11 @@ def texel_index(directions, env=ENV):
 def _as_env(hdr, device):
     env = torch.as_tensor(np.asarray(hdr) if not torch.is_tensor(hdr) else hdr, dtype=torch.float32, device=device)
     if env.shape != (*ENV, 3) or not torch.isfinite(env).all() or (env < 0).any():
-        raise ValueError(f'Expected a finite non-negative {ENV[0]}x{ENV[1]}x3 HDR map')
+        raise ValueError(f"Expected a finite non-negative {ENV[0]}x{ENV[1]}x3 HDR map")
     return env
 
 
-def fit_gain(emission, valid, texels, env, min_pixels=4, coverage=.25):
+def fit_gain(emission, valid, texels, env, min_pixels=4, coverage=0.25):
     """Median per-texel ratio of observed to predicted luminance over the view.
 
     A texel counts when it holds at least `coverage` times the median pixel count of
@@ -97,14 +97,14 @@ def fit_gain(emission, valid, texels, env, min_pixels=4, coverage=.25):
     n = env.shape[0] * env.shape[1]
     flat = texels[valid]
     if not flat.numel():
-        return 1., False
+        return 1.0, False
     sums = emission.new_zeros(n).index_add_(0, flat, emission[valid] @ luma)
     counts = emission.new_zeros(n).index_add_(0, flat, torch.ones_like(flat, dtype=emission.dtype))
     predicted = env.reshape(-1, 3) @ luma
     typical = counts[counts > 0].median()
     usable = (counts >= max(float(min_pixels), coverage * float(typical))) & (predicted > 1e-4)
     if not bool(usable.any()):
-        return 1., False
+        return 1.0, False
     ratio = sums[usable] / counts[usable] / predicted[usable]
     return float(ratio.median().clamp(*GAIN_RANGE)), True
 
@@ -119,19 +119,19 @@ def fill_clipped(emission, clipped, texels, solid_angle, env):
     observed = emission.new_zeros(n, 3).index_add_(0, texels.reshape(-1), (emission * weights).reshape(-1, 3))
     area = solid_angle.new_zeros(n).index_add_(0, texels[clipped], solid_angle[clipped])
     deficit = (env.reshape(-1, 3) * covered[:, None] - observed).clamp_min(0)
-    raise_by = torch.where(area[:, None] > 0, deficit / area.clamp_min(1e-12)[:, None], 0.)
+    raise_by = torch.where(area[:, None] > 0, deficit / area.clamp_min(1e-12)[:, None], 0.0)
     out = emission.clone()
     out[clipped] += raise_by[texels[clipped]]
     return out
 
 
-def glossy_mask(materials, metallic=.5, roughness=.25):
+def glossy_mask(materials, metallic=0.5, roughness=0.25):
     """[6, H, W] or [1, 6, H, W] materials (metallic, specular, roughness, rgb) -> bool [H, W]."""
     m = materials[0] if materials.dim() == 4 else materials
     return (m[0] > metallic) | (m[2] < roughness)
 
 
-def cap_glossy(emission, glossy, reference, quantile=.95):
+def cap_glossy(emission, glossy, reference, quantile=0.95):
     """Scale glossy pixels down to the given quantile of diffuse luminance, keeping chroma."""
     if glossy is None or not bool(glossy.any()) or not bool(reference.any()):
         return emission
@@ -141,11 +141,11 @@ def cap_glossy(emission, glossy, reference, quantile=.95):
     if sample.numel() > 1_000_000:
         sample = sample[torch.randperm(sample.numel(), device=sample.device)[:1_000_000]]
     cap = torch.quantile(sample, quantile)
-    scale = torch.where(glossy & (lum > cap), cap / lum.clamp_min(1e-9), 1.)
+    scale = torch.where(glossy & (lum > cap), cap / lum.clamp_min(1e-9), 1.0)
     return emission * scale[..., None]
 
 
-def smooth_gain(previous, gain, rate=.2):
+def smooth_gain(previous, gain, rate=0.2):
     """Exponential smoothing in the log domain; the first value is taken as it is."""
     if previous is None:
         return gain
@@ -153,10 +153,10 @@ def smooth_gain(previous, gain, rate=.2):
 
 
 @torch.inference_mode()
-def estimate(background_u8, hdr, k, *, materials=None, previous_gain=None, rate=.2):
+def estimate(background_u8, hdr, k, *, materials=None, previous_gain=None, rate=0.2):
     """Emission of one clean background frame [H, W, 3] uint8 (torch, any device)."""
     if background_u8.dtype != torch.uint8 or background_u8.dim() != 3 or background_u8.shape[-1] != 3:
-        raise ValueError('Expected one uint8 HxWx3 background frame')
+        raise ValueError("Expected one uint8 HxWx3 background frame")
     device = background_u8.device
     hw = tuple(background_u8.shape[:2])
     env = _as_env(hdr, device)

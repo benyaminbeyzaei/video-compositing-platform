@@ -6,6 +6,7 @@ Captures and their numbers are kept in data/out/p029-eval/ and reused (the folde
 runs' store keys, so another config with the same outputs reuses them).
 Usage: .venv/bin/python tools/evaluate.py --config <name> [--port 8000]
        .venv/bin/python tools/evaluate.py --compare <config> <config>"""
+
 import argparse
 import hashlib
 import json
@@ -25,12 +26,20 @@ BENCH = "v3"  # the one benchmark, bench/v3.json (docs/EVALUATION.md, Earlier ve
 PREP = "prep/.venv/bin/python"
 # Every summary score and which way is better; --compare marks the better side from this table only.
 BETTER = {
-    "camera.horizon_px": "lower", "camera.tilt_deg": "lower", "camera.f_pct": "lower", "camera.walk_px": "lower",
-    "rows.order_pct": "higher", "end_to_end.box": "lower", "end_to_end.occlusion_share_error": "lower",
+    "camera.horizon_px": "lower",
+    "camera.tilt_deg": "lower",
+    "camera.f_pct": "lower",
+    "camera.walk_px": "lower",
+    "rows.order_pct": "higher",
+    "end_to_end.box": "lower",
+    "end_to_end.occlusion_share_error": "lower",
     "end_to_end.movers_right_pct": "higher",
-    "cost.object_seconds_per_frame": "lower", "cost.page_frame_ms_p95": "lower",
+    "cost.object_seconds_per_frame": "lower",
+    "cost.page_frame_ms_p95": "lower",
 }
-CLOCK_JITTER_MS = 1  # a video frame presented on time reads 33.4 ms against a 33.3 ms budget (the browser's frame clock rounds)
+CLOCK_JITTER_MS = (
+    1  # a video frame presented on time reads 33.4 ms against a 33.3 ms budget (the browser's frame clock rounds)
+)
 
 
 def prep_json(*args):
@@ -50,8 +59,27 @@ def prepare(config, case):
     inputs.mkdir(parents=True, exist_ok=True)
     bg, obj = case["background"], case.get("object")
     if not any(Path(d, f"{bg['video']}.mp4").exists() for d in (inputs, Path("data/prepared/inputs"))):
-        subprocess.run(["ffmpeg", "-v", "error", "-framerate", "30", "-start_number", "0", "-i", f"{bg['frames']}/%04d.png",
-                        "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", str(inputs / f"{bg['video']}.mp4")], check=True)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-framerate",
+                "30",
+                "-start_number",
+                "0",
+                "-i",
+                f"{bg['frames']}/%04d.png",
+                "-c:v",
+                "libx264",
+                "-crf",
+                "16",
+                "-pix_fmt",
+                "yuv420p",
+                str(inputs / f"{bg['video']}.mp4"),
+            ],
+            check=True,
+        )
     cmd = [PREP, "prep/run.py", "--config", config, "--background", bg["video"]]
     with_object = obj and read_config(config)["config"]["kind"] == "prepared"
     if with_object:
@@ -61,7 +89,9 @@ def prepare(config, case):
             (inputs / f"{obj['video']}.json").write_text(json.dumps({"object_height": obj["object_height"]}) + "\n")
         cmd += ["--object", obj["video"]]
     runs = Path(f"data/runs/{config}")
-    if not (runs / bg["video"] / "run.json").exists() or (with_object and not (runs / obj["video"] / "run.json").exists()):
+    if not (runs / bg["video"] / "run.json").exists() or (
+        with_object and not (runs / obj["video"] / "run.json").exists()
+    ):
         subprocess.run(cmd, check=True)
     else:  # the runs exist: prep/run.py only checks that the store still has every key (a few seconds)
         subprocess.run(cmd, check=True, capture_output=True)
@@ -102,8 +132,9 @@ def scaled_walk(bg_run, case, folder):
     """The clip's walk scaled by h_estimated / h_true: a video does not show absolute scale (prep/score_background.py)."""
     k = read(f"{bg_run}/clip.json")["camera"]["h"] / read(f"{case['truth']}/clip.json")["camera"]["h"]
     path = folder / "walk.json"
-    path.write_text(json.dumps({"scale": k, "frames": [{"x": f["x"] * k, "z": f["z"] * k}
-                                                       for f in read(case["walk"])["frames"]]}))
+    path.write_text(
+        json.dumps({"scale": k, "frames": [{"x": f["x"] * k, "z": f["z"] * k} for f in read(case["walk"])["frames"]]})
+    )
     return path
 
 
@@ -113,7 +144,12 @@ def screen_walk(bg_run, walk, folder):
     the moving things where the truth has them, however wrong the estimated camera is."""
     cam = read(f"{bg_run}/clip.json")["camera"]
     saved = Path(f"web/clips/{bg_run.parent.name}.{bg_run.name}.json")
-    cam = {**cam, **{k: v for k, v in (read(saved).get("setup", {}) if saved.exists() else {}).items() if k in ("f", "theta_deg")}}
+    cam = {
+        **cam,
+        **{
+            k: v for k, v in (read(saved).get("setup", {}) if saved.exists() else {}).items() if k in ("f", "theta_deg")
+        },
+    }
     t = math.radians(cam["theta_deg"])
     frames = []
     for f in read(walk)["frames"]:
@@ -135,6 +171,7 @@ def movers(folder, pair, port, truth, walk, page_walk):
     import numpy as np
     from PIL import Image
     from make_depth_png import read_exr
+
     queries = {"on": "shadow=0", "top": "shadow=0&occlusion=0", "bare": "noobject=1"}
     for k, q in queries.items():
         capture(folder / f"movers-{k}", f"{pair}&{q}", port, truth, page_walk)
@@ -144,7 +181,9 @@ def movers(folder, pair, port, truth, walk, page_walk):
     frames = []
     for i, f in enumerate(track):
         mask = np.asarray(Image.open(f"{truth}/movers/{i:04d}.png").convert("L")) > 127
-        on, top, bare = (np.asarray(Image.open(folder / f"movers-{k}" / f"{i:04d}.png").convert("RGB"), np.int32) for k in queries)
+        on, top, bare = (
+            np.asarray(Image.open(folder / f"movers-{k}" / f"{i:04d}.png").convert("RGB"), np.int32) for k in queries
+        )
         drawn = np.abs(top - bare).sum(axis=2) > 30
         overlap = drawn & mask
         if not overlap.any():
@@ -157,9 +196,15 @@ def movers(folder, pair, port, truth, walk, page_walk):
         frames.append(i)
     total = n["front"] + n["behind"]
     pct = lambda a, b: round(100 * a / b, 2) if b else None
-    return {"right_pct": pct(n["front_right"] + n["behind_right"], total), "pixels": total, "frames": frames,
-            "object_in_front_right_pct": pct(n["front_right"], n["front"]), "object_in_front_pixels": n["front"],
-            "object_behind_right_pct": pct(n["behind_right"], n["behind"]), "object_behind_pixels": n["behind"]}
+    return {
+        "right_pct": pct(n["front_right"] + n["behind_right"], total),
+        "pixels": total,
+        "frames": frames,
+        "object_in_front_right_pct": pct(n["front_right"], n["front"]),
+        "object_in_front_pixels": n["front"],
+        "object_behind_right_pct": pct(n["behind_right"], n["behind"]),
+        "object_behind_pixels": n["behind"],
+    }
 
 
 def project(cam, x, z):
@@ -175,12 +220,26 @@ def occlusion(page_obj, page_bg, passes, truth, port, screen, extra=""):
     if screen:  # the true positions as screen pixels, walked with the page's own camera
         cam = read(f"{truth}/clip.json")["camera"]
         passes = [[*project(cam, x0, z0), *project(cam, x1, z1)] for x0, z0, x1, z1 in passes]
-    cmd = ["node", "tools/occlusion_pass.mjs", "--obj", page_obj, "--bg", page_bg, "--port", str(port), "--truth", clip,
-           *(["--screen"] if screen else []), *(["--query", extra] if extra else []),
-           *[f"--pass={','.join(f'{v:g}' for v in p)}" for p in passes]]
+    cmd = [
+        "node",
+        "tools/occlusion_pass.mjs",
+        "--obj",
+        page_obj,
+        "--bg",
+        page_bg,
+        "--port",
+        str(port),
+        "--truth",
+        clip,
+        *(["--screen"] if screen else []),
+        *(["--query", extra] if extra else []),
+        *[f"--pass={','.join(f'{v:g}' for v in p)}" for p in passes],
+    ]
     out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
-    rows = [{"flips": int(a), "truth_flips": int(b), "share_error": float(c)} for a, b, c in
-            re.findall(r"flips (\d+); truth: min [\d.]+, flips (\d+), mean \|share - truth\| ([\d.]+)", out)]
+    rows = [
+        {"flips": int(a), "truth_flips": int(b), "share_error": float(c)}
+        for a, b, c in re.findall(r"flips (\d+); truth: min [\d.]+, flips (\d+), mean \|share - truth\| ([\d.]+)", out)
+    ]
     assert len(rows) == len(passes), out
     return {"passes": rows, "share_error": sum(r["share_error"] for r in rows) / len(rows)}
 
@@ -196,34 +255,81 @@ def cached(path, make):
 def stage_costs(run):
     """Per stage of a run (its run.json): the video, seconds, seconds per frame where it applies, peak memory (and GPU memory on a
     GPU), device, machine."""
-    keep = ("stage", "method", "runtime", "seconds", "seconds_per_frame", "frames", "peak_mb", "gpu_peak_mb", "gpu_process_mb",
-            "device", "machine")
-    return [{"video": Path(run).name} | {k: r[k] for k in keep if k in r} for r in read(f"{run}/run.json")["cost"]["stages"]]
+    keep = (
+        "stage",
+        "method",
+        "runtime",
+        "seconds",
+        "seconds_per_frame",
+        "frames",
+        "peak_mb",
+        "gpu_peak_mb",
+        "gpu_process_mb",
+        "device",
+        "machine",
+    )
+    return [
+        {"video": Path(run).name} | {k: r[k] for k in keep if k in r} for r in read(f"{run}/run.json")["cost"]["stages"]
+    ]
 
 
 def bench_page(query, port):
     """tools/bench.mjs, one headless run without waiting for an idle machine; the frame times and the load."""
-    out = subprocess.run(["node", "tools/bench.mjs", "--window", "headless", "--runs", "1", "--no-wait", "--port", str(port),
-                          "--query", query], check=True, capture_output=True, text=True).stdout
+    out = subprocess.run(
+        [
+            "node",
+            "tools/bench.mjs",
+            "--window",
+            "headless",
+            "--runs",
+            "1",
+            "--no-wait",
+            "--port",
+            str(port),
+            "--query",
+            query,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
     r = json.loads(out.strip().splitlines()[-1])
-    return {"query": query, "frame_ms_median": r["median"], "frame_ms_p95": r["p95"], "skipped": r["skipped"],
-            "display_ms_median": r["display_median"], "display_ms_p95": r["display_p95"], "load": r["load"],
-            "renderer": r["renderer"]}
+    return {
+        "query": query,
+        "frame_ms_median": r["median"],
+        "frame_ms_p95": r["p95"],
+        "skipped": r["skipped"],
+        "display_ms_median": r["display_median"],
+        "display_ms_p95": r["display_p95"],
+        "load": r["load"],
+        "renderer": r["renderer"],
+    }
 
 
 def real_time(kind, object_stages, page, fps, machine):
     """The verdict (docs/EVALUATION.md, Real time). object_stages: [{"stage", "seconds_per_frame"}] of the frame-by-frame
     stages on the object side (a live config: the live method on the page); page: {"frame_ms_p95"}; fps: the video's."""
     budget = 1 / fps
-    stages = {s["stage"]: {"seconds_per_frame": s["seconds_per_frame"], "fps": round(1 / s["seconds_per_frame"], 3),
-                           "fast_enough": s["seconds_per_frame"] < budget,
-                           "times_over_budget": round(s["seconds_per_frame"] / budget, 2)} for s in object_stages}
+    stages = {
+        s["stage"]: {
+            "seconds_per_frame": s["seconds_per_frame"],
+            "fps": round(1 / s["seconds_per_frame"], 3),
+            "fast_enough": s["seconds_per_frame"] < budget,
+            "times_over_budget": round(s["seconds_per_frame"] / budget, 2),
+        }
+        for s in object_stages
+    }
     page_ok = page is not None and page["frame_ms_p95"] <= 1000 * budget + CLOCK_JITTER_MS
     fast = page_ok and bool(stages) and all(s["fast_enough"] for s in stages.values())
     verdict = ("yes" if fast else "no") if kind == "live" else "no (prepared ahead)"
-    return {"real_time": verdict, "machine": machine, "budget_ms": round(1000 * budget, 2), "object_stages": stages,
-            "page": {"frame_ms_p95": page and page["frame_ms_p95"], "fast_enough": page_ok},
-            "background": "background stages are prepared once per video and do not count against real time"}
+    return {
+        "real_time": verdict,
+        "machine": machine,
+        "budget_ms": round(1000 * budget, 2),
+        "object_stages": stages,
+        "page": {"frame_ms_p95": page and page["frame_ms_p95"], "fast_enough": page_ok},
+        "background": "background stages are prepared once per video and do not count against real time",
+    }
 
 
 # ---- one config ----
@@ -243,17 +349,22 @@ def evaluate(config, port):
             if "occlusion" in case["scores"]:
                 clip = Path(truth).name
                 folder = OUT / "exact" / clip
-                r["end_to_end"]["ours"]["occlusion"] = cached(folder / "occlusion-ours.json", lambda: occlusion(
-                    clip, clip, b["passes"][clip], truth, port, False))
-                r["end_to_end"]["plain"]["occlusion"] = cached(folder / "occlusion-plain.json", lambda: occlusion(
-                    clip, clip, b["passes"][clip], truth, port, False, "occlusion=0"))
+                r["end_to_end"]["ours"]["occlusion"] = cached(
+                    folder / "occlusion-ours.json", lambda: occlusion(clip, clip, b["passes"][clip], truth, port, False)
+                )
+                r["end_to_end"]["plain"]["occlusion"] = cached(
+                    folder / "occlusion-plain.json",
+                    lambda: occlusion(clip, clip, b["passes"][clip], truth, port, False, "occlusion=0"),
+                )
         elif case["inputs"] == "videos":
             try:
                 bg_run, obj_run = prepare(config, case)
             except subprocess.CalledProcessError as e:  # a method's own output can break a later stage: a result, kept
                 err = (e.stderr or b"").decode().strip()  # set only when the runs existed and the output was captured
                 print(err)
-                r["error"] = f"prep/run.py failed (exit {e.returncode}){': ' + err.splitlines()[-1] if err else ''}; no run, so no scores for this case"
+                r["error"] = (
+                    f"prep/run.py failed (exit {e.returncode}){': ' + err.splitlines()[-1] if err else ''}; no run, so no scores for this case"
+                )
                 cases[name] = r
                 continue
             clip = Path(truth).name
@@ -273,26 +384,49 @@ def evaluate(config, port):
                 walk = scaled_walk(bg_run, case, folder)
                 for v in case["variants"]:
                     switches = b["variants"][v][1]
-                    r["end_to_end"][v] = captured(folder / v, pair + (f"&{switches}" if switches else ""), port, truth, walk)
+                    r["end_to_end"][v] = captured(
+                        folder / v, pair + (f"&{switches}" if switches else ""), port, truth, walk
+                    )
                 r["end_to_end"]["walk_scale"] = read(walk)["scale"]
                 if "occlusion" in case["scores"]:
                     names = f"{config}.{obj_run.name}", f"{config}.{bg_run.name}"
-                    r["end_to_end"]["ours"]["occlusion"] = cached(folder / "occlusion-ours.json", lambda: occlusion(
-                        *names, b["passes"][clip], truth, port, True))
-                    r["end_to_end"]["plain"]["occlusion"] = cached(folder / "occlusion-plain.json", lambda: occlusion(
-                        *names, b["passes"][clip], truth, port, True, "occlusion=0"))
+                    r["end_to_end"]["ours"]["occlusion"] = cached(
+                        folder / "occlusion-ours.json", lambda: occlusion(*names, b["passes"][clip], truth, port, True)
+                    )
+                    r["end_to_end"]["plain"]["occlusion"] = cached(
+                        folder / "occlusion-plain.json",
+                        lambda: occlusion(*names, b["passes"][clip], truth, port, True, "occlusion=0"),
+                    )
                 if "movers" in case["scores"]:
-                    r["end_to_end"]["ours"]["movers"] = cached(folder / "movers.json", lambda: movers(
-                        folder, pair, port, truth, case["movers_walk"], screen_walk(bg_run, case["movers_walk"], folder)))
+                    r["end_to_end"]["ours"]["movers"] = cached(
+                        folder / "movers.json",
+                        lambda: movers(
+                            folder,
+                            pair,
+                            port,
+                            truth,
+                            case["movers_walk"],
+                            screen_walk(bg_run, case["movers_walk"], folder),
+                        ),
+                    )
                 if "page_cost" in case["scores"]:
                     page = r["cost"]["page"] = bench_page(pair, port)
         elif case["inputs"] == "stills" and c["config"]["stages"]["rows"]["method"] == "depth_models":
             per = cached(OUT / "stills" / "rows-depth_models.json", lambda: prep_json("rows-stills"))
-            assert sorted(per) == sorted(case["stills"]), f"{name}: the scorer's scenes {sorted(per)} are not the bench's"
+            assert sorted(per) == sorted(case["stills"]), (
+                f"{name}: the scorer's scenes {sorted(per)} are not the bench's"
+            )
             r["stages"]["rows"] = {s: {"order": v["rows_order"]} for s, v in per.items()}
         cases[name] = r
-    result = {"config": config, "resolved": c["config"], "bench": BENCH, "versions": c["versions"],
-              "date": time.strftime("%Y-%m-%d %H:%M"), "machine": c["machine"], "cases": cases}
+    result = {
+        "config": config,
+        "resolved": c["config"],
+        "bench": BENCH,
+        "versions": c["versions"],
+        "date": time.strftime("%Y-%m-%d %H:%M"),
+        "machine": c["machine"],
+        "cases": cases,
+    }
     result["summary"] = summary(cases)
     result["real_time"] = real_time(kind, object_stages, page, fps or 30, c["machine"])
     Path("results").mkdir(exist_ok=True)
@@ -312,12 +446,18 @@ def summary(cases):
     rows = next((c["stages"]["rows"] for c in cases.values() if "rows" in c["stages"]), {})
     videos = [c["end_to_end"]["ours"] for c in cases.values() if c.get("runs") and "ours" in c["end_to_end"]]
     occl = [e["occlusion"] for e in videos if "occlusion" in e]
-    obj_spf = [s["seconds_per_frame"] for c in cases.values() for s in c["cost"].get("stages", [])
-               if s["stage"] in ("matte", "normals")]
+    obj_spf = [
+        s["seconds_per_frame"]
+        for c in cases.values()
+        for s in c["cost"].get("stages", [])
+        if s["stage"] in ("matte", "normals")
+    ]
     pages = [c["cost"]["page"] for c in cases.values() if "page" in c["cost"]]
     s = {
-        "camera.horizon_px": mean([abs(x["horizon_px"]) for x in cam]), "camera.tilt_deg": mean([abs(x["theta_deg"]) for x in cam]),
-        "camera.f_pct": mean([abs(x["f_pct"]) for x in cam]), "camera.walk_px": mean([x["foot_mean_px"] for x in cam]),
+        "camera.horizon_px": mean([abs(x["horizon_px"]) for x in cam]),
+        "camera.tilt_deg": mean([abs(x["theta_deg"]) for x in cam]),
+        "camera.f_pct": mean([abs(x["f_pct"]) for x in cam]),
+        "camera.walk_px": mean([x["foot_mean_px"] for x in cam]),
         "rows.order_pct": mean([100 * v["order"] for v in rows.values()]),
         "end_to_end.box": mean([e["box"] for e in videos]),
         "end_to_end.occlusion_share_error": mean([o["share_error"] for o in occl]),
@@ -345,9 +485,11 @@ def compare(a, b):
         side = "same" if abs(d) < 1e-9 else (a if (d > 0) == (way == "lower") else b)
         print(f"{k:36} {way:6} {fmt(x):>12} {fmt(y):>12} {d:+11.4f}  {side}")
     for r in (ra, rb):
-        print(f"{r['config']}: real time {r['real_time']['real_time']} on {r['machine']['cpu']} "
-              f"(GPU {r['machine']['gpu'] or 'none'}); page p95 {r['real_time']['page']['frame_ms_p95']} ms, budget "
-              f"{r['real_time']['budget_ms']} ms")
+        print(
+            f"{r['config']}: real time {r['real_time']['real_time']} on {r['machine']['cpu']} "
+            f"(GPU {r['machine']['gpu'] or 'none'}); page p95 {r['real_time']['page']['frame_ms_p95']} ms, budget "
+            f"{r['real_time']['budget_ms']} ms"
+        )
 
 
 def fmt(v):

@@ -21,11 +21,32 @@ def check(folder):
     for k in ("atlas", "layer", "scale", "row_code"):
         if k not in m:
             raise ContractError(f"{where} lacks {k}")
-    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
-                          "-of", "json", need(folder, "movers/atlas.mp4")], check=True, capture_output=True, text=True).stdout
+    out = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "json",
+            need(folder, "movers/atlas.mp4"),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
     s = json.loads(out)["streams"][0]
     x, y, w, h = m["layer"]
-    if (s["width"], s["height"]) != (m["atlas"]["width"], m["atlas"]["height"]) or x + w > s["width"] or y + h > s["height"]:
-        raise ContractError(f"{folder}/movers/atlas.mp4 is {s['width']} x {s['height']} px: does not match atlas "
-                            f"{m['atlas']} or hold layer {m['layer']}")
+    if (
+        (s["width"], s["height"]) != (m["atlas"]["width"], m["atlas"]["height"])
+        or x + w > s["width"]
+        or y + h > s["height"]
+    ):
+        raise ContractError(
+            f"{folder}/movers/atlas.mp4 is {s['width']} x {s['height']} px: does not match atlas "
+            f"{m['atlas']} or hold layer {m['layer']}"
+        )
     need(folder, "movers/movers.png")

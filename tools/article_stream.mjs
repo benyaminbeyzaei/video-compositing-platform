@@ -6,24 +6,34 @@ import { chromium } from 'playwright-core';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
-const { values: opt } = parseArgs({ options: { port: { type: 'string' }, dir: { type: 'string' }, frame: { type: 'string', default: '75' },
-                                               bg: { type: 'string', default: 'depthpro-dav2.park-v1' }, method: { type: 'string' } } });
-const hello = readFileSync(`${opt.dir}/hello.json`, 'utf8'), picture = readFileSync(`${opt.dir}/picture.bin`);
+const { values: opt } = parseArgs({
+  options: {
+    port: { type: 'string' },
+    dir: { type: 'string' },
+    frame: { type: 'string', default: '75' },
+    bg: { type: 'string', default: 'depthpro-dav2.park-v1' },
+    method: { type: 'string' },
+  },
+});
+const hello = readFileSync(`${opt.dir}/hello.json`, 'utf8'),
+  picture = readFileSync(`${opt.dir}/picture.bin`);
 
 const browser = await chromium.launch({ channel: 'chrome' });
 const page = await browser.newPage();
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
-await page.routeWebSocket(/\/api\/live\/stream$/, ws => ws.onMessage(m => {
-  if (JSON.parse(m).type !== 'open') return;
-  ws.send(hello);
-  ws.send(picture);
-}));
+await page.routeWebSocket(/\/api\/live\/stream$/, ws =>
+  ws.onMessage(m => {
+    if (JSON.parse(m).type !== 'open') return;
+    ws.send(hello);
+    ws.send(picture);
+  }),
+);
 await page.goto(`http://127.0.0.1:${opt.port}/web/?bg=${opt.bg}&live=gpu:${opt.method}`);
 await page.waitForFunction(() => window.ready && window.obj?.live?.found, null, { timeout: 30000 });
 const shown = await page.evaluate(() => window.bg.name);
 if (shown !== opt.bg) throw new Error(`the page shows ${shown}, not ${opt.bg} (run tools/build_catalog.py)`);
-await page.waitForTimeout(1500);  // the foot is smoothed over a few searches (five a second); the picture does not change
+await page.waitForTimeout(1500); // the foot is smoothed over a few searches (five a second); the picture does not change
 const png = await page.evaluate(async i => {
   await window.renderFrame(i);
   return document.getElementById('view').toDataURL('image/png').split(',')[1];

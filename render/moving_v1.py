@@ -16,6 +16,7 @@ from park_v1 import BENCH, CLIP as PARK, HEADING, PATH, SUN, SUN_ENERGY, TREE, b
 
 def keyed(*keys):
     """Piecewise-linear (x, z) through keys (frame, x, z), held before the first and after the last key."""
+
     def at(f):
         if f <= keys[0][0]:
             return keys[0][1:]
@@ -24,6 +25,7 @@ def keyed(*keys):
                 t = (f - f0) / (f1 - f0)
                 return x0 + (x1 - x0) * t, z0 + (z1 - z0) * t
         return keys[-1][1:]
+
     return at
 
 
@@ -42,6 +44,7 @@ def ball(radius, path):
         x, z = path(f)
         o.location = bl(x, radius, z)
         o.rotation_euler = (0, (x - path(0)[0]) / radius, 0)  # the paths here only run along X
+
     return [o], update
 
 
@@ -63,6 +66,7 @@ def build_moving(c, scale, occluders, movers):
         fox_frame(f)
         for _, update in parts:
             update(f)
+
     L.set_frame = set_frame
     L.hidden_for_object = [*L.hidden_for_object, *(o for objs, _ in parts for o in objs)]
     return L
@@ -77,25 +81,47 @@ SCENES = {
     # Fixed camera. A ball rolls left to right in front of the fox's path (frames 30-140, in front of the fox about
     # frame 100); a bigger fox walks right to left behind it (behind the fox about frame 51).
     "movers": dict(
-        name="park-movers-v1", level=3, path=PATH, occluders=[("tree_small_02", *TREE), ("painted_wooden_bench", *BENCH)],
-        movers={"ball": (0.2, keyed((30, -4.5, 6.2), (140, 4.5, 6.2))),
-                "fox": (0.9, 270, keyed((0, 5.0, 12.0), (149, -5.0, 12.0)))},
-        cam=None, markers=PARK.markers),
+        name="park-movers-v1",
+        level=3,
+        path=PATH,
+        occluders=[("tree_small_02", *TREE), ("painted_wooden_bench", *BENCH)],
+        movers={
+            "ball": (0.2, keyed((30, -4.5, 6.2), (140, 4.5, 6.2))),
+            "fox": (0.9, 270, keyed((0, 5.0, 12.0), (149, -5.0, 12.0))),
+        },
+        cam=None,
+        markers=PARK.markers,
+    ),
     # The camera moves 3 m forward at constant speed; the pole on the right leaves the picture, the tree top and the
     # grass clumps leave it at the top and bottom.
     "dolly": dict(
-        name="park-dolly-v1", level=4, path=shifted(PATH, DZ),
-        occluders=[("tree_small_02", TREE[0], TREE[1] + DZ), ("painted_wooden_bench", BENCH[0], BENCH[1] + DZ),
-                   ("pole", 2.6, 7.0)],
-        movers={}, cam=keyed((0, 0, 0), (149, 0, 3.0)), markers=[(0, 8), (1.5, 8), (-1.5, 8), (0, 13), (2, 13)]),
+        name="park-dolly-v1",
+        level=4,
+        path=shifted(PATH, DZ),
+        occluders=[
+            ("tree_small_02", TREE[0], TREE[1] + DZ),
+            ("painted_wooden_bench", BENCH[0], BENCH[1] + DZ),
+            ("pole", 2.6, 7.0),
+        ],
+        movers={},
+        cam=keyed((0, 0, 0), (149, 0, 3.0)),
+        markers=[(0, 8), (1.5, 8), (-1.5, 8), (0, 13), (2, 13)],
+    ),
     # The camera moves 2.5 m back and 1.2 m right. A fox walks left to right behind a crate in the bench's place
     # (1.8 m wide, 0.8 m high: the bench's open seat would show it) and comes out again; a ball rolls out of the
     # picture on the right (out of view in frames 47-86) and back in; the fox is fully hidden in frames 24-39.
     "pullback": dict(
-        name="park-pullback-v1", level=4, path=PATH, occluders=[("tree_small_02", *TREE), ("box", *BENCH, 0, 3)],
-        movers={"fox": (0.6, 90, keyed((0, -4.2, 7.8), (149, -4.2 + 149 / 15, 7.8))),
-                "ball": (0.2, keyed((0, 1.0, 7.0), (70, 6.5, 7.0), (149, 1.0, 7.0)))},
-        cam=keyed((0, 0, 0), (149, 1.2, -2.5)), markers=PARK.markers),
+        name="park-pullback-v1",
+        level=4,
+        path=PATH,
+        occluders=[("tree_small_02", *TREE), ("box", *BENCH, 0, 3)],
+        movers={
+            "fox": (0.6, 90, keyed((0, -4.2, 7.8), (149, -4.2 + 149 / 15, 7.8))),
+            "ball": (0.2, keyed((0, 1.0, 7.0), (70, 6.5, 7.0), (149, 1.0, 7.0))),
+        },
+        cam=keyed((0, 0, 0), (149, 1.2, -2.5)),
+        markers=PARK.markers,
+    ),
 }
 
 
@@ -103,23 +129,46 @@ def clip(k):
     d = SCENES[k]
     movers = [(lambda a=a: ball(*a)) if name == "ball" else (lambda a=a: walker(*a)) for name, a in d["movers"].items()]
     cam = d["cam"]
-    c = Clip(d["name"], {"level": d["level"], "ground": "flat", "occluders": "moving" if movers else "static",
-                         "camera": "moving" if cam else "fixed"},
-             cam_h=PARK.cam_h, theta_deg=PARK.theta_deg, lens=PARK.lens, sun=SUN, sun_energy=SUN_ENERGY,
-             obj_height=0.6, ref_z=8.0, walk=lambda f: polyline(d["path"], f), markers=d["markers"],
-             cam_move=cam,
-             extra_json={**PARK.extra_json, "occluders": {m: [x, z] for m, x, z, *_ in d["occluders"]},
-                         "path": d["path"],
-                         "movers": {name: {"kind": name, "size_m": a[0], "path_frame_x_z": [[f, *a[-1](f)] for f in (0, 30, 60, 90, 120, 149)]}
-                                    for name, a in d["movers"].items()},
-                         "depth": "depth/NNNN.exr: zc in metres per pixel centre, background only, every frame; sky 1e10",
-                         "movers_mask": "movers/NNNN.png: white where a moving scene object is (occluders/ includes it)"})
+    c = Clip(
+        d["name"],
+        {
+            "level": d["level"],
+            "ground": "flat",
+            "occluders": "moving" if movers else "static",
+            "camera": "moving" if cam else "fixed",
+        },
+        cam_h=PARK.cam_h,
+        theta_deg=PARK.theta_deg,
+        lens=PARK.lens,
+        sun=SUN,
+        sun_energy=SUN_ENERGY,
+        obj_height=0.6,
+        ref_z=8.0,
+        walk=lambda f: polyline(d["path"], f),
+        markers=d["markers"],
+        cam_move=cam,
+        extra_json={
+            **PARK.extra_json,
+            "occluders": {m: [x, z] for m, x, z, *_ in d["occluders"]},
+            "path": d["path"],
+            "movers": {
+                name: {
+                    "kind": name,
+                    "size_m": a[0],
+                    "path_frame_x_z": [[f, *a[-1](f)] for f in (0, 30, 60, 90, 120, 149)],
+                }
+                for name, a in d["movers"].items()
+            },
+            "depth": "depth/NNNN.exr: zc in metres per pixel centre, background only, every frame; sky 1e10",
+            "movers_mask": "movers/NNNN.png: white where a moving scene object is (occluders/ includes it)",
+        },
+    )
     return c, lambda c, scale: build_moving(c, scale, d["occluders"], movers)
 
 
 if __name__ == "__main__":
     i = sys.argv.index("--scene")
     k = sys.argv[i + 1]
-    del sys.argv[i:i + 2]  # the shared option parser does not know it
+    del sys.argv[i : i + 2]  # the shared option parser does not know it
     c, b = clip(k)
     main(c, b, {"depth": depth, "backdrop": backdrop})  # backdrop last: it adds a floor and a wall

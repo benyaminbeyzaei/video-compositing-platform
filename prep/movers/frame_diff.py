@@ -19,10 +19,10 @@ sys.path.insert(0, os.path.join(ROOT, "render"))
 from encoding import ENCODE, TO_YUV, read_code
 
 VERSION = 1
-NOISE = 0.1       # a pixel differs when a channel is off by more than this (sRGB, 0..1): above grass and codec noise
-CHROMA = 0.1      # a darker pixel whose colour (r, g, b over their sum) moved less than this is a shadow, not a thing
-DARKEST = 0.05    # darker than this share of the expected brightness (linear) is a thing even with the ground's colour
-MIN_BLOB = 40     # blobs smaller than this many layer pixels (160 picture pixels at scale 2) are left out
+NOISE = 0.1  # a pixel differs when a channel is off by more than this (sRGB, 0..1): above grass and codec noise
+CHROMA = 0.1  # a darker pixel whose colour (r, g, b over their sum) moved less than this is a shadow, not a thing
+DARKEST = 0.05  # darker than this share of the expected brightness (linear) is a thing even with the ground's colour
+MIN_BLOB = 40  # blobs smaller than this many layer pixels (160 picture pixels at scale 2) are left out
 ROW_CODE = {"offset": 64, "span": 191}  # grey = offset + round(span * row / (height - 1)); 0 = nothing moving
 
 
@@ -85,8 +85,25 @@ def gains(folder, n):
 def video_frames(video, clip):
     """The video's frames as the plate's atlas has them (same rate, size and count), RGB arrays, one at a time."""
     w, h = clip["width"], clip["height"]
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", video, "-vf", f"fps={clip['fps']},scale={w}:{h}", "-frames:v",
-                          str(clip["frames"]), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    p = subprocess.Popen(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            video,
+            "-vf",
+            f"fps={clip['fps']},scale={w}:{h}",
+            "-frames:v",
+            str(clip["frames"]),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ],
+        stdout=subprocess.PIPE,
+    )
     while chunk := p.stdout.read(w * h * 3):
         yield np.frombuffer(chunk, np.uint8).reshape(h, w, 3)
     assert p.wait() == 0, f"ffmpeg could not read {video}"
@@ -103,6 +120,7 @@ def detections(inputs):
         for i, f in enumerate(video_frames(inputs["video"], clip)):
             lab, _ = blobs(moving(small(lin(f), s), plate * g[i]))
             yield f, row_codes(lab, s, clip["height"]), int((lab > 0).sum())
+
     return clip, s, each()
 
 
@@ -110,8 +128,10 @@ def measure(clip, s, per_frame):
     """How much of the video moves: the share of frames with a blob and the mean share of pixels in blobs."""
     pixels = [n for *_, n in per_frame]
     area = (clip["height"] // s) * (clip["width"] // s)
-    return {"frames_share": round(sum(n > 0 for n in pixels) / len(pixels), 4),
-            "pixel_share": round(sum(pixels) / len(pixels) / area, 6)}
+    return {
+        "frames_share": round(sum(n > 0 for n in pixels) / len(pixels), 4),
+        "pixel_share": round(sum(pixels) / len(pixels) / area, 6),
+    }
 
 
 def write(inputs, out, method, reason, measured=None):
@@ -120,18 +140,38 @@ def write(inputs, out, method, reason, measured=None):
     a, w, h = clip["atlas"], clip["width"], clip["height"]
     lw, lh = w // s, h // s
     os.makedirs(f"{out}/movers", exist_ok=True)
-    enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{a['width']}x{a['height']}",
-                            "-r", f"{clip['fps']}", "-i", "-", "-vf", TO_YUV, *ENCODE, f"{out}/movers/atlas.mp4"],
-                           stdin=subprocess.PIPE)
+    enc = subprocess.Popen(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            f"{a['width']}x{a['height']}",
+            "-r",
+            f"{clip['fps']}",
+            "-i",
+            "-",
+            "-vf",
+            TO_YUV,
+            *ENCODE,
+            f"{out}/movers/atlas.mp4",
+        ],
+        stdin=subprocess.PIPE,
+    )
     cx, cy, sq, bits = a["frame_code"][0], a["frame_code"][1], a["code_square"], a["code_bits"]
     pixels, best = [], (-1, None)
     for i, (f, codes, n) in enumerate(per_frame):
         frame = np.zeros((a["height"], a["width"], 3), np.uint8)
         frame[:h, :w] = f
-        frame[h:h + lh, :lw] = codes[..., None]
+        frame[h : h + lh, :lw] = codes[..., None]
         for k in range(bits):  # the frame code as prep/plate/median.py draws it (render/encoding.py frame_code)
             if i >> (bits - 1 - k) & 1:
-                frame[cy:cy + sq, cx + sq * k:cx + sq * (k + 1)] = 255
+                frame[cy : cy + sq, cx + sq * k : cx + sq * (k + 1)] = 255
         enc.stdin.write(frame.tobytes())
         pixels.append(n)
         if n > best[0]:
@@ -143,18 +183,29 @@ def write(inputs, out, method, reason, measured=None):
     picture[codes > 0] = 0.4 * picture[codes > 0] + 0.6 * np.array([255, 40, 40])
     Image.fromarray(picture.round().astype(np.uint8)).save(f"{out}/movers/movers.png")
     measured = measured or measure(clip, s, [(None, None, n) for n in pixels])
-    record = {"path": "frame_diff", "method": method, "reason": reason, "measured": measured,
-              "atlas": {"width": a["width"], "height": a["height"]}, "layer": [0, h, lw, lh], "scale": s,
-              "row_code": {**ROW_CODE, "rows": h - 1}}
+    record = {
+        "path": "frame_diff",
+        "method": method,
+        "reason": reason,
+        "measured": measured,
+        "atlas": {"width": a["width"], "height": a["height"]},
+        "layer": [0, h, lw, lh],
+        "scale": s,
+        "row_code": {**ROW_CODE, "rows": h - 1},
+    }
     json.dump(record, open(f"{out}/movers/movers.json", "w"), indent=2)
-    print(f"movers: {measured['frames_share']:.0%} of frames, {measured['pixel_share']:.2%} of pixels move; layer "
-          f"{lw} x {lh} at scale {s} -> {out}/movers/atlas.mp4")
+    print(
+        f"movers: {measured['frames_share']:.0%} of frames, {measured['pixel_share']:.2%} of pixels move; layer "
+        f"{lw} x {lh} at scale {s} -> {out}/movers/atlas.mp4"
+    )
 
 
 def check_codes(path, a, n):
     """Every frame of the written atlas reads its own frame code back, as the page needs."""
     W, H = a["width"], a["height"]
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    p = subprocess.Popen(
+        ["ffmpeg", "-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE
+    )
     codes = []
     while chunk := p.stdout.read(W * H * 3):
         codes.append(read_code(np.frombuffer(chunk, np.uint8).reshape(H, W, 3), *a["frame_code"][:2], a["code_bits"]))

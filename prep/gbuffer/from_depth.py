@@ -27,7 +27,7 @@ from make_depth_png import depth_png, read_exr
 
 VERSION = 1
 PARAMS = {"depth_method": METHOD, "exact": False}  # the settings a config may give, with their defaults (prep/run.py)
-FAR = 12.0          # metres: beyond, monocular depth is too squeezed to light from (park-v1's backdrop comes out at 13 m)
+FAR = 12.0  # metres: beyond, monocular depth is too squeezed to light from (park-v1's backdrop comes out at 13 m)
 
 
 def one_sided(p, axis):
@@ -90,9 +90,16 @@ def run(inputs, out, params):
     write_normals(n, brightness(rgb, ground), f"{out}/normal{suffix}.png")
     info_path = f"{out}/gbuffer.json"
     info = json.load(open(info_path)) if os.path.exists(info_path) else {}
-    info[kind] = {"inv_zc_max": inv_max, "depth": f"depth{suffix}.png", "normal": f"normal{suffix}.png",
-                  "camera": made_with(cam), **({} if exact else {"recipe": recipe(method)})}
+    info[kind] = {
+        "inv_zc_max": inv_max,
+        "depth": f"depth{suffix}.png",
+        "normal": f"normal{suffix}.png",
+        "camera": made_with(cam),
+        **({} if exact else {"recipe": recipe(method)}),
+    }
     json.dump(info, open(info_path, "w"), indent=1)
     ground = np.all(n == [0, 1, 0], -1).mean()
-    print(f"{out}: {kind}; ground {100 * ground:.1f} %, no normal {100 * (~np.any(n != 0, -1)).mean():.1f} %, "
-          f"other {100 * (np.any(n != 0, -1).mean() - ground):.1f} % of the picture")
+    print(
+        f"{out}: {kind}; ground {100 * ground:.1f} %, no normal {100 * (~np.any(n != 0, -1)).mean():.1f} %, "
+        f"other {100 * (np.any(n != 0, -1).mean() - ground):.1f} % of the picture"
+    )

@@ -23,21 +23,21 @@ A calm tool for five researchers, not a product page: no hero, slogans, decorati
 
 Which component for what (build it with the helper named, from `app.js` or `configs.js`):
 
-| Need | Use |
-|---|---|
-| A view's top: title, one sentence, extras | `intro(title, text, more)` → `.intro` |
-| Section that starts with a rule | `.section` |
-| Any table | `table(caption, headCells, tbodyHtml, cls)` → `.table-wrap` + `table` |
-| Label and value pairs | `facts(rows)` → `.facts` |
-| A boxed group (a config, the contents) | `.card-box` |
-| A number in a table | `td.num` (right-aligned, tabular figures) |
-| Picture or video with caption | `figure` + `figcaption` |
-| A text over a picture (missing file, notice) | `.overlay` |
-| Button, link that acts as one | `button` / `.button`, `.primary` once per view, `aria-pressed` for toggles |
-| Label above a select | `.field` |
-| Type, "untested", "changed", "Selected" | `.badge` (`.badge.quiet` for the lesser) |
-| An error or a failed action | `.alert`; a verdict line is `.verdict` |
-| A command to run | `commandBox(cmd)` → `.command` with a Copy button |
+| Need                                         | Use                                                                        |
+| -------------------------------------------- | -------------------------------------------------------------------------- |
+| A view's top: title, one sentence, extras    | `intro(title, text, more)` → `.intro`                                      |
+| Section that starts with a rule              | `.section`                                                                 |
+| Any table                                    | `table(caption, headCells, tbodyHtml, cls)` → `.table-wrap` + `table`      |
+| Label and value pairs                        | `facts(rows)` → `.facts`                                                   |
+| A boxed group (a config, the contents)       | `.card-box`                                                                |
+| A number in a table                          | `td.num` (right-aligned, tabular figures)                                  |
+| Picture or video with caption                | `figure` + `figcaption`                                                    |
+| A text over a picture (missing file, notice) | `.overlay`                                                                 |
+| Button, link that acts as one                | `button` / `.button`, `.primary` once per view, `aria-pressed` for toggles |
+| Label above a select                         | `.field`                                                                   |
+| Type, "untested", "changed", "Selected"      | `.badge` (`.badge.quiet` for the lesser)                                   |
+| An error or a failed action                  | `.alert`; a verdict line is `.verdict`                                     |
+| A command to run                             | `commandBox(cmd)` → `.command` with a Copy button                          |
 
 ## Build the catalogue and serve
 

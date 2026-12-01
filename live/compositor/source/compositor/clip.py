@@ -21,11 +21,12 @@ smoothers, chosen per clip:
 
 Only numpy is needed here.
 """
+
 import numpy as np
 
-WINDOW_S = 0.5      # smoothing window in seconds
-WALK_PX = 1.0       # a height that strays further than this from a smooth course is a pose change
-EDGE_PX = 0.3       # spread of a height read off whole-pixel mask edges
+WINDOW_S = 0.5  # smoothing window in seconds
+WALK_PX = 1.0  # a height that strays further than this from a smooth course is a pose change
+EDGE_PX = 0.3  # spread of a height read off whole-pixel mask edges
 
 
 def box(mask):

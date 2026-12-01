@@ -21,7 +21,7 @@ def _environment_directions():
     h, w = lighting_head.ENV
     # Convert the HDR head's right/up/back rays to camera right/down/forward.
     directions = lighting_head.rays((h, w)) * np.array([1, -1, -1], np.float32)
-    area = np.sin((np.arange(h) + .5) * np.pi / h)[:, None]
+    area = np.sin((np.arange(h) + 0.5) * np.pi / h)[:, None]
     return directions, area
 
 
@@ -50,7 +50,7 @@ def _projection(placement, k, down, height, light):
     if height <= 0 or foot <= 1e-8 or elevation <= 1e-8:
         return None
     billboard *= height / foot
-    distance = down @ billboard - [0., 0., height]
+    distance = down @ billboard - [0.0, 0.0, height]
     matrix = k @ (billboard + np.outer(light, distance / elevation))
     # The ground projection can collapse to a line with a grazing billboard.
     if abs(np.linalg.det(matrix)) <= 1e-10 * np.prod(np.linalg.norm(matrix, axis=0)):
@@ -60,7 +60,7 @@ def _projection(placement, k, down, height, light):
 
 def _screen_region(corners, output_hw):
     # Clip the quad in homogeneous image space before computing its pixel bounds.
-    near = .05
+    near = 0.05
     inside = corners[:, 2] >= near
     if not inside.any():
         return None
@@ -82,7 +82,7 @@ def _silhouette_grid(alpha, inverse, region, rows, cols):
     x, y = cols[None, x0:x1], rows[y0:y1, None]
     u, v, inverse_z = (a * x + b * y + c for a, b, c in inverse.unbind())
     depth_valid = (inverse_z > 0) & (inverse_z < 20)
-    z = torch.where(depth_valid, inverse_z.reciprocal(), 0.)
+    z = torch.where(depth_valid, inverse_z.reciprocal(), 0.0)
     grid = torch.stack((2 * u * z / w - 1, 2 * v * z / h - 1), dim=-1)
     return grid, depth_valid
 
@@ -94,8 +94,11 @@ def _warp_silhouette(alpha, inverse, region, rows, cols):
 
 def _receivers(depth, normals, region, k, down, height, *, soft=False):
     y0, y1, x0, x1 = region
-    y, x = torch.meshgrid(torch.arange(y0, y1, device=depth.device, dtype=depth.dtype) + .5,
-                          torch.arange(x0, x1, device=depth.device, dtype=depth.dtype) + .5, indexing='ij')
+    y, x = torch.meshgrid(
+        torch.arange(y0, y1, device=depth.device, dtype=depth.dtype) + 0.5,
+        torch.arange(x0, x1, device=depth.device, dtype=depth.dtype) + 0.5,
+        indexing="ij",
+    )
     plane = depth.new_tensor(down @ np.linalg.inv(k))
     inverse_z = (plane[0] * x + plane[1] * y + plane[2]) / height
     z = depth[y0:y1, x0:x1]
@@ -103,35 +106,35 @@ def _receivers(depth, normals, region, k, down, height, *, soft=False):
     ratio = z * inverse_z
     # Align the learned depth to the placement plane locally before rejecting blockers.
     valid = (z > 0) & (z < 99.5) & (inverse_z > 0) & torch.isfinite(cosine)
-    anchors = valid & (cosine > .8) & (ratio > .25) & (ratio < 4)
+    anchors = valid & (cosine > 0.8) & (ratio > 0.25) & (ratio < 4)
     reference = torch.nanmedian(torch.where(anchors, ratio, torch.nan))
-    scale = torch.where(torch.isfinite(reference), reference, 1.)
+    scale = torch.where(torch.isfinite(reference), reference, 1.0)
     if soft:
-        proximity = ((ratio / scale - .43) / .32).clamp(0, 1)
-        facing = ((cosine - .05) / .5).clamp(0, 1)
-        weight = torch.where(valid, proximity * facing, 0.)
+        proximity = ((ratio / scale - 0.43) / 0.32).clamp(0, 1)
+        facing = ((cosine - 0.05) / 0.5).clamp(0, 1)
+        weight = torch.where(valid, proximity * facing, 0.0)
         # A smooth transition hides isolated geometry errors while preserving clear blockers.
         smooth = F.avg_pool2d(weight[None, None], 3, stride=1, padding=1, count_include_pad=False)[0, 0]
-        return torch.where(valid, (weight + smooth) * .5, 0.)
-    proximity = ((ratio / scale - .57) / .25).clamp(0, 1)
-    facing = ((cosine - .35) / .35).clamp(0, 1)
-    return torch.where(valid, proximity * facing, 0.)
+        return torch.where(valid, (weight + smooth) * 0.5, 0.0)
+    proximity = ((ratio / scale - 0.57) / 0.25).clamp(0, 1)
+    facing = ((cosine - 0.35) / 0.35).clamp(0, 1)
+    return torch.where(valid, proximity * facing, 0.0)
 
 
 @torch.inference_mode()
 def cast(canvas, placement, k, down, height, estimates):
     """Integrate the background irradiance blocked along the HDR sample directions."""
-    directions, fractions = _light_samples(estimates['hdr'], down)
+    directions, fractions = _light_samples(estimates["hdr"], down)
     if not len(directions):
         return None
-    depth = estimates['depth'][0, 0]
-    normals = estimates['normals'][0]
+    depth = estimates["depth"][0, 0]
+    normals = estimates["normals"][0]
     h, w = depth.shape
     alpha = canvas.rgba[None, 3:4]
     ah, aw = alpha.shape[-2:]
-    to_billboard = np.diag([canvas.size_factor, canvas.size_factor, 1.])
+    to_billboard = np.diag([canvas.size_factor, canvas.size_factor, 1.0])
     to_billboard[:2, 2] = -canvas.size_factor * np.asarray(canvas.anchor)
-    corners = to_billboard @ np.array([[0., aw, aw, 0.], [0., 0., ah, ah], [1., 1., 1., 1.]])
+    corners = to_billboard @ np.array([[0.0, aw, aw, 0.0], [0.0, 0.0, ah, ah], [1.0, 1.0, 1.0, 1.0]])
     layers = []
     for index, direction in enumerate(directions):
         matrix = _projection(placement, k, down, height, direction)
@@ -148,13 +151,13 @@ def cast(canvas, placement, k, down, height, estimates):
     x0, x1 = max(0, min(lefts) - 1), min(w, max(rights) + 1)
     region = (y0, y1, x0, x1)
     blocked = depth.new_zeros((y1 - y0, x1 - x0, 3))
-    rows = torch.arange(h, device=depth.device, dtype=depth.dtype) + .5
-    cols = torch.arange(w, device=depth.device, dtype=depth.dtype) + .5
+    rows = torch.arange(h, device=depth.device, dtype=depth.dtype) + 0.5
+    cols = torch.arange(w, device=depth.device, dtype=depth.dtype) + 0.5
     inverses = depth.new_tensor(np.linalg.inv(projections))
     weights = depth.new_tensor(fractions[list(indices)])
     for (top, bottom, left, right), inverse, weight in zip(bounds, inverses, weights, strict=True):
         mask = _warp_silhouette(alpha, inverse, (top, bottom, left, right), rows, cols)
-        blocked[top - y0:bottom - y0, left - x0:right - x0].add_(mask[..., None] * weight)
+        blocked[top - y0 : bottom - y0, left - x0 : right - x0].add_(mask[..., None] * weight)
     filtered = F.avg_pool2d(blocked.permute(2, 0, 1)[None], kernel_size=3, stride=1, padding=1)[0].permute(1, 2, 0)
     loss = filtered * _receivers(depth, normals, region, k, down, height)[..., None]
     if not bool((loss > 0).any()):

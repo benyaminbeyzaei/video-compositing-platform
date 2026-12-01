@@ -35,20 +35,40 @@ def background(folder, version, name=None):
     name: the page name, default the folder's."""
     plate, camera, shadow = (load(f"{folder}/{n}.json") for n in ("plate", "camera", "shadow"))
     movers = load(f"{folder}/movers/movers.json")
-    write(folder, {"name": name or os.path.basename(folder), "prepared": True, **pick(plate, "source", "input"), "version": version,
-                   **pick(plate, "width", "height", "fps", "frames"),
-                   **pick(camera, "camera", "confidence", "horizon_spread_px", "occlusion"),
-                   **pick(plate, "camera_motion_px"), **pick(camera, "scale_source", "estimates"),
-                   "warnings": camera.get("warnings", []) + plate.get("warnings", []), "sun": None,
-                   **pick(plate, "atlas"), **shadow, **({"movers": movers} if movers else {})})
+    write(
+        folder,
+        {
+            "name": name or os.path.basename(folder),
+            "prepared": True,
+            **pick(plate, "source", "input"),
+            "version": version,
+            **pick(plate, "width", "height", "fps", "frames"),
+            **pick(camera, "camera", "confidence", "horizon_spread_px", "occlusion"),
+            **pick(plate, "camera_motion_px"),
+            **pick(camera, "scale_source", "estimates"),
+            "warnings": camera.get("warnings", []) + plate.get("warnings", []),
+            "sun": None,
+            **pick(plate, "atlas"),
+            **shadow,
+            **({"movers": movers} if movers else {}),
+        },
+    )
 
 
 def obj(folder, record=None, name=None):
     """clip.json of a prepared object from matte.json; record: the input video's (prep/run.py), when known."""
     matte = load(f"{folder}/matte.json")
-    write(folder, {"name": name or os.path.basename(folder), "prepared": True,
-                   **pick(matte, "source", "method", "loop", "object_height", "height_source", "tile"), "sun": None,
-                   **pick(matte, "object_sheet"), **({"input": record} if record else {})})
+    write(
+        folder,
+        {
+            "name": name or os.path.basename(folder),
+            "prepared": True,
+            **pick(matte, "source", "method", "loop", "object_height", "height_source", "tile"),
+            "sun": None,
+            **pick(matte, "object_sheet"),
+            **({"input": record} if record else {}),
+        },
+    )
 
 
 if __name__ == "__main__":

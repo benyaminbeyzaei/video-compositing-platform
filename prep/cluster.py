@@ -17,46 +17,60 @@ def settings(runtime):
     """The runtime's entry in runtimes.local.json with JOB's defaults filled in; ValueError if there is none."""
     have = json.load(open(SETTINGS)) if os.path.exists(SETTINGS) else None
     if have is None:
-        raise ValueError(f"runtime {runtime!r} is not set up: copy runtimes.example.json to runtimes.local.json in "
-                         f"{ROOT} and fill it in (prep/README.md, Runtimes)")
+        raise ValueError(
+            f"runtime {runtime!r} is not set up: copy runtimes.example.json to runtimes.local.json in "
+            f"{ROOT} and fill it in (prep/README.md, Runtimes)"
+        )
     if runtime not in have:
         raise ValueError(f"runtimes.local.json has no runtime {runtime!r}; it has: {', '.join(have) or 'none'}")
     entry = {**JOB, **have[runtime]}
     if "helper" not in entry:
-        raise ValueError(f"runtimes.local.json: runtime {runtime!r} needs a \"helper\" script")
+        raise ValueError(f'runtimes.local.json: runtime {runtime!r} needs a "helper" script')
     return {**entry, "helper": os.path.normpath(os.path.join(ROOT, os.path.expanduser(entry["helper"])))}
 
 
 def relative(batch, data):
     """The batch with every path relative to data's parent, as data/...: the same paths in the run's copy."""
+
     def rel(p):
         r = os.path.relpath(p, data)
         if r.startswith(".."):
             raise ValueError(f"{p} is outside {data}: the cluster runtime copies only inputs under data/")
         return f"data/{r}"
-    return [{**t, "inputs": {k: rel(p) for k, p in t["inputs"].items()}, "out": rel(t["out"]),
-             "extra": {k: rel(v) if k == "cache" else v for k, v in t["extra"].items()}} for t in batch]
+
+    return [
+        {
+            **t,
+            "inputs": {k: rel(p) for k, p in t["inputs"].items()},
+            "out": rel(t["out"]),
+            "extra": {k: rel(v) if k == "cache" else v for k, v in t["extra"].items()},
+        }
+        for t in batch
+    ]
 
 
 def job_script(name, s):
-    return "\n".join([
-        "#!/bin/bash",
-        f"#SBATCH --job-name={name}",
-        f"#SBATCH --time={s['time']}",
-        f"#SBATCH --mem={s['mem']}",
-        f"#SBATCH --cpus-per-task={s['cpus']}",
-        f"#SBATCH --gres=gpu:{s['gpus']}",
-        f"#SBATCH --output={name}.out",
-        f"# Made by prep/run.py (prep/cluster.py): runs the stages of jobs/{name}.json on this node, each writing its record",
-        "# (prep/run.py run_stage), then jobs/<name>.done with the exit status, which the runtime waits for.",
-        'cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")}/.."',
-        f"trap 'echo $? > jobs/{name}.done' EXIT",
-        "trap 'exit 143' TERM  # the time limit: still write the .done file",
-        "set -e",
-        s.get("setup", ""),
-        "nvidia-smi -L || true",
-        f"python prep/run.py --job jobs/{name}.json",
-        ""])
+    return "\n".join(
+        [
+            "#!/bin/bash",
+            f"#SBATCH --job-name={name}",
+            f"#SBATCH --time={s['time']}",
+            f"#SBATCH --mem={s['mem']}",
+            f"#SBATCH --cpus-per-task={s['cpus']}",
+            f"#SBATCH --gres=gpu:{s['gpus']}",
+            f"#SBATCH --output={name}.out",
+            f"# Made by prep/run.py (prep/cluster.py): runs the stages of jobs/{name}.json on this node, each writing its record",
+            "# (prep/run.py run_stage), then jobs/<name>.done with the exit status, which the runtime waits for.",
+            'cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")}/.."',
+            f"trap 'echo $? > jobs/{name}.done' EXIT",
+            "trap 'exit 143' TERM  # the time limit: still write the .done file",
+            "set -e",
+            s.get("setup", ""),
+            "nvidia-smi -L || true",
+            f"python prep/run.py --job jobs/{name}.json",
+            "",
+        ]
+    )
 
 
 def plan(batch, runtime, data, folder):
@@ -66,7 +80,13 @@ def plan(batch, runtime, data, folder):
     name = "prep-" + hashlib.sha1(json.dumps(tasks, sort_keys=True).encode()).hexdigest()[:10]
     made = {t["out"] for t in tasks}
     copies = [(os.path.join(ROOT, c), c) for c in CODE] + sorted(
-        {(p, r) for t, rt in zip(batch, tasks) for p, r in zip(t["inputs"].values(), rt["inputs"].values()) if r not in made})
+        {
+            (p, r)
+            for t, rt in zip(batch, tasks)
+            for p, r in zip(t["inputs"].values(), rt["inputs"].values())
+            if r not in made
+        }
+    )
     os.makedirs(f"{folder}/jobs", exist_ok=True)
     json.dump(tasks, open(f"{folder}/jobs/{name}.json", "w"), indent=1)
     with open(f"{folder}/jobs/{name}.sbatch", "w") as fh:
@@ -77,9 +97,11 @@ def plan(batch, runtime, data, folder):
 def calls(s, name, folder, tasks):
     """The helper calls, in order: copy up, submit, then (after the job) fetch each output and the models' cache."""
     h = s["helper"]
-    return ([[h, "sync", name, folder], [h, "submit", name, f"jobs/{name}.sbatch"]] +
-            [[h, "fetch", name, t["out"], f"{folder}/fetched/{t['stage']}"] for t in tasks] +
-            [[h, "fetch", name, "data/store/models", f"{folder}/fetched"]])
+    return (
+        [[h, "sync", name, folder], [h, "submit", name, f"jobs/{name}.sbatch"]]
+        + [[h, "fetch", name, t["out"], f"{folder}/fetched/{t['stage']}"] for t in tasks]
+        + [[h, "fetch", name, "data/store/models", f"{folder}/fetched"]]
+    )
 
 
 def dry(batch, runtime, data, folder):

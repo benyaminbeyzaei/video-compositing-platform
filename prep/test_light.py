@@ -10,18 +10,18 @@ from light.ground_ratio import gains, ground_mask, light, smooth
 
 rng = np.random.default_rng(0)
 H, W, N = 60, 80, 40
-ground = rng.uniform(60, 200, (H, W, 3))           # a textured ground
+ground = rng.uniform(60, 200, (H, W, 3))  # a textured ground
 true = 1 - 0.5 * np.sin(np.linspace(0, np.pi, N))  # linear gain: 1 -> 0.5 -> 1
-tint = np.array([1.0, 0.95, 0.85])                 # the dark middle is also warmer
+tint = np.array([1.0, 0.95, 0.85])  # the dark middle is also warmer
 
 
 def frames(blob=False, change=True):
     for i in range(N):
         g = (true[i] * tint ** (1 - true[i]) / 0.5) if change else np.ones(3)
-        f = ground * g ** (1 / 2.2)                 # sRGB values scale by gain^(1/2.2)
+        f = ground * g ** (1 / 2.2)  # sRGB values scale by gain^(1/2.2)
         if blob:  # a white square crossing the ground
             x = 2 * i % (W - 10)
-            f[30:40, x:x + 10] = 255
+            f[30:40, x : x + 10] = 255
         yield np.clip(f + rng.normal(0, 0.5, f.shape), 0, 255).round().astype(np.uint8)
 
 
@@ -32,7 +32,7 @@ def test_ramp_recovered_with_tint():
     want = true[:, None] * tint ** (1 - true[:, None]) / 0.5
     want /= want[0]
     assert np.abs(g - want).max() < 0.01, np.abs(g - want).max()
-    assert g[N // 2, 2] < g[N // 2, 0]              # the tint survives
+    assert g[N // 2, 2] < g[N // 2, 0]  # the tint survives
 
 
 def test_steady_is_constant():

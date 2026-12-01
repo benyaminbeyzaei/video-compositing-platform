@@ -4,6 +4,7 @@ The official code is imported from its own folder; the two third-party imports i
 (timm.models.layers.drop_path, einops.rearrange) come from tiny stand-ins next to this
 file, so no package is installed.
 """
+
 import os
 import sys
 
@@ -19,10 +20,20 @@ def load_encoder(repo, ckpt, device="cuda", out_layers=None):
     from app.vjepa_2_1.models import vision_transformer as vit_encoder
 
     enc = vit_encoder.vit_base(
-        patch_size=16, img_size=(384, 384), num_frames=64, tubelet_size=2, use_sdpa=True,
-        use_SiLU=False, wide_SiLU=True, uniform_power=False, use_rope=True,
-        img_temporal_dim_size=1, interpolate_rope=True, n_output_distillation=1,
-        out_layers=out_layers)
+        patch_size=16,
+        img_size=(384, 384),
+        num_frames=64,
+        tubelet_size=2,
+        use_sdpa=True,
+        use_SiLU=False,
+        wide_SiLU=True,
+        uniform_power=False,
+        use_rope=True,
+        img_temporal_dim_size=1,
+        interpolate_rope=True,
+        n_output_distillation=1,
+        out_layers=out_layers,
+    )
     sd = torch.load(ckpt, map_location="cpu", weights_only=True)
     keys = list(sd.keys())
     state = {k.replace("module.", "").replace("backbone.", ""): v for k, v in sd["ema_encoder"].items()}
@@ -49,10 +60,14 @@ if __name__ == "__main__":
         x = torch.randn(1, 3, 16, 384, 672, device="cuda")
         print("video clip 16x384x672 ->", tuple(enc(x).shape))
     import time
+
     with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
         x = torch.randn(1, 3, 16, 384, 384, device="cuda")
         for i in range(25):
-            torch.cuda.synchronize(); t0 = time.perf_counter(); enc(x); torch.cuda.synchronize()
+            torch.cuda.synchronize()
+            t0 = time.perf_counter()
+            enc(x)
+            torch.cuda.synchronize()
             if i == 5:
                 ts = []
             if i >= 5:

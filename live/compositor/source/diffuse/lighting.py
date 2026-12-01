@@ -48,16 +48,21 @@ class LightingCache:
         raw = path.read_bytes()
         self.digest = sha256(raw).hexdigest()
         with np.load(BytesIO(raw), allow_pickle=False) as cache:
-            if (cache["manifest_sha256"].item() != manifest_sha256
-                    or cache["view_ids"].tolist() != [view["id"] for view in views]):
+            if cache["manifest_sha256"].item() != manifest_sha256 or cache["view_ids"].tolist() != [
+                view["id"] for view in views
+            ]:
                 raise ValueError(f"Lighting cache {path} belongs to a different source manifest")
             self.every = int(cache["every"].item())
             self.maps = cache["maps"]
         if self.every < 1:
             raise ValueError(f"Invalid sampling interval in {path}")
         self.offsets = offsets_for(views, self.every)
-        if (self.maps.shape != (self.offsets[-1], *LIGHTING_SHAPE)
-                or self.maps.dtype.kind != 'f' or not np.isfinite(self.maps).all() or (self.maps < 0).any()):
+        if (
+            self.maps.shape != (self.offsets[-1], *LIGHTING_SHAPE)
+            or self.maps.dtype.kind != "f"
+            or not np.isfinite(self.maps).all()
+            or (self.maps < 0).any()
+        ):
             raise ValueError(f"Invalid HDR maps in {path}")
 
     def batch(self, windows, frames, device):
@@ -93,8 +98,14 @@ def cache_lighting(manifest, output, checkpoint, every):
     with tempfile.NamedTemporaryFile(dir=output.parent, suffix=".npz", delete=False) as file:
         temp = Path(file.name)
     try:
-        np.savez_compressed(temp, maps=estimates, every=every, manifest_sha256=sha256(raw).hexdigest(),
-                            view_ids=[v["id"] for v in views], head_sha256=sha256(checkpoint.read_bytes()).hexdigest())
+        np.savez_compressed(
+            temp,
+            maps=estimates,
+            every=every,
+            manifest_sha256=sha256(raw).hexdigest(),
+            view_ids=[v["id"] for v in views],
+            head_sha256=sha256(checkpoint.read_bytes()).hexdigest(),
+        )
         temp.replace(output)
     finally:
         temp.unlink(missing_ok=True)
@@ -108,7 +119,7 @@ def main():
     parser.add_argument("--checkpoint", type=Path, default=DEFAULT_HEAD)
     parser.add_argument("--every", type=int, default=30, help="Estimate lighting every N sampled frames per view")
     args = parser.parse_args()
-    if args.every < 1 or args.output.suffix != '.npz' or args.output.exists():
+    if args.every < 1 or args.output.suffix != ".npz" or args.output.exists():
         parser.error("Use a positive interval and a new .npz output path")
     cv2.setNumThreads(1)
     torch.set_num_threads(min(torch.get_num_threads(), 4))

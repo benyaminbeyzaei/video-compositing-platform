@@ -15,6 +15,7 @@ The loop that shows the pictures never waits for it:
 
 Its input is the background stream and nothing else.
 """
+
 import fcntl
 import json
 import os
@@ -28,10 +29,11 @@ from collections import deque
 import numpy as np
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vjepa", "vj_stream.py")
-CLIP_FRAMES, STEP = 16, 8       # the clip the heads were trained on: 16 frames at every 8th frame
+CLIP_FRAMES, STEP = 16, 8  # the clip the heads were trained on: 16 frames at every 8th frame
 
 
 # ---------------------------------------------------------------- what the encoder's process works by
+
 
 def window_frames(held, end, clip_frames=CLIP_FRAMES, step=STEP):
     """The frames of the clip that ends at frame `end`: `clip_frames` frame numbers, one
@@ -66,7 +68,7 @@ def area_taps(n_out, n_in):
     for i, x in enumerate(rows):
         for k, (j, w) in enumerate(x):
             index[i, k], weight[i, k] = j, w
-        index[i, len(x):] = x[-1][0]                            # unused taps: any pixel, weight 0
+        index[i, len(x) :] = x[-1][0]  # unused taps: any pixel, weight 0
     return index, weight / weight.sum(axis=1, keepdims=True)
 
 
@@ -78,7 +80,7 @@ def resize_by_area(frame, rows, cols):
     return (x[:, ci] * cw[None, :, :, None]).sum(dim=2)
 
 
-HOLD_MS = 10.0                  # so long after a frame has come the GPU is left to the loop that composites it
+HOLD_MS = 10.0  # so long after a frame has come the GPU is left to the loop that composites it
 
 
 def wait_for_gap(now, came, interval, hold, need):
@@ -130,10 +132,27 @@ class Sliding:
                  Frames wait only while the process cannot take them
     """
 
-    def __init__(self, w, h, on_result, clip_frames=CLIP_FRAMES, step=STEP, encoder="real", each=False, device=None, waiting=None,
-                 hold_ms=HOLD_MS):
+    def __init__(
+        self,
+        w,
+        h,
+        on_result,
+        clip_frames=CLIP_FRAMES,
+        step=STEP,
+        encoder="real",
+        each=False,
+        device=None,
+        waiting=None,
+        hold_ms=HOLD_MS,
+    ):
         self.w, self.h, self.on_result = int(w), int(h), on_result
-        self.clip_frames, self.step, self.encoder, self.each, self.device = clip_frames, step, encoder, int(each), device
+        self.clip_frames, self.step, self.encoder, self.each, self.device = (
+            clip_frames,
+            step,
+            encoder,
+            int(each),
+            device,
+        )
         self.span, self.hold_ms, self.clip = (clip_frames - 1) * step + 1, float(hold_ms), (clip_frames, step)
         self.room = waiting if waiting is not None else (8 if each else self.span + step)
         self.queue, self.cond = deque(), threading.Condition()
@@ -143,15 +162,37 @@ class Sliding:
         self.threads = []
 
     def command(self):
-        from . import numbers as N                              # where the encoder's code and weights are
-        cmd = [sys.executable, "-I", SCRIPT, N.REPO, N.CKPT, "--size", "%dx%d" % (self.w, self.h), "--clip-frames", str(self.clip_frames),
-               "--step", str(self.step), "--encoder", self.encoder]
-        return (cmd + (["--each", str(self.each)] if self.each else ["--hold-ms", "%g" % self.hold_ms])
-                + (["--device", str(self.device)] if self.device else []))
+        from . import numbers as N  # where the encoder's code and weights are
+
+        cmd = [
+            sys.executable,
+            "-I",
+            SCRIPT,
+            N.REPO,
+            N.CKPT,
+            "--size",
+            "%dx%d" % (self.w, self.h),
+            "--clip-frames",
+            str(self.clip_frames),
+            "--step",
+            str(self.step),
+            "--encoder",
+            self.encoder,
+        ]
+        return (
+            cmd
+            + (["--each", str(self.each)] if self.each else ["--hold-ms", "%g" % self.hold_ms])
+            + (["--device", str(self.device)] if self.device else [])
+        )
 
     def start(self):
-        self.proc = subprocess.Popen(self.command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        for pipe in (self.proc.stdin, self.proc.stdout):        # megabytes go through at a time: fewer hand-overs with a larger pipe
+        self.proc = subprocess.Popen(
+            self.command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        for pipe in (
+            self.proc.stdin,
+            self.proc.stdout,
+        ):  # megabytes go through at a time: fewer hand-overs with a larger pipe
             try:
                 fcntl.fcntl(pipe.fileno(), fcntl.F_SETPIPE_SZ, 1 << 20)
             except OSError:
@@ -189,9 +230,11 @@ class Sliding:
 
     def _fail(self, what):
         if not self.halt.is_set() and not self.no_more and self.error is None:
-            time.sleep(0.2)                                     # what the process said last may still be on its way
-            self.error = RuntimeError("the encoder process ended%s%s" % (": " + what if what else "",
-                                                                         " | " + " | ".join(self.said[-6:]) if self.said else ""))
+            time.sleep(0.2)  # what the process said last may still be on its way
+            self.error = RuntimeError(
+                "the encoder process ended%s%s"
+                % (": " + what if what else "", " | " + " | ".join(self.said[-6:]) if self.said else "")
+            )
         with self.cond:
             self.cond.notify_all()
 
@@ -210,7 +253,7 @@ class Sliding:
                     self.proc.stdin.write(memoryview(np.ascontiguousarray(frame[..., :3])).cast("B"))
                     self.sent += 1
                 self.proc.stdin.flush()
-        except (OSError, ValueError) as e:                      # the pipe is closed: the process has gone
+        except (OSError, ValueError) as e:  # the pipe is closed: the process has gone
             self._fail(str(e))
 
     def _read(self):
@@ -300,8 +343,16 @@ def tokens_of_windows(frames, ends, encoder="real", clip_frames=CLIP_FRAMES, ste
             if n > max(want):
                 break
             if s is None:
-                s = Sliding(frame.shape[1], frame.shape[0], keep, clip_frames=clip_frames, step=step, encoder=encoder, each=True,
-                            device=device).start()
+                s = Sliding(
+                    frame.shape[1],
+                    frame.shape[0],
+                    keep,
+                    clip_frames=clip_frames,
+                    step=step,
+                    encoder=encoder,
+                    each=True,
+                    device=device,
+                ).start()
                 s.wait_ready()
             if not s.feed(n, frame, wait=True):
                 raise s.error or RuntimeError("the encoder process ended")

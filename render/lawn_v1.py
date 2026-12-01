@@ -24,10 +24,18 @@ def walk(f):
 
 SKY_STRENGTH = 0.8  # the plain sky's brightness, also recorded by lawn_light_v1.py
 
-CLIP = Clip("lawn-v1", {"level": 1, "ground": "flat", "occluders": "none", "camera": "fixed"},
-            cam_h=1.6, theta_deg=8.0, lens=35.0, sun=(-0.689, 0.643, -0.334),  # ground -> sun
-            obj_height=1.0, ref_z=8.0, walk=walk,
-            markers=[(0, 6), (2, 6), (-2, 10), (0, 14), (3, 14)])  # (X, Z) of the check spheres
+CLIP = Clip(
+    "lawn-v1",
+    {"level": 1, "ground": "flat", "occluders": "none", "camera": "fixed"},
+    cam_h=1.6,
+    theta_deg=8.0,
+    lens=35.0,
+    sun=(-0.689, 0.643, -0.334),  # ground -> sun
+    obj_height=1.0,
+    ref_z=8.0,
+    walk=walk,
+    markers=[(0, 6), (2, 6), (-2, 10), (0, 14), (3, 14)],
+)  # (X, Z) of the check spheres
 
 
 def empty(name, parent=None, loc=(0, 0, 0)):
@@ -87,8 +95,7 @@ def build(c, scale):
         arms.append(pivot)
     neck = empty("neck", root, (0, 0, 0.875))
     add("uv_sphere", yellow, neck, (0, 0, 0), radius=0.125)
-    add("cone", orange, neck, (0, -0.15, 0), radius1=0.035, depth=0.08,
-        rotation=(math.radians(90), 0, 0))
+    add("cone", orange, neck, (0, -0.15, 0), radius1=0.035, depth=0.08, rotation=(math.radians(90), 0, 0))
     markers = add_markers(c)
 
     def set_frame(f):
@@ -101,8 +108,7 @@ def build(c, scale):
         root.location = bl(x, 0, z)
 
     figure = [o for o in s.objects if o.parent in (root, *arms, neck)]
-    return SimpleNamespace(figure=figure, hidden_for_object=[ground], markers=markers,
-                           set_frame=set_frame, place=place)
+    return SimpleNamespace(figure=figure, hidden_for_object=[ground], markers=markers, set_frame=set_frame, place=place)
 
 
 if __name__ == "__main__":

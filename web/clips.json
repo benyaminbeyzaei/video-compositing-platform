@@ -1,1 +1,11 @@
-["lawn-v1", "meadow-v1", "park-v1", "lawn-cloud-v1", "lawn-sunmove-v1", "park-movers-v1", "park-dolly-v1", "park-pullback-v1", {"name": "lawn-v1-prepared", "path": "data/prepared/lawn-v1", "kind": "background"}]
+[
+  "lawn-v1",
+  "meadow-v1",
+  "park-v1",
+  "lawn-cloud-v1",
+  "lawn-sunmove-v1",
+  "park-movers-v1",
+  "park-dolly-v1",
+  "park-pullback-v1",
+  { "name": "lawn-v1-prepared", "path": "data/prepared/lawn-v1", "kind": "background" }
+]

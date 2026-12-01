@@ -20,14 +20,19 @@ PIXEL_MAX = 0.03
 def run(inputs, out, params):
     plate = json.load(open(f"{inputs['plate']}/plate.json"))
     if plate["camera_motion_px"] > MOTION_PX:  # the plate is wrong anyway; the difference to it is the camera's motion
-        return none.write(out, "auto", f"the camera moves ({plate['camera_motion_px']:.0f} px): frames are not compared "
-                                       "with the plate")
+        return none.write(
+            out,
+            "auto",
+            f"the camera moves ({plate['camera_motion_px']:.0f} px): frames are not compared with the plate",
+        )
     clip, s, per_frame = frame_diff.detections(inputs)
     m = frame_diff.measure(clip, s, per_frame)
     busy = m["frames_share"] >= FRAMES_SHARE and m["pixel_share"] <= PIXEL_MAX
-    why = f"{m['frames_share']:.0%} of frames have moving things, {m['pixel_share']:.2%} of pixels on average; " \
-          f"frame by frame from {FRAMES_SHARE:.0%} of frames up to {PIXEL_MAX:.0%} of pixels (more: the whole picture " \
-          f"changes, as with a moving camera)"
+    why = (
+        f"{m['frames_share']:.0%} of frames have moving things, {m['pixel_share']:.2%} of pixels on average; "
+        f"frame by frame from {FRAMES_SHARE:.0%} of frames up to {PIXEL_MAX:.0%} of pixels (more: the whole picture "
+        f"changes, as with a moving camera)"
+    )
     print(f"movers auto: {why} -> {'frame_diff' if busy else 'none'}")
     if not busy:
         return none.write(out, "auto", why, m)

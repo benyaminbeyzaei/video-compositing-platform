@@ -3,9 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": ".venv/bin/python -m pytest tools -q && for t in prep/test_*.py; do [ $t = prep/test_cluster.py ] || prep/.venv/bin/python $t || exit 1; done"
+    "format": "prettier --write . && .venv/bin/ruff format .",
+    "format:check": "prettier --check . && .venv/bin/ruff format --check .",
+    "check": "npm run format:check && .venv/bin/python -m pytest tools -q && for t in prep/test_*.py; do [ $t = prep/test_cluster.py ] || prep/.venv/bin/python $t || exit 1; done"
   },
   "dependencies": {
     "playwright-core": "^1.50.0"
+  },
+  "devDependencies": {
+    "prettier": "3.10.1"
   }
 }

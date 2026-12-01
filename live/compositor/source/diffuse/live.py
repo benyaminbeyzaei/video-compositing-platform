@@ -31,15 +31,26 @@ class LiveDiffusion:
             self.jepa_encoder = FrameJEPA(self.device, repo=jepa_repo, checkpoint=jepa_checkpoint)
             if self.jepa_encoder.digest != settings.get("jepa_encoder_sha256"):
                 raise ValueError("Live refinement requires the frozen JEPA encoder used by the training run")
-        self.model = VideoDenoiser(settings["width"], lighting=self.requires_lighting, jepa=self.jepa_encoder is not None,
-                                   combined_geometry=self.variant in COMBINED_VARIANTS).to(self.device).eval()
+        self.model = (
+            VideoDenoiser(
+                settings["width"],
+                lighting=self.requires_lighting,
+                jepa=self.jepa_encoder is not None,
+                combined_geometry=self.variant in COMBINED_VARIANTS,
+            )
+            .to(self.device)
+            .eval()
+        )
         self.model.load_state_dict(saved["ema"])
         self.diffusion = ResidualDiffusion(self.device)
         self.noise = torch.randn((1, 3, 1, *NATIVE_HW), device=self.device, generator=generator(self.device, 940))
         paste = torch.zeros((*NATIVE_HW, 3), dtype=torch.uint8, device=self.device)
         mask = torch.ones(NATIVE_HW, dtype=torch.bool, device=self.device)
-        geometry = (torch.zeros((*NATIVE_HW, GBUFFER_CHANNELS), dtype=torch.uint8, device=self.device)
-                    if self.requires_geometry else None)
+        geometry = (
+            torch.zeros((*NATIVE_HW, GBUFFER_CHANNELS), dtype=torch.uint8, device=self.device)
+            if self.requires_geometry
+            else None
+        )
         lighting = torch.zeros(LIGHTING_SHAPE, device=self.device) if self.requires_lighting else None
         self.render_tensor(paste, mask, geometry=geometry, lighting=lighting).cpu()
 
@@ -57,8 +68,13 @@ class LiveDiffusion:
         combined = self.variant in COMBINED_VARIANTS
         if self.requires_geometry:
             channels = (GBUFFER_CHANNELS, LAYER_CHANNELS) if combined else (GBUFFER_CHANNELS,)
-            if (geometry is None or geometry.ndim != 3 or geometry.shape[:2] != NATIVE_HW
-                    or geometry.shape[-1] not in channels or geometry.dtype != torch.uint8):
+            if (
+                geometry is None
+                or geometry.ndim != 3
+                or geometry.shape[:2] != NATIVE_HW
+                or geometry.shape[-1] not in channels
+                or geometry.dtype != torch.uint8
+            ):
                 layout = "10 combined or 20 layered" if combined else "20"
                 raise ValueError(f"Expected {layout} uint8 G-buffer/depth channels at 1280×720")
             buffers = geometry.to(self.device).permute(2, 0, 1)[None, :, None]
@@ -77,12 +93,14 @@ class LiveDiffusion:
         condition, edit = make_condition(rgb, fg, buffers, self.radius, combined_geometry=combined)
         tokens = self.jepa_encoder(rgb) if self.jepa_encoder is not None else None
         with autocast(self.device):
-            output = self.diffusion.sample(self.model, condition, rgb, edit, 1, initial_noise=self.noise,
-                                           lighting=lighting, jepa=tokens)
+            output = self.diffusion.sample(
+                self.model, condition, rgb, edit, 1, initial_noise=self.noise, lighting=lighting, jepa=tokens
+            )
         return (output[0, :, 0].permute(1, 2, 0) * 255).round().byte().contiguous()
 
     def render(self, paste, mask, *, geometry=None, lighting=None):
         """Refine aligned NumPy inputs and return the completed RGB frame on the CPU."""
+
         def tensor(array):
             return torch.from_numpy(np.array(array, copy=True, order="C"))
 

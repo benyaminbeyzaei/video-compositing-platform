@@ -54,10 +54,21 @@ A live method is one file, `live/methods/<name>.py` (lowercase, digits, undersco
 - **The state** the page sends, at most once per drawn frame and only when it changed:
 
   ```json
-  {"type": "state", "bg": "depth-fit.park-v1", "frame": 42, "x": 0.0, "z": 8.0, "foot_px": [640.0, 512.3], "px_per_m": 150.2, "object_height": 1.7, "camera": {"f": 2174.0, "theta_deg": 5.37, "h": 1.65, "cx": 640.0, "cy": 360.0}}
+  {
+    "type": "state",
+    "bg": "depth-fit.park-v1",
+    "frame": 42,
+    "x": 0.0,
+    "z": 8.0,
+    "foot_px": [640.0, 512.3],
+    "px_per_m": 150.2,
+    "object_height": 1.7,
+    "camera": { "f": 2174.0, "theta_deg": 5.37, "h": 1.65, "cx": 640.0, "cy": 360.0 }
+  }
   ```
 
   `bg`: the background's name in the address; `frame`: the background frame drawn (its time is `frame / fps` of that background's `clip.json`); `x`, `z`: the object's place on the ground in metres; `foot_px`: its foot's pixel in the background picture (u right, v down); `px_per_m`: picture pixels per metre at the object (`f / zc`, `zc = h sin(theta) + z cos(theta)`); `object_height`: the object's height in metres as set on the page; `camera`: the camera in use (`f`, `theta_deg` as the user corrected them, `h`, `cx`, `cy` from the background's `clip.json`).
+
 - Optionally `preload()`: load a model when the program starts (below, Opening), so the first open does not wait for it.
 - Heavy imports (torch, scipy) go inside `open` and `preload`: `tools/serve.py` lists the methods by importing them, and its `.venv` has neither.
 
@@ -65,10 +76,10 @@ A live method is one file, `live/methods/<name>.py` (lowercase, digits, undersco
 
 Two kinds:
 
-| `KIND` | `step` returns | the page |
-|---|---|---|
+| `KIND`         | `step` returns                                                                                            | the page                                                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `object_layer` | a 512 x 512 RGBA picture of the object, standing in the tile as in a prepared sheet (`docs/CONTRACTS.md`) | composes it with the prepared background in its shader: W A S D, the shadow and hiding behind things stay in the browser and stay instant |
-| `frame` | a finished frame, RGB, any size (1280 x 720 for the test) | shows it over the canvas and sends the keys up |
+| `frame`        | a finished frame, RGB, any size (1280 x 720 for the test)                                                 | shows it over the canvas and sends the keys up                                                                                            |
 
 Template (`live/methods/my_method.py`):
 
@@ -76,25 +87,25 @@ Template (`live/methods/my_method.py`):
 # Live method: <what it does, in one line>.
 from PIL import Image
 
-VERSION = 1             # raise it when the pictures change
-KIND = 'object_layer'   # or 'frame'
+VERSION = 1  # raise it when the pictures change
+KIND = "object_layer"  # or 'frame'
 FPS = 30
 model = None
 
 
-OPTIONS = ()           # the request keys it reads, such as ('clip',)
+OPTIONS = ()  # the request keys it reads, such as ('clip',)
 model = None
 
 
-def open(request):      # or open(request, background): the folder start --bg copied, or None
+def open(request):  # or open(request, background): the folder start --bg copied, or None
     global model
-    model = ...         # load once; runs on the GPU node, from the run's copy (cwd is the copy's root)
-    return {'object_height': 1.7}  # and 'panels' for a packed array, such as ['colour', 'alpha', 'normals']
+    model = ...  # load once; runs on the GPU node, from the run's copy (cwd is the copy's root)
+    return {"object_height": 1.7}  # and 'panels' for a packed array, such as ['colour', 'alpha', 'normals']
 
 
-def step(t, keys):      # or step(t, keys, state): the page's latest state, None before the first
-    picture = Image.new('RGBA', (512, 512))
-    return picture, {'model_ms': 0.0}
+def step(t, keys):  # or step(t, keys, state): the page's latest state, None before the first
+    picture = Image.new("RGBA", (512, 512))
+    return picture, {"model_ms": 0.0}
 ```
 
 `given_mask` (object_layer): a clip's `data/clips/<clip>/object/NNNN.png` (default `park-v1`, the fox), looped at 30 frames per second, with the height from its `clip.json`. No model. `test_frame` (frame): a flat colour at 1280 x 720 with the frame number and the keys held.
@@ -105,6 +116,7 @@ def step(t, keys):      # or step(t, keys, state): the page's latest state, None
 - `normals_model`: the stage's `model` method: Depth Anything V2 Small (`depth-anything/Depth-Anything-V2-Small-hf`, Apache 2.0) on the frame's colour over mid-grey, then the normals from its depth. The prepared method averages each interior pixel over the frame before, itself and the frame after; live, the mean can only look back: the last `WINDOW` = 3 pictures made (`"window"` in the request). `"half": true` in the request runs the model in half precision (default off: no faster, Measurements). The model is loaded once per program (`preload`); each open runs it three times on a grey picture, so the first frame does not pay for that.
 
 How the torch versions differ from the stage's CPU functions (checked on park-v1's fox in `prep/test_live_normals.py`):
+
 - The distance from the mask's edge (scipy's `distance_transform_edt`) is exact: each inside pixel's distance to the nearest outside pixel, found with `torch.cdist` among the outside pixels that touch the mask (the nearest one always does). The same for the nearest inside pixel that fills the outside (`fill_outside`), but only within 12 px of the mask, all the blur (8 px) and slope reach for pixels the page draws; farther out the mean inside. Interior (`> 3 px` from the edge) is a disc test, exact.
 - The blur is scipy's Gaussian (sigma 2, truncate 4) as two convolutions; `torch.gradient` is `np.gradient`. Only the picture's own border is mirrored differently, far from the object.
 - The model's input is resized to 518 px with torch's bicubic instead of PIL's (a slightly different kernel), and normalized on the GPU.
@@ -122,19 +134,19 @@ Local mode with these methods needs torch: run `start --local` with `prep/.venv/
 
 **On the cluster** (2026-11-23, free tier, job 3747126: NVIDIA L40S on scotia03, 4 CPUs; reached from the laptop through `mlp`):
 
-| | round trip ms (median / p95) | pictures/s received (of 30) | bytes per picture (median) | GPU node ms per picture: making + JPEG (median / p95) | key to picture ms (median / p95) |
-|---|---|---|---|---|---|
-| `live/measure.py` | 4.3 / 10.6 | given_mask 30.1, 0 skipped; test_frame 30.0, 0 skipped | given_mask 12 475; test_frame 1280 x 720: 27 386 | given_mask 15.2 / 15.8; test_frame 8.5 / 9.0 | test_frame 32.7 / 38.3 |
-| the Stage in Chrome (Intel Arc, Vulkan) | 5 to 8 | given_mask 30.1; test_frame 30.2 | 12 475; 26 137 | 12.2; 8.5 | given_mask 46; test_frame 55 (median of 20) |
+|                                         | round trip ms (median / p95) | pictures/s received (of 30)                            | bytes per picture (median)                       | GPU node ms per picture: making + JPEG (median / p95) | key to picture ms (median / p95)            |
+| --------------------------------------- | ---------------------------- | ------------------------------------------------------ | ------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------- |
+| `live/measure.py`                       | 4.3 / 10.6                   | given_mask 30.1, 0 skipped; test_frame 30.0, 0 skipped | given_mask 12 475; test_frame 1280 x 720: 27 386 | given_mask 15.2 / 15.8; test_frame 8.5 / 9.0          | test_frame 32.7 / 38.3                      |
+| the Stage in Chrome (Intel Arc, Vulkan) | 5 to 8                       | given_mask 30.1; test_frame 30.2                       | 12 475; 26 137                                   | 12.2; 8.5                                             | given_mask 46; test_frame 55 (median of 20) |
 
 Both test methods make their pictures on the node's CPU (PIL and JPEG), not on the GPU, so the "GPU node ms" is CPU time; a real model's GPU time comes on top. The connection to the node was tested first with Python's `http.server` on scotia02 (job 3747120): reached through `ssh -N -L <port>:<node>:<port> mlp` with the short and the full host name, about 50 to 60 ms per fetch with a new connection each time; the session keeps one connection open, hence the 4 ms round trip.
 
 **Local mode** (2026-11-23, `start --local`: `live/server.py` on the laptop's CPU, Intel Core Ultra 5 235U, 14 threads, load about 1.4; no network in between):
 
-| | round trip ms (median / p95) | pictures/s received (of 30) | bytes per picture (median) | GPU node ms per picture: making + JPEG (median / p95) | key to picture ms (median / p95) |
-|---|---|---|---|---|---|
-| `live/measure.py` | 0.4 / 0.6 | given_mask 29.9, 0 skipped; test_frame 29.9, 0 skipped | given_mask 12 475; test_frame 1280 x 720: 27 300 | given_mask 15.5 / 20.2; test_frame 9.0 / 13.7 | test_frame 32.2 / 36.1 |
-| the Stage in Chrome (Intel Arc, Vulkan) | 2 | given_mask 29.9; test_frame 29.9 | 12 475; 27 811 | 12.4; 9.9 | given_mask 40; test_frame 38 (median of 20) |
+|                                         | round trip ms (median / p95) | pictures/s received (of 30)                            | bytes per picture (median)                       | GPU node ms per picture: making + JPEG (median / p95) | key to picture ms (median / p95)            |
+| --------------------------------------- | ---------------------------- | ------------------------------------------------------ | ------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------- |
+| `live/measure.py`                       | 0.4 / 0.6                    | given_mask 29.9, 0 skipped; test_frame 29.9, 0 skipped | given_mask 12 475; test_frame 1280 x 720: 27 300 | given_mask 15.5 / 20.2; test_frame 9.0 / 13.7         | test_frame 32.2 / 36.1                      |
+| the Stage in Chrome (Intel Arc, Vulkan) | 2                            | given_mask 29.9; test_frame 29.9                       | 12 475; 27 811                                   | 12.4; 9.9                                             | given_mask 40; test_frame 38 (median of 20) |
 
 The key-to-picture delay is mostly the wait for the next frame tick (33 ms at 30 frames per second); the round trip shows the relay and the WebSocket add well under a millisecond here. At 30 frames per second the object layer needs about 3 Mbit/s and a 1280 x 720 frame about 6.5 Mbit/s. On the cluster the SSH hops through the gateway and the login host come on top.
 
@@ -142,14 +154,14 @@ The key-to-picture delay is mostly the wait for the next frame tick (33 ms at 30
 
 **On the cluster** (2026-11-23, free tier, NVIDIA L40S, 4 CPUs; `live/measure.py`, ms as median / p95). Before: round 1 (job 3747161, scotia04), the normals from the depth with the stage's scipy code on the CPU, the model through the transformers processor. After: round 2 (job 3747203, scotia02, `--seconds 15`), everything on the GPU (`_normals_gpu.py`), one copy down per picture.
 
-| method | | pictures/s (of 30) | frames dropped | model ms | normals ms | pack ms | step ms | JPEG ms | bytes per picture |
-|---|---|---|---|---|---|---|---|---|---|
-| `normals_model` | before | 12.6 | 173 in 10 s | 15.6 / 19.1 (GPU) | 49.5 / 76.8 (CPU) | in JPEG | 65.8 / 96.5 | 5.8 / 8.9 | 27 306 |
-| `normals_model` | after | **29.9** | 0 in 15 s | 9.5 / 10.0 | 8.1 / 9.1 | 0.5 / 0.5 | 18.4 / 19.8 | 3.2 / 4.6 | 19 740 |
-| `normals_inflate` | before | 22.7 | 71 in 10 s | | 30.0 / 57.5 (CPU) | in JPEG | 30.4 / 57.7 | 5.3 / 9.6 | 18 055 |
-| `normals_inflate` | after | **30.0** | 0 in 15 s | | 9.2 / 10.2 | 0.5 / 0.5 | 10.1 / 11.1 | 3.1 / 3.3 | 19 298 |
-| `given_mask` | after | 29.9 | 0 | | | | 0.4 / 0.4 | 11.6 / 12.3 | 12 475 |
-| `test_frame` | after | 30.0 | 0 | | | | 3.7 / 3.9 | 4.9 / 5.4 | 27 497 |
+| method            |        | pictures/s (of 30) | frames dropped | model ms          | normals ms        | pack ms   | step ms     | JPEG ms     | bytes per picture |
+| ----------------- | ------ | ------------------ | -------------- | ----------------- | ----------------- | --------- | ----------- | ----------- | ----------------- |
+| `normals_model`   | before | 12.6               | 173 in 10 s    | 15.6 / 19.1 (GPU) | 49.5 / 76.8 (CPU) | in JPEG   | 65.8 / 96.5 | 5.8 / 8.9   | 27 306            |
+| `normals_model`   | after  | **29.9**           | 0 in 15 s      | 9.5 / 10.0        | 8.1 / 9.1         | 0.5 / 0.5 | 18.4 / 19.8 | 3.2 / 4.6   | 19 740            |
+| `normals_inflate` | before | 22.7               | 71 in 10 s     |                   | 30.0 / 57.5 (CPU) | in JPEG   | 30.4 / 57.7 | 5.3 / 9.6   | 18 055            |
+| `normals_inflate` | after  | **30.0**           | 0 in 15 s      |                   | 9.2 / 10.2        | 0.5 / 0.5 | 10.1 / 11.1 | 3.1 / 3.3   | 19 298            |
+| `given_mask`      | after  | 29.9               | 0              |                   |                   |           | 0.4 / 0.4   | 11.6 / 12.3 | 12 475            |
+| `test_frame`      | after  | 30.0               | 0              |                   |                   |           | 3.7 / 3.9   | 4.9 / 5.4   | 27 497            |
 
 - **Both normals methods hold 30 pictures per second.** normals_model needs 21.6 ms of the 33.3 ms a frame lasts (step 18.4 + JPEG 3.2), normals_inflate 13.2 ms. The JPEG is no longer in the way: with the colour premultiplied and the panels joined on the GPU, PIL encodes the 1536 x 512 picture in 3.2 ms (before, the "JPEG" time held that numpy packing too). PIL is the fastest encoder installed (on the laptop: PIL 1.6 ms, PIL forced 4:2:0 1.3 ms, torchvision's `encode_jpeg` on the CPU 4.7 ms; no OpenCV, simplejpeg or turbojpeg), so no other was tried.
 - **Half precision:** the model takes 9.46 ms in half and 9.42 ms in full precision at one picture per step (its time is in launching many small GPU kernels, not in arithmetic); half differs from full by 0.46 degrees (window 1, same frames). Full precision is the default.

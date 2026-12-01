@@ -18,8 +18,8 @@ from models import ROOT
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from make_sheet import make_sheet
 
-INSIDE = 127      # alpha above this is the object
-INTERIOR = 3      # px from the mask's edge: only there are normals smoothed over time
+INSIDE = 127  # alpha above this is the object
+INTERIOR = 3  # px from the mask's edge: only there are normals smoothed over time
 
 
 def fill_outside(values, mask):
@@ -107,16 +107,22 @@ def write(inputs, out, method, normals, alphas):
         exact = [np.asarray(Image.open(f).convert("RGB")) / 255 * 2 - 1 for f in truth]
         flat = to_world(np.array([0.0, 0.0, -1.0]), theta)
         exact = [e / np.maximum(np.linalg.norm(e, axis=-1, keepdims=True), 1e-9) for e in exact]
-        print(f"mean angle to the engine's normals: {np.mean([angle(n, e, al > INSIDE) for n, e, al in zip(normals, exact, alphas)]):.2f} deg; "
-              f"flat card facing the camera: {np.mean([angle(flat, e, al > INSIDE) for e, al in zip(exact, alphas)]):.2f} deg; "
-              f"engine flicker {flicker(exact, alphas):.2f} deg")
+        print(
+            f"mean angle to the engine's normals: {np.mean([angle(n, e, al > INSIDE) for n, e, al in zip(normals, exact, alphas)]):.2f} deg; "
+            f"flat card facing the camera: {np.mean([angle(flat, e, al > INSIDE) for e, al in zip(exact, alphas)]):.2f} deg; "
+            f"engine flicker {flicker(exact, alphas):.2f} deg"
+        )
 
 
 def check(folder):
     sheets = glob.glob(f"{folder}/object_normal_*_sheet.png")
     if not sheets:
         raise ContractError(f"{folder}/object_normal_<method>_sheet.png is missing")
-    layout = read_json(folder, "matte.json", ["object_sheet"])["object_sheet"] if os.path.exists(f"{folder}/matte.json") else None
+    layout = (
+        read_json(folder, "matte.json", ["object_sheet"])["object_sheet"]
+        if os.path.exists(f"{folder}/matte.json")
+        else None
+    )
     for path in sheets:
         size = (layout["columns"] * layout["tile"], layout["rows"] * layout["tile"]) if layout else None
         picture(folder, os.path.basename(path), "RGBA", size)

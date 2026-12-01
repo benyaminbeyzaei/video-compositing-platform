@@ -1,668 +1,1392 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:,">
-<title>Story · Compositing studio</title>
-<link rel="stylesheet" href="app.css">
-</head>
-<body>
-<header class="bar">
-  <a class="brand" href="index.html#truth">Compositing studio</a>
-  <nav aria-label="Stages">
-    <a href="index.html#truth">Ground truth</a>
-    <a href="index.html#prepared">Prepared</a>
-    <a href="index.html#object">Live object</a>
-    <a href="index.html#frames">Live frames</a>
-    <a href="index.html#connections">Connections</a>
-  </nav>
-  <nav class="more" aria-label="More">
-    <a href="index.html#configs">Configs</a>
-    <a href="article.html" aria-current="page">Story</a>
-  </nav>
-</header>
-<script type="module" src="live.js"></script>
-<main class="story">
-<!-- Every number below comes from a result file (results/*.v3.json), a run's files in data/runs/, live/README.md (the live GPU runtime), or a plan's Result section. The pictures are made by tools/build_article.py, which checks every number it draws against the result files. -->
-<h1>How we put a fox into a park video</h1>
-<p class="lead muted">A walk through this project with one example: two plain videos go in, a fox walks around a park in the
-browser, live, with its shadow and behind the tree. What each step does, why it is there, how we measure it, how a GPU
-can compute part of it live, frame by frame, and how a second real-time approach, built on V-JEPA, now runs in the same
-website.</p>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Story · Compositing studio</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <a class="brand" href="index.html#truth">Compositing studio</a>
+      <nav aria-label="Stages">
+        <a href="index.html#truth">Ground truth</a>
+        <a href="index.html#prepared">Prepared</a>
+        <a href="index.html#object">Live object</a>
+        <a href="index.html#frames">Live frames</a>
+        <a href="index.html#connections">Connections</a>
+      </nav>
+      <nav class="more" aria-label="More">
+        <a href="index.html#configs">Configs</a>
+        <a href="article.html" aria-current="page">Story</a>
+      </nav>
+    </header>
+    <script type="module" src="live.js"></script>
+    <main class="story">
+      <!-- Every number below comes from a result file (results/*.v3.json), a run's files in data/runs/, live/README.md (the live GPU runtime), or a plan's Result section. The pictures are made by tools/build_article.py, which checks every number it draws against the result files. -->
+      <h1>How we put a fox into a park video</h1>
+      <p class="lead muted">
+        A walk through this project with one example: two plain videos go in, a fox walks around a park in the browser,
+        live, with its shadow and behind the tree. What each step does, why it is there, how we measure it, how a GPU
+        can compute part of it live, frame by frame, and how a second real-time approach, built on V-JEPA, now runs in
+        the same website.
+      </p>
 
-<p class="callout"><b>New: a second real-time approach.</b> A teammate's V-JEPA compositor, which makes every finished frame
-live from one video model and small trained heads, now runs in the same website beside ours. The platform was reshaped into
-four stages, one back end and one session so that it fits as a single method file.
-<a href="#vjepa">Read section 9</a></p>
+      <nav class="toc card-box" aria-label="Contents">
+        <h2>Contents</h2>
+        <ol>
+          <li><a href="#inputs">The two videos we start from</a></li>
+          <li><a href="#idea">The idea: prepare once, draw live</a></li>
+          <li><a href="#stages">The stages, one by one</a></li>
+          <li><a href="#why">Why the work is split this way</a></li>
+          <li><a href="#platform">How it became a platform</a></li>
+          <li><a href="#evaluation">How the evaluation works, in pictures</a></li>
+          <li><a href="#moving">When things move: a harder clip</a></li>
+          <li><a href="#realtime">Real time on a GPU</a></li>
+          <li><a href="#vjepa">A second real-time approach: V-JEPA makes the whole frame</a></li>
+        </ol>
+      </nav>
 
-<nav class="toc card-box" aria-label="Contents">
-  <h2>Contents</h2>
-  <ol>
-    <li><a href="#inputs">The two videos we start from</a></li>
-    <li><a href="#idea">The idea: prepare once, draw live</a></li>
-    <li><a href="#stages">The stages, one by one</a></li>
-    <li><a href="#why">Why the work is split this way</a></li>
-    <li><a href="#platform">How it became a platform</a></li>
-    <li><a href="#evaluation">How the evaluation works, in pictures</a></li>
-    <li><a href="#moving">When things move: a harder clip</a></li>
-    <li><a href="#realtime">Real time on a GPU</a></li>
-    <li><a href="#vjepa">A second real-time approach: V-JEPA makes the whole frame</a></li>
-  </ol>
-</nav>
+      <section id="inputs">
+        <h2>1. The two videos we start from</h2>
+        <p>
+          The task: put an object from one video into another video, let the viewer walk it around with W, A, S and D,
+          in real time, and keep it believable from frame to frame. Believable means the right size for where it stands,
+          hidden behind things that are in front of it, lit like the scene, and with a shadow that points the same way
+          as the scene's shadows.
+        </p>
+        <p>
+          In the prepared mode, which most of this article is about, everything starts from two video files and nothing
+          else, apart from the object's real height (0.6 m). The live GPU mode (<a href="#realtime">section 8</a>) takes
+          more as given; it says what.
+        </p>
+        <div class="pair">
+          <figure>
+            <video
+              src="article/background.mp4"
+              muted
+              loop
+              playsinline
+              autoplay
+              preload="metadata"
+              aria-label="The park background video"
+            ></video>
+            <figcaption>
+              <b>The background video.</b> A park with a tree and a bench, filmed from a camera that does not move. 1280
+              × 720, 30 frames a second, 5 seconds.
+            </figcaption>
+          </figure>
+          <figure class="narrow">
+            <video
+              src="article/object.mp4"
+              muted
+              loop
+              playsinline
+              autoplay
+              preload="metadata"
+              aria-label="The object video: a fox walking on the spot"
+            ></video>
+            <figcaption>
+              <b>The object video.</b> A fox walking on the spot in front of a plain grey backdrop: a one-second loop.
+            </figcaption>
+          </figure>
+        </div>
+        <p>
+          Both videos were rendered in <a href="https://www.blender.org/">Blender</a>, the free 3D program, with scenery
+          from <a href="https://polyhaven.com/">Poly Haven</a>. That is on purpose. A rendered scene comes with the
+          exact answers: the true camera, the true depth of every pixel, the true sun, and a "reference" video with the
+          fox really standing in the park. So every step can be measured against the truth. The prepared pipeline never
+          reads any of that: it treats the two files as if they came off a phone.
+        </p>
+      </section>
 
-<section id="inputs">
-<h2>1. The two videos we start from</h2>
-<p>The task: put an object from one video into another video, let the viewer walk it around with W, A, S and D, in real time,
-and keep it believable from frame to frame. Believable means the right size for where it stands, hidden behind things that
-are in front of it, lit like the scene, and with a shadow that points the same way as the scene's shadows.</p>
-<p>In the prepared mode, which most of this article is about, everything starts from two video files and nothing else, apart from
-the object's real height (0.6 m). The live GPU mode (<a href="#realtime">section 8</a>) takes more as given; it says what.</p>
-<div class="pair">
-  <figure>
-    <video src="article/background.mp4" muted loop playsinline autoplay preload="metadata" aria-label="The park background video"></video>
-    <figcaption><b>The background video.</b> A park with a tree and a bench, filmed from a camera that does not move. 1280 × 720, 30 frames a second, 5 seconds.</figcaption>
-  </figure>
-  <figure class="narrow">
-    <video src="article/object.mp4" muted loop playsinline autoplay preload="metadata" aria-label="The object video: a fox walking on the spot"></video>
-    <figcaption><b>The object video.</b> A fox walking on the spot in front of a plain grey backdrop: a one-second loop.</figcaption>
-  </figure>
-</div>
-<p>Both videos were rendered in <a href="https://www.blender.org/">Blender</a>, the free 3D program, with scenery from
-<a href="https://polyhaven.com/">Poly Haven</a>. That is on purpose. A rendered scene comes with the exact answers: the true
-camera, the true depth of every pixel, the true sun, and a "reference" video with the fox really standing in the park. So every
-step can be measured against the truth. The prepared pipeline never reads any of that: it treats the two files as if they came
-off a phone.</p>
-</section>
+      <section id="idea">
+        <h2>2. The idea: prepare once, draw live</h2>
+        <p>
+          We chose <b>layered 2.5D compositing</b>. "2.5D" means we do not rebuild the scene in 3D. We keep the video as
+          a flat picture and add only what is needed to place a flat picture of the fox in it: where the ground is, how
+          far away each pixel is, where the light comes from. The fox is a flat card that stands on the ground at its
+          foot point.
+        </p>
+        <p>
+          All the slow work happens <b>once, before playing</b>: we call it <em>preparation</em>, and this is the
+          prepared mode. Its results are frozen into a few files. In the browser, the page only draws layers: each
+          frame, one small program on the graphics chip (a <a href="https://www.khronos.org/webgl/">WebGL 2</a> shader)
+          draws the video frame, the fox's card, its shadow, hides the parts behind the tree, and shades it. That is
+          cheap, so it plays live. Because the frozen values do not change from frame to frame, they cannot flicker
+          either.
+        </p>
+        <p>
+          Later we added a second way to get the object: a program on a GPU computes it frame by frame and streams it to
+          the same page (<a href="#realtime">section 8</a>). The background is still prepared ahead in that mode.
+        </p>
+      </section>
 
-<section id="idea">
-<h2>2. The idea: prepare once, draw live</h2>
-<p>We chose <b>layered 2.5D compositing</b>. "2.5D" means we do not rebuild the scene in 3D. We keep the video as a flat picture
-and add only what is needed to place a flat picture of the fox in it: where the ground is, how far away each pixel is, where
-the light comes from. The fox is a flat card that stands on the ground at its foot point.</p>
-<p>All the slow work happens <b>once, before playing</b>: we call it <em>preparation</em>, and this is the prepared mode. Its results are frozen into a few files.
-In the browser, the page only draws layers: each frame, one small program on the graphics chip (a
-<a href="https://www.khronos.org/webgl/">WebGL 2</a> shader) draws the video frame, the fox's card, its shadow, hides the parts
-behind the tree, and shades it. That is cheap, so it plays live. Because the frozen values do not change from frame to frame,
-they cannot flicker either.</p>
-<p>Later we added a second way to get the object: a program on a GPU computes it frame by frame and streams it to the same
-page (<a href="#realtime">section 8</a>). The background is still prepared ahead in that mode.</p>
-</section>
+      <section id="stages">
+        <h2>3. The stages, one by one</h2>
+        <p>
+          Preparation is cut into <b>stages</b>. Each stage does one job and writes a fixed set of files (its
+          "contract"). Here they are, in order:
+        </p>
+        <div class="lists">
+          <h3>On the background video</h3>
+          <ol>
+            <li><a href="#s-plate">Clean plate</a>: the empty scene</li>
+            <li><a href="#s-camera">Camera</a>: lens, tilt, height</li>
+            <li><a href="#s-light">Light</a>: brightness over time</li>
+            <li><a href="#s-movers">Moving things</a>: what passes through, frame by frame</li>
+            <li><a href="#s-rows">Ground rows</a>: what is in front of what</li>
+            <li><a href="#s-shadow">Shadow</a>: sun direction and shadow darkness</li>
+            <li><a href="#s-gbuffer">Surface directions</a>: for turning the light</li>
+            <li><a href="#s-depth">Depth</a>: distance in metres</li>
+          </ol>
+          <h3>On the object video</h3>
+          <ol>
+            <li><a href="#s-matte">Cut-out</a>: the fox without its backdrop</li>
+            <li><a href="#s-normals">Surface directions</a>: for shading the fox</li>
+          </ol>
+          <h3>Then</h3>
+          <ol>
+            <li><a href="#s-final">The page</a> puts them together, live</li>
+          </ol>
+        </div>
+        <h3>What each stage gives, and what it is used for</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Stage</th>
+                <th scope="col">What it gives</th>
+                <th scope="col">Used for</th>
+                <th scope="col">Ways to do it</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Clean plate</th>
+                <td>a still picture of the empty scene</td>
+                <td>the input of the other stages</td>
+                <td>1</td>
+              </tr>
+              <tr>
+                <th scope="row">Camera</th>
+                <td>focal length, tilt, height</td>
+                <td>the object's size and position; where the ground is, for the shadow</td>
+                <td>5: sky and Depth Pro, GeoCalib, MoGe-2, a V-JEPA head, Depth Pro 2</td>
+              </tr>
+              <tr>
+                <th scope="row">Light</th>
+                <td>brightness per frame</td>
+                <td>the object follows the scene's light over time</td>
+                <td>1</td>
+              </tr>
+              <tr>
+                <th scope="row">Moving things</th>
+                <td>what moves, frame by frame</td>
+                <td>hiding behind things that move</td>
+                <td>1 (or off)</td>
+              </tr>
+              <tr>
+                <th scope="row">Ground rows</th>
+                <td>for every pixel, how far along the ground it is</td>
+                <td>hiding behind things</td>
+                <td>2: Depth Pro with Depth Anything V2, Depth Pro 2</td>
+              </tr>
+              <tr>
+                <th scope="row">Depth</th>
+                <td>distance in metres per pixel</td>
+                <td>hiding, where the ground rows cannot be used</td>
+                <td>3: two models agreeing, one model fitted to the ground, Depth Pro 2</td>
+              </tr>
+              <tr>
+                <th scope="row">Shadow</th>
+                <td>the sun's direction, the shadow's darkness</td>
+                <td>the object's cast shadow</td>
+                <td>1</td>
+              </tr>
+              <tr>
+                <th scope="row">Surface directions (background)</th>
+                <td>depth and surface directions</td>
+                <td>relighting the background when the light is turned</td>
+                <td>1</td>
+              </tr>
+              <tr>
+                <th scope="row">Cut-out (object)</th>
+                <td>the object without its backdrop</td>
+                <td>everything drawn of the object</td>
+                <td>1</td>
+              </tr>
+              <tr>
+                <th scope="row">Surface directions (object)</th>
+                <td>which way each bit of the object faces</td>
+                <td>shading the object by the light</td>
+                <td>2: from the mask, from a depth model</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          The shadow needs the camera and the shadow stage, not the depth picture; depth and ground rows are only for
+          hiding. A <b>config</b> is a recipe that names one way for every stage. Most configs change a single stage of
+          the first one: three change only the camera, one only the depth, and one (Depth Pro 2) the camera, the ground
+          rows and the depth.
+        </p>
 
-<section id="stages">
-<h2>3. The stages, one by one</h2>
-<p>Preparation is cut into <b>stages</b>. Each stage does one job and writes a fixed set of files (its "contract"). Here they are,
-in order:</p>
-<div class="lists">
-    <h3>On the background video</h3>
-    <ol>
-      <li><a href="#s-plate">Clean plate</a>: the empty scene</li>
-      <li><a href="#s-camera">Camera</a>: lens, tilt, height</li>
-      <li><a href="#s-light">Light</a>: brightness over time</li>
-      <li><a href="#s-movers">Moving things</a>: what passes through, frame by frame</li>
-      <li><a href="#s-rows">Ground rows</a>: what is in front of what</li>
-      <li><a href="#s-shadow">Shadow</a>: sun direction and shadow darkness</li>
-      <li><a href="#s-gbuffer">Surface directions</a>: for turning the light</li>
-      <li><a href="#s-depth">Depth</a>: distance in metres</li>
-    </ol>
-    <h3>On the object video</h3>
-    <ol>
-      <li><a href="#s-matte">Cut-out</a>: the fox without its backdrop</li>
-      <li><a href="#s-normals">Surface directions</a>: for shading the fox</li>
-    </ol>
-    <h3>Then</h3>
-    <ol>
-      <li><a href="#s-final">The page</a> puts them together, live</li>
-    </ol>
-</div>
-<h3>What each stage gives, and what it is used for</h3>
-<div class="table-wrap"><table>
-<thead><tr><th scope="col">Stage</th><th scope="col">What it gives</th><th scope="col">Used for</th><th scope="col">Ways to do it</th></tr></thead>
-<tbody>
-<tr><th scope="row">Clean plate</th><td>a still picture of the empty scene</td><td>the input of the other stages</td><td>1</td></tr>
-<tr><th scope="row">Camera</th><td>focal length, tilt, height</td><td>the object's size and position; where the ground is, for the shadow</td><td>5: sky and Depth Pro, GeoCalib, MoGe-2, a V-JEPA head, Depth Pro 2</td></tr>
-<tr><th scope="row">Light</th><td>brightness per frame</td><td>the object follows the scene's light over time</td><td>1</td></tr>
-<tr><th scope="row">Moving things</th><td>what moves, frame by frame</td><td>hiding behind things that move</td><td>1 (or off)</td></tr>
-<tr><th scope="row">Ground rows</th><td>for every pixel, how far along the ground it is</td><td>hiding behind things</td><td>2: Depth Pro with Depth Anything V2, Depth Pro 2</td></tr>
-<tr><th scope="row">Depth</th><td>distance in metres per pixel</td><td>hiding, where the ground rows cannot be used</td><td>3: two models agreeing, one model fitted to the ground, Depth Pro 2</td></tr>
-<tr><th scope="row">Shadow</th><td>the sun's direction, the shadow's darkness</td><td>the object's cast shadow</td><td>1</td></tr>
-<tr><th scope="row">Surface directions (background)</th><td>depth and surface directions</td><td>relighting the background when the light is turned</td><td>1</td></tr>
-<tr><th scope="row">Cut-out (object)</th><td>the object without its backdrop</td><td>everything drawn of the object</td><td>1</td></tr>
-<tr><th scope="row">Surface directions (object)</th><td>which way each bit of the object faces</td><td>shading the object by the light</td><td>2: from the mask, from a depth model</td></tr>
-</tbody></table></div>
-<p>The shadow needs the camera and the shadow stage, not the depth picture; depth and ground rows are only for hiding. A
-<b>config</b> is a recipe that names one way for every stage. Most configs change a single stage of the first one: three change
-only the camera, one only the depth, and one (Depth Pro 2) the camera, the ground rows and the depth.</p>
+        <p>
+          Below, each stage with what it produced on the park. All of it is the output of the config
+          <a href="index.html#configs/depthpro-dav2">Depth Pro + Depth Anything V2</a>, the one the other configs build
+          on.
+        </p>
 
-<p>Below, each stage with what it produced on the park. All of it is the output of the config <a href="index.html#configs/depthpro-dav2">Depth Pro + Depth Anything V2</a>,
-the one the other configs build on.</p>
+        <article class="section" id="s-plate">
+          <h3>Clean plate</h3>
+          <figure>
+            <img
+              src="article/plate.jpg"
+              alt="The park with no moving things: grass, bench, tree, buildings"
+              loading="lazy"
+              width="960"
+              height="540"
+            />
+            <figcaption>
+              The clean plate: for each pixel, the middle value (median) of 30 frames spread over the video.
+            </figcaption>
+          </figure>
+          <p>
+            <b>Why:</b> the geometry stages (camera, ground rows, shadow, surface directions, depth) look at one still
+            picture, not 150 frames; only the light and moving-things stages look at the frames as well. Taking the
+            median removes anything that passes through, and averages away noise. The stage also packs the video into
+            the format the page plays, with a small frame number drawn below each frame so the page always knows exactly
+            which frame is on screen.
+          </p>
+        </article>
 
-<article class="section" id="s-plate">
-<h3>Clean plate</h3>
-<figure><img src="article/plate.jpg" alt="The park with no moving things: grass, bench, tree, buildings" loading="lazy" width="960" height="540">
-<figcaption>The clean plate: for each pixel, the middle value (median) of 30 frames spread over the video.</figcaption></figure>
-<p><b>Why:</b> the geometry stages (camera, ground rows, shadow, surface directions, depth) look at one still picture, not 150
-frames; only the light and moving-things stages look at the frames as well. Taking the median removes anything that
-passes through, and averages away noise. The stage also packs the video into the format the page plays, with a small
-frame number drawn below each frame so the page always knows exactly which frame is on screen.</p>
-</article>
+        <article class="section" id="s-camera">
+          <h3>Camera</h3>
+          <figure>
+            <img
+              src="article/camera.jpg"
+              alt="The plate with a solid blue line a little below a dashed white line at the edge of the grass"
+              loading="lazy"
+              width="960"
+              height="540"
+            />
+            <figcaption>The horizon of the estimated camera (blue) and of the true one (dashed white).</figcaption>
+          </figure>
+          <p>
+            <b>Why:</b> to know how big the fox must be at each place on the ground, and where on screen a step forward
+            lands, the page needs the camera: its focal length (how zoomed in it is), how far it tilts down, and how
+            high above the ground it is. The horizon line follows from these. Its method combines two depth models,
+            <a href="https://github.com/apple/ml-depth-pro">Apple Depth Pro</a> and
+            <a href="https://github.com/DepthAnything/Depth-Anything-V2">Depth Anything V2</a>, with the edge of the
+            sky. The models run with <a href="https://pytorch.org/">PyTorch</a>.
+          </p>
+          <p>
+            On the park it put the horizon 15 px too low, and it got the zoom badly wrong: a focal length of 2174 px
+            against the true 1244, 75 % too long. The camera height came out close (1.65 m against 1.70 m). A too-long
+            focal length is why the fox in the final picture is too big and too near. The camera is the weakest stage we
+            have; more on that <a href="#evaluation">in the evaluation</a>.
+          </p>
+        </article>
 
-<article class="section" id="s-camera">
-<h3>Camera</h3>
-<figure><img src="article/camera.jpg" alt="The plate with a solid blue line a little below a dashed white line at the edge of the grass" loading="lazy" width="960" height="540">
-<figcaption>The horizon of the estimated camera (blue) and of the true one (dashed white).</figcaption></figure>
-<p><b>Why:</b> to know how big the fox must be at each place on the ground, and where on screen a step forward lands, the page
-needs the camera: its focal length (how zoomed in it is), how far it tilts down, and how high above the ground it is. The
-horizon line follows from these. Its method combines two depth models,
-<a href="https://github.com/apple/ml-depth-pro">Apple Depth Pro</a> and
-<a href="https://github.com/DepthAnything/Depth-Anything-V2">Depth Anything V2</a>, with the edge of the sky. The models run with <a href="https://pytorch.org/">PyTorch</a>.</p>
-<p>On the park it put the horizon 15 px too low, and it got the zoom badly wrong: a focal length of 2174 px against the true 1244,
-75 % too long. The camera height came out close (1.65 m against 1.70 m). A too-long focal length is why the fox in the final
-picture is too big and too near. The camera is the weakest stage we have; more on that <a href="#evaluation">in the evaluation</a>.</p>
-</article>
+        <article class="section" id="s-light">
+          <h3>Light over time</h3>
+          <figure>
+            <img
+              class="chart"
+              src="article/light.svg"
+              alt="A line at 1.0 that dips to about 0.6 around frame 75 and comes back to 1.0"
+              loading="lazy"
+              width="640"
+              height="220"
+            />
+            <figcaption>
+              Ground brightness per frame, relative to the first frame, estimated on the "lawn as a cloud passes" clip.
+            </figcaption>
+          </figure>
+          <p>
+            <b>Why:</b> if a cloud passes over the scene, the fox must darken with it. The stage measures how bright the
+            ground is in each frame against the clean plate, relative to the first frame. On the park the light does not
+            change, so the stage writes one word, "constant", and the page does nothing. To show a real output, the
+            chart is the same stage on another of our clips, where a cloud dims the sun: the ground drops to 0.59 of its
+            brightness at frame 75. Against the truth, the estimated sun strength is at most 0.026 off on that clip.
+          </p>
+        </article>
 
-<article class="section" id="s-light">
-<h3>Light over time</h3>
-<figure><img class="chart" src="article/light.svg" alt="A line at 1.0 that dips to about 0.6 around frame 75 and comes back to 1.0" loading="lazy" width="640" height="220">
-<figcaption>Ground brightness per frame, relative to the first frame, estimated on the "lawn as a cloud passes" clip.</figcaption></figure>
-<p><b>Why:</b> if a cloud passes over the scene, the fox must darken with it. The stage measures how bright the ground is in each
-frame against the clean plate, relative to the first frame. On the park the light does not change, so the stage writes one word, "constant", and the
-page does nothing. To show a real output, the chart is the same stage on another of our clips, where a cloud dims the sun:
-the ground drops to 0.59 of its brightness at frame 75. Against the truth, the estimated sun strength is at most 0.026 off on
-that clip.</p>
-</article>
+        <article class="section" id="s-movers">
+          <h3>Moving things</h3>
+          <figure>
+            <img
+              src="article/movers.jpg"
+              alt="A frame of the park with a rolling ball and a second fox, both tinted red; the bench and tree are not"
+              loading="lazy"
+              width="640"
+              height="360"
+            />
+            <figcaption>
+              The frame of the "park with moving things" clip with the most moving pixels, its moving things tinted red:
+              a ball rolls across, a second fox walks farther back.
+            </figcaption>
+          </figure>
+          <p>
+            <b>Why:</b> the clean plate removes whatever passes through, so everything else is estimated on an empty
+            scene. But a ball that rolls in front of the fox must still hide it. This stage compares every frame with
+            the clean plate (times the light stage's brightness); pixels that differ clearly, and are not just a darker
+            patch of the same colour (a shadow), are a moving thing. Each moving thing gets the ground row where it
+            touches the ground, as the ground rows stage does for still things. The page then hides the fox behind it in
+            the same way. The moving layer is packed into the empty band of a copy of the background's video, so the
+            page still plays one video and each frame's layer arrives with that frame.
+          </p>
+          <p>
+            The method Depth Pro + Depth Anything V2 uses, <code>auto</code>, first measures how much moves. On the
+            moving-things clip, every frame has a moving thing, and 0.95 % of the pixels are detected as moving on
+            average, so it works frame by frame. On the park nothing moves, so it does nothing (<a href="#moving"
+              >section 7</a
+            >).
+          </p>
+        </article>
 
-<article class="section" id="s-movers">
-<h3>Moving things</h3>
-<figure><img src="article/movers.jpg" alt="A frame of the park with a rolling ball and a second fox, both tinted red; the bench and tree are not" loading="lazy" width="640" height="360">
-<figcaption>The frame of the "park with moving things" clip with the most moving pixels, its moving things tinted red: a ball rolls across, a second fox walks farther back.</figcaption></figure>
-<p><b>Why:</b> the clean plate removes whatever passes through, so everything else is estimated on an empty scene. But a ball
-that rolls in front of the fox must still hide it. This stage compares every frame with the clean plate (times the light
-stage's brightness); pixels that differ clearly, and are not just a darker patch of the same colour (a shadow), are a moving
-thing. Each moving thing gets the ground row where it touches the ground, as the ground rows stage does for still things. The
-page then hides the fox behind it in the same way. The moving layer is packed into the empty band of a copy of the background's
-video, so the page still plays one video and each frame's layer arrives with that frame.</p>
-<p>The method Depth Pro + Depth Anything V2 uses, <code>auto</code>, first measures how much moves. On the moving-things clip, every frame has a moving thing,
-and 0.95 % of the pixels are detected as moving on average, so it works frame by frame. On the park nothing moves, so it does nothing
-(<a href="#moving">section 7</a>).</p>
-</article>
+        <article class="section" id="s-rows">
+          <h3>Ground rows: what is in front of what</h3>
+          <figure>
+            <img
+              src="article/rows.jpg"
+              alt="A grey picture: the grass gets darker towards the horizon; the bench and the tree trunk have the grey of the ground where they stand"
+              loading="lazy"
+              width="960"
+              height="540"
+            />
+            <figcaption>
+              Each pixel as the screen row where the ground is equally far away. The sky and the far background are
+              black.
+            </figcaption>
+          </figure>
+          <p>
+            <b>Why:</b> for the fox to walk behind the tree, the page must know, for every pixel, whether it is nearer
+            than the fox. On flat ground, farther away means higher in the picture. So we give each pixel the row at
+            which the ground would be as far away as it is. A blade of grass gets its own row; the tree trunk gets the
+            row where it meets the grass. The page then hides the fox where a pixel's row is nearer than the fox's foot
+            row. This needs no camera at all, so a wrong camera does not break hiding. The rows come from the two depth
+            models, each bent to match the ground.
+          </p>
+        </article>
 
-<article class="section" id="s-rows">
-<h3>Ground rows: what is in front of what</h3>
-<figure><img src="article/rows.jpg" alt="A grey picture: the grass gets darker towards the horizon; the bench and the tree trunk have the grey of the ground where they stand" loading="lazy" width="960" height="540">
-<figcaption>Each pixel as the screen row where the ground is equally far away. The sky and the far background are black.</figcaption></figure>
-<p><b>Why:</b> for the fox to walk behind the tree, the page must know, for every pixel, whether it is nearer than the fox. On flat
-ground, farther away means higher in the picture. So we give each pixel the row at which the ground would be as far away as it
-is. A blade of grass gets its own row; the tree trunk gets the row where it meets the grass. The page then hides the fox where a
-pixel's row is nearer than the fox's foot row. This needs no camera at all, so a wrong camera does not break hiding. The rows come
-from the two depth models, each bent to match the ground.</p>
-</article>
+        <article class="section" id="s-shadow">
+          <h3>Shadow: the sun's direction and the shadow's darkness</h3>
+          <figure>
+            <img
+              src="article/shadow.jpg"
+              alt="The plate with dark patches outlined in pink and two arrows pointing left, a blue one and a dashed white one"
+              loading="lazy"
+              width="960"
+              height="540"
+            />
+            <figcaption>
+              The dark ground the stage found (pink outlines), and the way a shadow will point: estimated (blue) and
+              true (dashed white).
+            </figcaption>
+          </figure>
+          <p>
+            <b>Why:</b> a fox whose shadow points the other way from the tree's shadow looks pasted in. The stage finds
+            ground that is darker than the lit ground next to it, then tries suns all around the sky and keeps the one
+            whose shadows, cast from the scene's standing things, best cover those dark patches. It also measures how
+            dark a shadow is (shadowed over lit, per colour: 0.65, 0.66, 0.76 on the park). On the park its sun is 7°
+            off in compass direction and about 10° off in height.
+          </p>
+        </article>
 
-<article class="section" id="s-shadow">
-<h3>Shadow: the sun's direction and the shadow's darkness</h3>
-<figure><img src="article/shadow.jpg" alt="The plate with dark patches outlined in pink and two arrows pointing left, a blue one and a dashed white one" loading="lazy" width="960" height="540">
-<figcaption>The dark ground the stage found (pink outlines), and the way a shadow will point: estimated (blue) and true (dashed white).</figcaption></figure>
-<p><b>Why:</b> a fox whose shadow points the other way from the tree's shadow looks pasted in. The stage finds ground that is darker
-than the lit ground next to it, then tries suns all around the sky and keeps the one whose shadows, cast from the scene's standing
-things, best cover those dark patches. It also measures how dark a shadow is (shadowed over lit, per colour: 0.65, 0.66, 0.76 on
-the park). On the park its sun is 7° off in compass direction and about 10° off in height.</p>
-</article>
+        <article class="section" id="s-gbuffer">
+          <h3>Surface directions of the background</h3>
+          <figure>
+            <img
+              src="article/normals.jpg"
+              alt="The scene in false colours: the grass one colour, the bench and tree in others, the sky black"
+              loading="lazy"
+              width="960"
+              height="540"
+            />
+            <figcaption>
+              Which way each surface faces, as colour (red, green, blue for right, up, away from the camera). Black:
+              nothing to relight.
+            </figcaption>
+          </figure>
+          <p>
+            <b>Why:</b> the viewer can turn the light with keys. Then the background's own shading and shadows should
+            change too, not only the fox's. For that the page needs to know which way each surface faces. The stage
+            works this out from the depth.
+          </p>
+        </article>
 
-<article class="section" id="s-gbuffer">
-<h3>Surface directions of the background</h3>
-<figure><img src="article/normals.jpg" alt="The scene in false colours: the grass one colour, the bench and tree in others, the sky black" loading="lazy" width="960" height="540">
-<figcaption>Which way each surface faces, as colour (red, green, blue for right, up, away from the camera). Black: nothing to relight.</figcaption></figure>
-<p><b>Why:</b> the viewer can turn the light with keys. Then the background's own shading and shadows should change too, not only
-the fox's. For that the page needs to know which way each surface faces. The stage works this out from the depth.</p>
-</article>
+        <article class="section" id="s-depth">
+          <h3>Depth</h3>
+          <figure>
+            <img
+              src="article/depth.jpg"
+              alt="A grey picture: near grass white, far grass and trees darker, the sky black"
+              loading="lazy"
+              width="960"
+              height="540"
+            />
+            <figcaption>
+              Distance from the camera, near is bright. The two depth models' outputs, each tied to the flat ground,
+              then averaged.
+            </figcaption>
+          </figure>
+          <p>
+            <b>Why:</b> some things need real distances in metres, for example casting the background's shadows when the
+            light is turned. Where the ground rows above cannot be used, the page also falls back to this for hiding. On
+            our five test scenes with exact depth, this depth puts 94.1 % of the pixels of things in the way on the
+            correct side of the fox.
+          </p>
+        </article>
 
-<article class="section" id="s-depth">
-<h3>Depth</h3>
-<figure><img src="article/depth.jpg" alt="A grey picture: near grass white, far grass and trees darker, the sky black" loading="lazy" width="960" height="540">
-<figcaption>Distance from the camera, near is bright. The two depth models' outputs, each tied to the flat ground, then averaged.</figcaption></figure>
-<p><b>Why:</b> some things need real distances in metres, for example casting the background's shadows when the light is
-turned. Where the ground rows above cannot be used, the page also falls back to this for hiding. On our five test scenes with
-exact depth, this depth puts 94.1 % of the pixels of things in the way on the correct side of the fox.</p>
-</article>
+        <article class="section" id="s-matte">
+          <h3>Cut-out of the object</h3>
+          <div class="trio">
+            <figure>
+              <img src="article/cutout.jpg" alt="The fox on a checkerboard" loading="lazy" width="512" height="512" />
+              <figcaption>The cut-out, over a checkerboard where it is see-through.</figcaption>
+            </figure>
+            <figure>
+              <img
+                src="article/mask.jpg"
+                alt="The fox's shape in white on black"
+                loading="lazy"
+                width="512"
+                height="512"
+              />
+              <figcaption>Its mask: white is kept, black removed, grey is partly see-through.</figcaption>
+            </figure>
+            <figure>
+              <img
+                class="pixelated"
+                src="article/edge.png"
+                alt="A close-up of the fox's back and ear, pixels four times larger"
+                loading="lazy"
+                width="256"
+                height="256"
+              />
+              <figcaption>The edge, four times larger: soft, a pixel or two wide.</figcaption>
+            </figure>
+          </div>
+          <figure>
+            <img
+              src="article/sheet.jpg"
+              alt="Thirty small pictures of the fox in a grid of eight columns"
+              loading="lazy"
+              width="924"
+              height="444"
+            />
+            <figcaption>
+              The packed sheet the page reads: all 30 frames of the loop in one picture (here cut to where the fox is).
+            </figcaption>
+          </figure>
+          <p>
+            <b>Why:</b> the fox must be separated from its backdrop, with a soft edge so it does not look cut out with
+            scissors. <a href="https://github.com/ZhengPeng7/BiRefNet">BiRefNet</a>, a model that separates a main
+            object from its background, makes the mask for every frame, run with
+            <a href="https://onnxruntime.ai/">ONNX Runtime</a>. The stage also finds the foot point (the middle of the
+            lowest row of the mask) and how many pixels a metre is, from the given height. All frames go into one
+            picture, so the page loads one texture and steps through it. Against the exact cut-out, the edge band is
+            13.4 of 255 off on this fox, on average.
+          </p>
+        </article>
 
-<article class="section" id="s-matte">
-<h3>Cut-out of the object</h3>
-<div class="trio">
-  <figure><img src="article/cutout.jpg" alt="The fox on a checkerboard" loading="lazy" width="512" height="512"><figcaption>The cut-out, over a checkerboard where it is see-through.</figcaption></figure>
-  <figure><img src="article/mask.jpg" alt="The fox's shape in white on black" loading="lazy" width="512" height="512"><figcaption>Its mask: white is kept, black removed, grey is partly see-through.</figcaption></figure>
-  <figure><img class="pixelated" src="article/edge.png" alt="A close-up of the fox's back and ear, pixels four times larger" loading="lazy" width="256" height="256"><figcaption>The edge, four times larger: soft, a pixel or two wide.</figcaption></figure>
-</div>
-<figure><img src="article/sheet.jpg" alt="Thirty small pictures of the fox in a grid of eight columns" loading="lazy" width="924" height="444">
-<figcaption>The packed sheet the page reads: all 30 frames of the loop in one picture (here cut to where the fox is).</figcaption></figure>
-<p><b>Why:</b> the fox must be separated from its backdrop, with a soft edge so it does not look cut out with scissors.
-<a href="https://github.com/ZhengPeng7/BiRefNet">BiRefNet</a>, a model that separates a main object from its background, makes the
-mask for every frame, run with <a href="https://onnxruntime.ai/">ONNX Runtime</a>. The stage also finds the foot point (the middle of the lowest row of the mask) and how many pixels a metre
-is, from the given height. All frames go into one picture, so the page loads one texture and steps through it. Against the
-exact cut-out, the edge band is 13.4 of 255 off on this fox, on average.</p>
-</article>
+        <article class="section" id="s-normals">
+          <h3>Surface directions of the object</h3>
+          <figure class="square">
+            <img
+              src="article/obj-normals.jpg"
+              alt="The fox in false colours showing which way its body faces"
+              loading="lazy"
+              width="512"
+              height="512"
+            />
+            <figcaption>
+              Which way each part of the fox faces, as colour, estimated from the cut-out by a small Depth Anything V2
+              model.
+            </figcaption>
+          </figure>
+          <p>
+            <b>Why:</b> when the viewer turns the light, the side of the fox facing the new light should get brighter
+            and the other side darker. That needs to know which way each pixel of the fox faces.
+          </p>
+        </article>
 
-<article class="section" id="s-normals">
-<h3>Surface directions of the object</h3>
-<figure class="square"><img src="article/obj-normals.jpg" alt="The fox in false colours showing which way its body faces" loading="lazy" width="512" height="512">
-<figcaption>Which way each part of the fox faces, as colour, estimated from the cut-out by a small Depth Anything V2 model.</figcaption></figure>
-<p><b>Why:</b> when the viewer turns the light, the side of the fox facing the new light should get brighter and the other side
-darker. That needs to know which way each pixel of the fox faces.</p>
-</article>
+        <article class="section" id="s-final">
+          <h3>The page puts it together</h3>
+          <figure>
+            <video
+              src="article/composite.mp4"
+              muted
+              loop
+              playsinline
+              autoplay
+              preload="metadata"
+              poster="article/composite.jpg"
+              aria-label="The fox walking on the park lawn with its shadow"
+            ></video>
+            <figcaption>
+              The live page, captured frame by frame along a scripted walk. Everything in it was estimated from the two
+              videos.
+            </figcaption>
+          </figure>
+          <p>
+            The fox walks with a shadow that points the same way as the bench's, the light matches, and when it passes
+            behind the trunk it disappears behind it. It is also too big and too far forward, because of the camera's
+            zoom (above). Measured in headless Chrome on the development laptop's built-in graphics, 95 % of video
+            frames arrive within 33.4 ms, against a budget of 33.3 ms per frame at 30 frames a second: the page meets
+            the benchmark's target. That measurement does not show it for a visible window, where we could not measure
+            it reliably. You can try it on the
+            <a href="index.html#stage/depthpro-dav2.park-v1/depthpro-dav2.park-v1-obj/depthpro-dav2">Stage</a>.
+          </p>
+        </article>
+      </section>
 
-<article class="section" id="s-final">
-<h3>The page puts it together</h3>
-<figure><video src="article/composite.mp4" muted loop playsinline autoplay preload="metadata" poster="article/composite.jpg" aria-label="The fox walking on the park lawn with its shadow"></video>
-<figcaption>The live page, captured frame by frame along a scripted walk. Everything in it was estimated from the two videos.</figcaption></figure>
-<p>The fox walks with a shadow that points the same way as the bench's, the light matches, and when it passes behind the trunk it
-disappears behind it. It is also too big and too far forward, because of the camera's zoom (above). Measured in headless Chrome
-on the development laptop's built-in graphics, 95 % of video frames arrive within 33.4 ms, against a budget of 33.3 ms per frame
-at 30 frames a second: the page meets the benchmark's target. That measurement does not show it for a visible window, where
-we could not measure it reliably. You can try it on the <a href="index.html#stage/depthpro-dav2.park-v1/depthpro-dav2.park-v1-obj/depthpro-dav2">Stage</a>.</p>
-</article>
-</section>
+      <section id="why">
+        <h2>4. Why the work is split this way</h2>
+        <ul>
+          <li>
+            <b>Slow things once, fast things every frame.</b> The cut-out alone takes 2.0 s per frame on a data-centre
+            GPU (an NVIDIA L40S); the page has 33 ms. Doing it ahead is the only way to play live on a laptop.
+          </li>
+          <li>
+            <b>One job per stage, so each can be measured.</b> If the fox lands in the wrong place, we want to know
+            whether the camera, the cut-out's foot point or the page is to blame. A stage with its own output and its
+            own score answers that.
+          </li>
+          <li>
+            <b>First exact, then estimated.</b> We built the page first on the rendered clips with the true camera,
+            depth and light, so we could see how good the drawing itself is before any estimate was involved. Only then
+            did we replace each true value with an estimate from the plain video, one stage at a time, and watch the
+            numbers.
+          </li>
+        </ul>
+      </section>
 
-<section id="why">
-<h2>4. Why the work is split this way</h2>
-<ul>
-  <li><b>Slow things once, fast things every frame.</b> The cut-out alone takes 2.0 s per frame on a data-centre GPU (an NVIDIA
-  L40S); the page has 33 ms. Doing it ahead is the only way to play live on a laptop.</li>
-  <li><b>One job per stage, so each can be measured.</b> If the fox lands in the wrong place, we want to know whether the camera,
-  the cut-out's foot point or the page is to blame. A stage with its own output and its own score answers that.</li>
-  <li><b>First exact, then estimated.</b> We built the page first on the rendered clips with the true camera, depth and light, so
-  we could see how good the drawing itself is before any estimate was involved. Only then did we replace each true value with an
-  estimate from the plain video, one stage at a time, and watch the numbers.</li>
-</ul>
-</section>
+      <section id="platform">
+        <h2>5. How it became a platform</h2>
+        <p>
+          At first a few scripts prepared a video one fixed way. Each time we wanted to try another model for one step,
+          we had to copy and change it. So we turned it into a small platform where trying another way of doing one step
+          is cheap and fair.
+        </p>
+        <div
+          class="flow"
+          role="img"
+          aria-label="Two videos and a config go into the runner; each stage runs its chosen method; outputs go to the store; a run folder links them; the page reads the run; the evaluation scores it"
+        >
+          <span>two videos + a config</span><span class="arrow" aria-hidden="true">→</span>
+          <span>each stage runs the method the config names</span><span class="arrow" aria-hidden="true">→</span>
+          <span>outputs kept in the store</span><span class="arrow" aria-hidden="true">→</span> <span>a run folder</span
+          ><span class="arrow" aria-hidden="true">→</span>
+          <span>the page, and the evaluation</span>
+        </div>
+        <ul>
+          <li>
+            <b>Fixed stages with written contracts.</b> Each stage's files are described exactly, and checked after
+            every run. Any method that writes those files fits.
+          </li>
+          <li>
+            <b>A method is one file.</b> A new way of doing a stage is one Python file with a version number, its
+            settings and a <code>run</code> function.
+          </li>
+          <li>
+            <b>A config is one small JSON file</b> that names a method for each stage. One config, named after its two
+            depth models ("Depth Pro + Depth Anything V2"), names every stage; another config lists only what it
+            changes. For example, the "MoGe-2 camera" config swaps only the camera method for
+            <a href="https://github.com/microsoft/MoGe">MoGe-2</a>.
+          </li>
+          <li>
+            <b>A shared store.</b> Every stage output is kept under a key made from everything that produced it (the
+            input, the method, its version and settings, and the earlier stages' keys). Two configs that agree on a
+            stage share its output, and a change reruns only what depends on it.
+          </li>
+          <li>
+            <b>Runtimes.</b> A stage runs on the laptop or on the university GPU cluster. Every stage that loads a model
+            runs on the same GPU type, so the costs of different configs compare.
+          </li>
+          <li>
+            <b>One evaluation command</b> scores a config on a frozen set of test cases and writes one result file. We
+            tried to rank whole approaches with it and gave that up; its camera and hiding scores stayed (<a
+              href="#evaluation"
+              >section 6</a
+            >).
+          </li>
+        </ul>
+        <h3>Changing the inputs</h3>
+        <p>
+          Put a background video (from a camera that does not move) and an object video (the object in front of a plain
+          backdrop) into the input folder, write the object's height in a small file beside it, and run the runner with
+          a config. It prints the page address. The steps are in the repository's <code>prep/README.md</code>.
+        </p>
+        <h3>Adding a method or a calculation</h3>
+        <p>
+          Write the file <code>prep/&lt;stage&gt;/&lt;method&gt;.py</code>, check it alone against the stage's contract,
+          make a config that names it, then try that config on the Stage next to the others. The contributor guide
+          (<code>CONTRIBUTING.md</code>) walks through each case with a toy example. A new score goes into the
+          evaluation script and its one-line meaning into <code>docs/EVALUATION.md</code>; a new test case means a new
+          version of the frozen benchmark, so old and new results are never mixed.
+        </p>
+        <h3>Why a website</h3>
+        <p>
+          Numbers in a table do not tell you whether the fox looks right. We built the website so anyone can see each
+          stage's pictures, pick a config, and walk the object around themselves. It paid off: switching between configs
+          on the Stage, we saw that five configs gave exactly the same picture. That led to the biggest correction in
+          the project: a safety rule in the camera stage had replaced every uncertain estimate with the same standard
+          camera, so the configs differed only on paper. We removed the rule; now each config shows its own method's
+          camera.
+        </p>
+        <h3>Using the website</h3>
+        <ul>
+          <li>
+            <a href="index.html#configs">Configs</a>: one card per config, with its methods (the ones that differ from
+            Depth Pro + Depth Anything V2 are marked), its camera and hiding scores, and what preparing it cost and
+            where it ran.
+          </li>
+          <li>
+            <a href="index.html#stage/depthpro-dav2.park-v1/depthpro-dav2.park-v1-obj/depthpro-dav2">Stage</a>: pick a
+            config, a background and an object, then walk with W, A, S, D or the on-screen keys. Changing the config
+            keeps the fox where it is, so you can flip between two configs on the same spot. This is how the configs are
+            compared.
+          </li>
+        </ul>
+      </section>
 
-<section id="platform">
-<h2>5. How it became a platform</h2>
-<p>At first a few scripts prepared a video one fixed way. Each time we wanted to try another model for one step, we had to
-copy and change it. So we turned it into a small platform where trying another way of doing one step is cheap and fair.</p>
-<div class="flow" role="img" aria-label="Two videos and a config go into the runner; each stage runs its chosen method; outputs go to the store; a run folder links them; the page reads the run; the evaluation scores it">
-  <span>two videos + a config</span><span class="arrow" aria-hidden="true">→</span>
-  <span>each stage runs the method the config names</span><span class="arrow" aria-hidden="true">→</span>
-  <span>outputs kept in the store</span><span class="arrow" aria-hidden="true">→</span>
-  <span>a run folder</span><span class="arrow" aria-hidden="true">→</span>
-  <span>the page, and the evaluation</span>
-</div>
-<ul>
-  <li><b>Fixed stages with written contracts.</b> Each stage's files are described exactly, and checked after every run. Any
-  method that writes those files fits.</li>
-  <li><b>A method is one file.</b> A new way of doing a stage is one Python file with a version number, its settings and a
-  <code>run</code> function.</li>
-  <li><b>A config is one small JSON file</b> that names a method for each stage. One config, named after its two depth models ("Depth Pro +
-  Depth Anything V2"), names every stage; another config lists only what it changes. For example, the "MoGe-2 camera" config swaps only the camera method for
-  <a href="https://github.com/microsoft/MoGe">MoGe-2</a>.</li>
-  <li><b>A shared store.</b> Every stage output is kept under a key made from everything that produced it (the input, the method,
-  its version and settings, and the earlier stages' keys). Two configs that agree on a stage share its output, and a change reruns
-  only what depends on it.</li>
-  <li><b>Runtimes.</b> A stage runs on the laptop or on the university GPU cluster. Every stage that loads a model runs on the same
-  GPU type, so the costs of different configs compare.</li>
-  <li><b>One evaluation command</b> scores a config on a frozen set of test cases and writes one result file. We tried to
-  rank whole approaches with it and gave that up; its camera and hiding scores stayed (<a href="#evaluation">section 6</a>).</li>
-</ul>
-<h3>Changing the inputs</h3>
-<p>Put a background video (from a camera that does not move) and an object video (the object in front of a plain backdrop) into
-the input folder, write the object's height in a small file beside it, and run the runner with a config. It prints the page
-address. The steps are in the repository's <code>prep/README.md</code>.</p>
-<h3>Adding a method or a calculation</h3>
-<p>Write the file <code>prep/&lt;stage&gt;/&lt;method&gt;.py</code>, check it alone against the stage's contract, make a config that names
-it, then try that config on the Stage next to the others. The contributor guide (<code>CONTRIBUTING.md</code>) walks through
-each case with a toy example. A new score goes into the evaluation script and its one-line meaning into
-<code>docs/EVALUATION.md</code>; a new test case means a new version of the frozen benchmark, so old and new results are never mixed.</p>
-<h3>Why a website</h3>
-<p>Numbers in a table do not tell you whether the fox looks right. We built the website so anyone can see each stage's pictures,
-pick a config, and walk the object around themselves. It paid off: switching between configs on the Stage, we saw that five
-configs gave exactly the same picture. That led to the biggest correction in the project: a safety rule in the camera stage
-had replaced every uncertain estimate with the same standard camera, so the configs differed only on paper. We removed the
-rule; now each config shows its own method's camera.</p>
-<h3>Using the website</h3>
-<ul>
-  <li><a href="index.html#configs">Configs</a>: one card per config, with its methods (the ones that differ from Depth Pro +
-  Depth Anything V2 are marked), its camera and hiding scores, and what preparing it cost and where it ran.</li>
-  <li><a href="index.html#stage/depthpro-dav2.park-v1/depthpro-dav2.park-v1-obj/depthpro-dav2">Stage</a>: pick a config, a background and an object,
-  then walk with W, A, S, D or the on-screen keys. Changing the config keeps the fox where it is, so you can flip between two
-  configs on the same spot. This is how the configs are compared.</li>
-</ul>
-</section>
+      <section id="evaluation">
+        <h2>6. How the evaluation works, in pictures</h2>
+        <p>
+          <b>A try that did not work out.</b> We built a benchmark to score whole approaches, and we decided not to move
+          forward with it: an approach can score badly on the benchmark while what is drawn on the screen looks good,
+          and the other way round. So the approaches are compared by eye, on the Stage. Two kinds of score proved useful
+          and stayed: the camera scores and the scores for hiding behind things. This section shows how the main score
+          works and why it failed.
+        </p>
+        <p>
+          <b>The earlier versions.</b> We keep only the third version of the benchmark. The first had only scenes where
+          nothing moves, so it could not show what happens when things move. The second added clips where things move,
+          but no score for whether a moving thing and the fox hide each other correctly; the third added that score.
+        </p>
+        <p>
+          The benchmark is frozen: once it is in the repository, it never changes, so results stay comparable. Ours has
+          five rendered clips, each with its truth, and a harder one where things move (section 7). Two of them, the
+          park and the meadow, are prepared from their plain videos and scored end to end for each config: the
+          evaluation plays the page headless (a browser with no window), saves every frame along a scripted walk, and
+          compares the frames with the reference video, in which the fox was really rendered into the scene.
+        </p>
 
-<section id="evaluation">
-<h2>6. How the evaluation works, in pictures</h2>
-<p><b>A try that did not work out.</b> We built a benchmark to score whole approaches, and we decided not to move forward with
-it: an approach can score badly on the benchmark while what is drawn on the screen looks good, and the other way round. So the
-approaches are compared by eye, on the Stage. Two kinds of score proved useful and stayed: the camera scores and the scores for
-hiding behind things. This section shows how the main score works and why it failed.</p>
-<p><b>The earlier versions.</b> We keep only the third version of the benchmark. The first had only scenes where nothing moves,
-so it could not show what happens when things move. The second added clips where things
-move, but no score for whether a moving thing and the fox hide each other correctly; the third added that score.</p>
-<p>The benchmark is frozen: once it is in the repository, it never changes, so results stay comparable. Ours has
-five rendered clips, each with its truth, and a harder one where things move (section 7). Two of them, the park and the meadow, are prepared from their plain videos and scored
-end to end for each config: the evaluation plays the page headless (a browser with no window), saves every frame along a
-scripted walk, and compares the frames with the reference video, in which the fox was really rendered into the scene.</p>
+        <h3>The main number: the object box</h3>
+        <figure>
+          <img
+            src="article/eval-box.jpg"
+            alt="The reference frame: the fox to the right of the tree, inside a yellow square"
+            loading="lazy"
+            width="1280"
+            height="720"
+          />
+          <figcaption>
+            The truth at frame 75, and the box around where the fox truly is. Only the box is compared.
+          </figcaption>
+        </figure>
+        <p>
+          For each frame we take a square around the true fox (its height, plus half of it on every side), and compute
+          the mean difference of every colour value inside it between the page's frame and the reference, on a 0 to 255
+          scale. The number reported is the mean over the 150 frames. Lower is better; 0 would be identical.
+        </p>
+        <p>
+          Here is that box, cut out of the same captured frames the result files were made from. Beside each, the
+          difference from the truth: black is equal, red is far off. The first number is this frame; the second is the
+          mean over all 150 frames, exactly as the result file reports it. The script that makes these pictures computes
+          both again while drawing and stops if either differs.
+        </p>
+        <div class="tiles">
+          <figure>
+            <img
+              src="article/eval-truth.jpg"
+              alt="The true fox in the box; its difference from itself is all black"
+              loading="lazy"
+              width="642"
+              height="388"
+            />
+          </figure>
+          <figure>
+            <img
+              src="article/eval-depthpro-dav2.jpg"
+              alt="Depth Pro + Depth Anything V2: the box shows only grass; the difference shows the whole fox in red"
+              loading="lazy"
+              width="642"
+              height="388"
+            />
+          </figure>
+          <figure>
+            <img
+              src="article/eval-camera-moge2.jpg"
+              alt="MoGe-2 camera: a fox in the box, slightly shifted; the difference shows two overlapping foxes"
+              loading="lazy"
+              width="642"
+              height="388"
+            />
+          </figure>
+          <figure>
+            <img
+              src="article/eval-bare.jpg"
+              alt="No object at all: only grass in the box"
+              loading="lazy"
+              width="642"
+              height="388"
+            />
+          </figure>
+        </div>
+        <p class="small muted">"No object at all" is the rendered clip with no fox.</p>
 
-<h3>The main number: the object box</h3>
-<figure><img src="article/eval-box.jpg" alt="The reference frame: the fox to the right of the tree, inside a yellow square" loading="lazy" width="1280" height="720">
-<figcaption>The truth at frame 75, and the box around where the fox truly is. Only the box is compared.</figcaption></figure>
-<p>For each frame we take a square around the true fox (its height, plus half of it on every side), and compute the mean
-difference of every colour value inside it between the page's frame and the reference, on a 0 to 255 scale. The number reported
-is the mean over the 150 frames. Lower is better; 0 would be identical.</p>
-<p>Here is that box, cut out of the same captured frames the result files were made from. Beside each, the difference from the
-truth: black is equal, red is far off. The first number is this frame; the second is the mean over all 150 frames, exactly as
-the result file reports it. The script that makes these pictures computes both again while drawing and stops if either differs.</p>
-<div class="tiles">
-  <figure><img src="article/eval-truth.jpg" alt="The true fox in the box; its difference from itself is all black" loading="lazy" width="642" height="388"></figure>
-  <figure><img src="article/eval-depthpro-dav2.jpg" alt="Depth Pro + Depth Anything V2: the box shows only grass; the difference shows the whole fox in red" loading="lazy" width="642" height="388"></figure>
-  <figure><img src="article/eval-camera-moge2.jpg" alt="MoGe-2 camera: a fox in the box, slightly shifted; the difference shows two overlapping foxes" loading="lazy" width="642" height="388"></figure>
-  <figure><img src="article/eval-bare.jpg" alt="No object at all: only grass in the box" loading="lazy" width="642" height="388"></figure>
-</div>
-<p class="small muted">"No object at all" is the rendered clip with no fox.</p>
+        <h3>Why it failed: a picture can look fine and score badly, and the other way round</h3>
+        <figure>
+          <img
+            src="article/eval-box-depthpro-dav2.jpg"
+            alt="Frame 75 of Depth Pro + Depth Anything V2: a believable fox with a shadow on the lawn, far to the right and below the yellow box"
+            loading="lazy"
+            width="1280"
+            height="720"
+          />
+          <figcaption>
+            Frame 75 of Depth Pro + Depth Anything V2, with the same box. The fox looks at home, but it is not where the
+            truth has it.
+          </figcaption>
+        </figure>
+        <p>
+          Look at this frame on its own: a fox on a lawn, with a fitting shadow. Nothing looks wrong. But its camera
+          puts the fox too big and in the wrong place, so the box holds only grass. Its score, 5.267, is almost the same
+          as for no fox at all (5.256).
+        </p>
+        <p>
+          The MoGe-2 camera puts the fox nearly in the right place: its walk is 15 px from the true feet, against 245
+          px. On the Stage it is clearly the better picture. Yet it scores worse, 5.817, because a fox that is a few
+          pixels off is counted twice: once where the true fox is missing, once where the drawn fox should not be. An
+          empty box is "cheaper" than a nearly right fox.
+        </p>
+        <p>
+          A score that ranks the worse picture first cannot judge whole approaches, and the other end-to-end scores
+          (flicker, the error where the fox overlaps things) were built the same way. That is why we stopped ranking
+          approaches by them, and later removed them.
+        </p>
 
-<h3>Why it failed: a picture can look fine and score badly, and the other way round</h3>
-<figure><img src="article/eval-box-depthpro-dav2.jpg" alt="Frame 75 of Depth Pro + Depth Anything V2: a believable fox with a shadow on the lawn, far to the right and below the yellow box" loading="lazy" width="1280" height="720">
-<figcaption>Frame 75 of Depth Pro + Depth Anything V2, with the same box. The fox looks at home, but it is not where the truth has it.</figcaption></figure>
-<p>Look at this frame on its own: a fox on a lawn, with a fitting shadow. Nothing looks wrong. But its camera puts the fox
-too big and in the wrong place, so the box holds only grass. Its score, 5.267, is almost the same as for no fox at all (5.256).</p>
-<p>The MoGe-2 camera puts the fox nearly in the right place: its walk is 15 px from the true feet, against 245 px. On the Stage
-it is clearly the better picture. Yet it scores worse, 5.817, because a fox that is a few pixels off is counted twice: once
-where the true fox is missing, once where the drawn fox should not be. An empty box is "cheaper" than a nearly right fox.</p>
-<p>A score that ranks the worse picture first cannot judge whole approaches, and the other end-to-end scores (flicker, the
-error where the fox overlaps things) were built the same way. That is why we stopped ranking approaches by them, and later
-removed them.</p>
+        <h3>What stayed: the camera scores</h3>
+        <figure>
+          <img
+            src="article/eval-horizon.jpg"
+            alt="The park plate with the dashed true horizon and four coloured horizon lines. Legend: Depth Pro + Depth Anything V2 +15.1 px, MoGe-2 camera -23.9 px, GeoCalib camera +1.7 px, Depth Pro 2 +17.0 px"
+            loading="lazy"
+            width="1280"
+            height="720"
+          />
+          <figcaption>
+            Each config's horizon against the true one on the park. The numbers are <code>camera.horizon_px</code> for
+            this case: positive is too low.
+          </figcaption>
+        </figure>
+        <figure>
+          <img
+            src="article/eval-walk.jpg"
+            alt="The park plate with white dots along the true walk and coloured dots where each camera puts the same steps. Legend: Depth Pro + Depth Anything V2 245 px off on average, MoGe-2 camera 15 px, GeoCalib camera 100 px, Depth Pro 2 90 px"
+            loading="lazy"
+            width="1280"
+            height="720"
+          />
+          <figcaption>
+            Where each camera puts the true walk's feet (every fifth frame), against the true foot pixels (white). The
+            numbers are <code>camera.walk_px</code> for this case.
+          </figcaption>
+        </figure>
+        <p>
+          The camera score compares the estimated camera with the true one. The horizon is the simplest part:
+          <a href="https://github.com/cvg/GeoCalib">GeoCalib</a>'s is 1.7 px off, MoGe-2's 23.9 px too high. The walk
+          shows what the viewer sees: the true walk projected through each estimated camera. MoGe-2's feet follow the
+          white ones; those of Depth Pro + Depth Anything V2 fan out far below them. These numbers agree with what the
+          Stage shows, which is why they stayed. Both pictures are drawn by the same code that computes the scores, and
+          checked against the result files. The scores for hiding behind things stayed too; the
+          <a href="#s-movers">movers stage</a> below shows one.
+        </p>
+      </section>
 
-<h3>What stayed: the camera scores</h3>
-<figure><img src="article/eval-horizon.jpg" alt="The park plate with the dashed true horizon and four coloured horizon lines. Legend: Depth Pro + Depth Anything V2 +15.1 px, MoGe-2 camera -23.9 px, GeoCalib camera +1.7 px, Depth Pro 2 +17.0 px" loading="lazy" width="1280" height="720">
-<figcaption>Each config's horizon against the true one on the park. The numbers are <code>camera.horizon_px</code> for this case: positive is too low.</figcaption></figure>
-<figure><img src="article/eval-walk.jpg" alt="The park plate with white dots along the true walk and coloured dots where each camera puts the same steps. Legend: Depth Pro + Depth Anything V2 245 px off on average, MoGe-2 camera 15 px, GeoCalib camera 100 px, Depth Pro 2 90 px" loading="lazy" width="1280" height="720">
-<figcaption>Where each camera puts the true walk's feet (every fifth frame), against the true foot pixels (white). The numbers are <code>camera.walk_px</code> for this case.</figcaption></figure>
-<p>The camera score compares the estimated camera with the true one. The horizon is the simplest part: <a href="https://github.com/cvg/GeoCalib">GeoCalib</a>'s is 1.7 px off,
-MoGe-2's 23.9 px too high. The walk shows what the viewer sees: the true walk projected through each estimated camera. MoGe-2's
-feet follow the white ones; those of Depth Pro + Depth Anything V2 fan out far below them. These numbers agree with what the
-Stage shows, which is why they stayed. Both pictures are drawn by the same code that computes the scores, and checked against
-the result files. The scores for hiding behind things stayed too; the <a href="#s-movers">movers stage</a> below shows one.</p>
-</section>
+      <section id="moving">
+        <h2>7. When things move: a harder clip</h2>
+        <p>
+          In the park nothing moves and the light is constant. So we rendered a harder version of it,
+          <b>park-movers-v1</b>: a ball rolls across in front of the fox's path and a second fox walks behind it. It is
+          prepared from its background video with the same fox video as before, and scored on the camera and the final
+          picture.
+        </p>
+        <p>
+          The picture below uses the MoGe-2 config, because its camera puts the fox where it belongs on the park (15 px
+          off), so its box measures the fox and not the grass. It shows the clean plate the page works from, and one
+          frame of the result with the true fox's box in yellow.
+        </p>
+        <figure>
+          <img
+            src="article/harder-park-movers-v1.jpg"
+            alt="Left: the clean plate of park-movers-v1, with bench and tree and no ball or second fox. Right: frame 100 with the ball, the second fox and the inserted fox. MoGe-2 camera: object box 5.975, feet 16 px off, plate motion check 0.0 px"
+            loading="lazy"
+            width="1280"
+            height="430"
+          />
+          <figcaption>Things move: the clean plate has no trace of the ball or the second fox.</figcaption>
+        </figure>
+        <p>
+          <b>What it shows: moving things work.</b> The clean plate takes each pixel's middle value over the whole
+          video, and the ball and the second fox stay in any one place only briefly, so they vanish from it. Every
+          config's object box is within 3 % of its park number (MoGe-2: 5.975 against 5.817). But a clean plate alone
+          also means the fox is always drawn over the ball, even where the ball is nearer. That is what the
+          <a href="#s-movers">movers stage</a> fixes, below.
+        </p>
 
-<section id="moving">
-<h2>7. When things move: a harder clip</h2>
-<p>In the park nothing moves and the light is constant. So we rendered a harder version of it, <b>park-movers-v1</b>: a ball
-rolls across in front of the fox's path and a second fox walks behind it. It is prepared from its background video with the
-same fox video as before, and scored on the camera and the final picture.</p>
-<p>The picture below uses the MoGe-2 config, because its camera puts the fox where it belongs on the park (15 px off), so its box
-measures the fox and not the grass. It shows the clean plate the page works from, and one frame of the result with the true
-fox's box in yellow.</p>
-<figure><img src="article/harder-park-movers-v1.jpg" alt="Left: the clean plate of park-movers-v1, with bench and tree and no ball or second fox. Right: frame 100 with the ball, the second fox and the inserted fox. MoGe-2 camera: object box 5.975, feet 16 px off, plate motion check 0.0 px" loading="lazy" width="1280" height="430">
-<figcaption>Things move: the clean plate has no trace of the ball or the second fox.</figcaption></figure>
-<p><b>What it shows: moving things work.</b> The clean plate takes each pixel's middle value over the whole video, and the
-ball and the second fox stay in any one place only briefly, so they vanish from it. Every config's object box is within 3 % of
-its park number (MoGe-2: 5.975 against 5.817). But a clean plate alone also means the fox is always drawn over the ball, even
-where the ball is nearer. That is what the <a href="#s-movers">movers stage</a> fixes, below.</p>
+        <h3>The movers stage: hiding behind things that move</h3>
+        <p>
+          To score hiding behind moving things, the benchmark has one more number on the moving-things clip: the fox
+          walks a fixed path that crosses both movers, once in front of the second fox and once behind the rolling ball,
+          and wherever a mover and the fox overlap we count the share of pixels where the right one is in front
+          (<code>end_to_end.movers_right_pct</code>). The test puts the fox's feet on the true screen path, whatever the
+          estimated camera says, and leaves out its cast shadow, so it measures only hiding behind moving things. It
+          says nothing about whether the estimated camera puts the fox in the right place.
+        </p>
+        <figure>
+          <img
+            src="article/movers-compare.jpg"
+            alt="The same frame twice, cut to the fox and the ball. Left, without the movers stage: the fox's legs are drawn over the ball, right one in front 14.8 % of the overlap. Right, with it (auto): the ball hides the fox's legs, 99.0 %"
+            loading="lazy"
+            width="1272"
+            height="482"
+          />
+          <figcaption>
+            Frame 110 of that walk, where the ball is nearer than the fox: without the movers stage the fox stands over
+            the ball; with it, the ball hides its legs. The numbers are each config's score for the whole walk.
+          </figcaption>
+        </figure>
+        <p>
+          Without the stage the right one is in front for 14.8 % of the overlapping pixels; with Depth Pro + Depth
+          Anything V2 (<code>auto</code>, which works frame by frame on this clip) for 99.0 %. The script that draws the
+          picture checks both numbers against the saved results.
+        </p>
+      </section>
 
-<h3>The movers stage: hiding behind things that move</h3>
-<p>To score hiding behind moving things, the benchmark has one more number on the moving-things clip: the fox walks a
-fixed path that crosses both movers, once in front of the second fox and once behind the rolling ball, and wherever a mover
-and the fox overlap we count the share of pixels where the right one is in front (<code>end_to_end.movers_right_pct</code>).
-The test puts the fox's feet on the true screen path, whatever the estimated camera says, and leaves out its cast shadow, so
-it measures only hiding behind moving things. It says nothing about whether the estimated camera puts the fox in the right
-place.</p>
-<figure><img src="article/movers-compare.jpg" alt="The same frame twice, cut to the fox and the ball. Left, without the movers stage: the fox's legs are drawn over the ball, right one in front 14.8 % of the overlap. Right, with it (auto): the ball hides the fox's legs, 99.0 %" loading="lazy" width="1272" height="482">
-<figcaption>Frame 110 of that walk, where the ball is nearer than the fox: without the movers stage the fox stands over the ball; with it, the ball hides its legs. The numbers are each config's score for the whole walk.</figcaption></figure>
-<p>Without the stage the right one is in front for 14.8 % of the overlapping pixels; with Depth Pro + Depth Anything V2 (<code>auto</code>, which
-works frame by frame on this clip) for 99.0 %. The script that draws the picture checks both numbers against the saved results.</p>
-</section>
+      <section id="realtime">
+        <h2>8. Real time on a GPU</h2>
+        <p>
+          In the prepared mode, everything slow is done ahead. We also wanted to see methods that compute something
+          about the object frame by frame, as if the video arrived live, and still walk the object around without
+          waiting. So a program on a GPU on the university cluster now computes the object picture by picture and
+          streams it to the same page. Two assumptions hold in this mode:
+        </p>
+        <ol>
+          <li>
+            The background video may be prepared ahead: all background stages run before, as in the rest of this
+            article.
+          </li>
+          <li>The object comes with its mask, so there is no cut-out step in real time.</li>
+        </ol>
+        <p>
+          The demonstration replays the rendered object frames with their given mask, the object's known height and the
+          object camera's tilt, so it imitates an arriving video; none of these is estimated live.
+        </p>
 
-<section id="realtime">
-<h2>8. Real time on a GPU</h2>
-<p>In the prepared mode, everything slow is done ahead. We also wanted to see methods that compute something about the
-object frame by frame, as if the video arrived live, and still walk the object around without waiting. So a program on a GPU
-on the university cluster now computes the object picture by picture and streams it to the same page. Two assumptions hold
-in this mode:</p>
-<ol>
-  <li>The background video may be prepared ahead: all background stages run before, as in the rest of this article.</li>
-  <li>The object comes with its mask, so there is no cut-out step in real time.</li>
-</ol>
-<p>The demonstration replays the rendered object frames with their given mask, the object's known height and the object
-camera's tilt, so it imitates an arriving video; none of these is estimated live.</p>
+        <h3>How the laptop and the GPU are connected</h3>
+        <figure class="diagram">
+          <svg viewBox="0 0 360 470" role="img" aria-labelledby="arch-title">
+            <title id="arch-title">
+              A command on the laptop starts a cluster job with one GPU. The GPU runs the live program. An SSH forward
+              connects it to a small program on the laptop, which serves the page. Keys go up from the browser to the
+              GPU, pictures come down, and the laptop program tells the page the session's state.
+            </title>
+            <defs>
+              <marker
+                id="tip"
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M0 0L10 5L0 10z" />
+              </marker>
+              <marker
+                id="tip-muted"
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path class="muted-tip" d="M0 0L10 5L0 10z" />
+              </marker>
+            </defs>
+            <g class="cmd">
+              <rect x="20" y="8" width="320" height="58" rx="8" />
+              <text x="180" y="31">tools/live_session.py start</text>
+              <text class="sub" x="180" y="51">on the laptop: asks the cluster for one GPU, waits</text>
+            </g>
+            <line class="aside" x1="180" y1="68" x2="180" y2="102" marker-end="url(#tip-muted)" />
+            <text class="lab" x="190" y="90">a cluster job</text>
+            <g>
+              <rect x="20" y="104" width="320" height="58" rx="8" />
+              <text x="180" y="127">A GPU on the university cluster</text>
+              <text class="sub" x="180" y="147">live/server.py runs a live method once per frame</text>
+            </g>
+            <line x1="70" y1="246" x2="70" y2="166" marker-end="url(#tip)" />
+            <text class="lab" x="80" y="200">keys</text>
+            <line x1="290" y1="166" x2="290" y2="246" marker-end="url(#tip)" />
+            <text class="lab end" x="280" y="200">pictures</text>
+            <text class="lab mid" x="180" y="214">SSH forward</text>
+            <g>
+              <rect x="20" y="250" width="320" height="58" rx="8" />
+              <text x="180" y="273">The laptop: tools/serve.py</text>
+              <text class="sub" x="180" y="293">serves the website, adds the session's token</text>
+            </g>
+            <line x1="70" y1="392" x2="70" y2="312" marker-end="url(#tip)" />
+            <text class="lab" x="80" y="346">keys</text>
+            <line x1="290" y1="312" x2="290" y2="392" marker-end="url(#tip)" />
+            <text class="lab end" x="280" y="346">pictures</text>
+            <line class="aside" x1="180" y1="312" x2="180" y2="392" marker-end="url(#tip-muted)" />
+            <text class="lab" x="188" y="370">status</text>
+            <g>
+              <rect x="20" y="396" width="320" height="58" rx="8" />
+              <text x="180" y="419">The browser: the page</text>
+              <text class="sub" x="180" y="439">composes each picture with the background</text>
+            </g>
+          </svg>
+          <figcaption>
+            One session: the command starts the GPU program and opens the SSH forward to it; the laptop program relays
+            the page's stream through it.
+          </figcaption>
+        </figure>
+        <ul class="spaced">
+          <li>
+            <b>The command</b> (<code>tools/live_session.py start</code>) asks the cluster for one GPU, waits until the
+            job runs, and opens an SSH forward from the laptop to the live program's port on the GPU node.
+          </li>
+          <li>
+            <b>The small program on the laptop</b> (<code>tools/serve.py</code>) serves the website, tells the page the
+            session's state (<code>/api/live/status</code>: none, queued, running, connected or ended), and relays the
+            stream over a WebSocket (<code>/api/live/stream</code>), adding the session's secret token, so the page
+            never sees it.
+          </li>
+          <li>
+            <b>On the GPU node</b>, <code>live/server.py</code> runs one live method
+            (<code>live/methods/&lt;name&gt;.py</code>) once per frame. The session ends by itself after 10 minutes
+            without a browser, or at the job's time limit.
+          </li>
+        </ul>
 
-<h3>How the laptop and the GPU are connected</h3>
-<figure class="diagram">
-<svg viewBox="0 0 360 470" role="img" aria-labelledby="arch-title">
-  <title id="arch-title">A command on the laptop starts a cluster job with one GPU. The GPU runs the live program. An SSH forward
-  connects it to a small program on the laptop, which serves the page. Keys go up from the browser to the GPU, pictures come
-  down, and the laptop program tells the page the session's state.</title>
-  <defs>
-    <marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker>
-    <marker id="tip-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="muted-tip" d="M0 0L10 5L0 10z"/></marker>
-  </defs>
-  <g class="cmd"><rect x="20" y="8" width="320" height="58" rx="8"/>
-    <text x="180" y="31">tools/live_session.py start</text>
-    <text class="sub" x="180" y="51">on the laptop: asks the cluster for one GPU, waits</text></g>
-  <line class="aside" x1="180" y1="68" x2="180" y2="102" marker-end="url(#tip-muted)"/>
-  <text class="lab" x="190" y="90">a cluster job</text>
-  <g><rect x="20" y="104" width="320" height="58" rx="8"/>
-    <text x="180" y="127">A GPU on the university cluster</text>
-    <text class="sub" x="180" y="147">live/server.py runs a live method once per frame</text></g>
-  <line x1="70" y1="246" x2="70" y2="166" marker-end="url(#tip)"/>
-  <text class="lab" x="80" y="200">keys</text>
-  <line x1="290" y1="166" x2="290" y2="246" marker-end="url(#tip)"/>
-  <text class="lab end" x="280" y="200">pictures</text>
-  <text class="lab mid" x="180" y="214">SSH forward</text>
-  <g><rect x="20" y="250" width="320" height="58" rx="8"/>
-    <text x="180" y="273">The laptop: tools/serve.py</text>
-    <text class="sub" x="180" y="293">serves the website, adds the session's token</text></g>
-  <line x1="70" y1="392" x2="70" y2="312" marker-end="url(#tip)"/>
-  <text class="lab" x="80" y="346">keys</text>
-  <line x1="290" y1="312" x2="290" y2="392" marker-end="url(#tip)"/>
-  <text class="lab end" x="280" y="346">pictures</text>
-  <line class="aside" x1="180" y1="312" x2="180" y2="392" marker-end="url(#tip-muted)"/>
-  <text class="lab" x="188" y="370">status</text>
-  <g><rect x="20" y="396" width="320" height="58" rx="8"/>
-    <text x="180" y="419">The browser: the page</text>
-    <text class="sub" x="180" y="439">composes each picture with the background</text></g>
-</svg>
-<figcaption>One session: the command starts the GPU program and opens the SSH forward to it; the laptop program relays the page's stream through it.</figcaption></figure>
-<ul class="spaced">
-  <li><b>The command</b> (<code>tools/live_session.py start</code>) asks the cluster for one GPU, waits until the job runs, and
-  opens an SSH forward from the laptop to the live program's port on the GPU node.</li>
-  <li><b>The small program on the laptop</b> (<code>tools/serve.py</code>) serves the website, tells the page the session's state
-  (<code>/api/live/status</code>: none, queued, running, connected or ended), and relays the stream over a WebSocket
-  (<code>/api/live/stream</code>), adding the session's secret token, so the page never sees it.</li>
-  <li><b>On the GPU node</b>, <code>live/server.py</code> runs one live method (<code>live/methods/&lt;name&gt;.py</code>) once per
-  frame. The session ends by itself after 10 minutes without a browser, or at the job's time limit.</li>
-</ul>
+        <h3>What travels, and what the page does with it</h3>
+        <p>
+          Up, from the browser to the GPU, go small text messages: open a method, the keys held with the time they
+          changed, and a ping. Down comes one binary message per picture: one line of JSON (the header), a newline, then
+          a JPEG. Only the newest picture is made and sent: when the path is slow, frames are skipped, never queued.
+        </p>
+        <figure>
+          <img
+            src="article/stream.jpg"
+            alt="One message: a JPEG of three panels side by side, the fox's colour on black, its mask in white on black, and its surface directions in false colours, with the header line below"
+            loading="lazy"
+            width="1536"
+            height="720"
+          />
+          <figcaption>
+            <b>What arrives.</b> One real message of <code>normals_model</code>, recorded with the live program on the
+            laptop's processor (hence the slow timings; the GPU's are below). The header: <code>frame</code>, the frame
+            number, which follows the program's clock; <code>sent</code>, when it left (ms); <code>key_t</code>, the
+            browser's time of the last key change the picture saw (none here); <code>timings</code>, each part in ms.
+            The panels are cut apart in the order the page's shader reads them; the script that draws this stops if that
+            order or the panel size changes.
+          </figcaption>
+        </figure>
+        <div class="trio">
+          <figure>
+            <img
+              src="article/stream-colour.jpg"
+              width="320"
+              height="320"
+              alt="The fox's colour on black"
+              loading="lazy"
+            />
+            <figcaption>
+              <b>Colour</b>, already multiplied by the mask. Drawn on a flat card at the fox's foot point; where it
+              stands and how big it is come from the camera and the keys held. The scene's light is applied.
+            </figcaption>
+          </figure>
+          <figure>
+            <img
+              src="article/stream-mask.jpg"
+              width="320"
+              height="320"
+              alt="The fox's mask, white on black"
+              loading="lazy"
+            />
+            <figcaption>
+              <b>Mask.</b> Blends the colour into the background, gives the foot point and height (looked for five times
+              a second), is the shape of the cast shadow, and is cut where the ground rows say something is nearer.
+            </figcaption>
+          </figure>
+          <figure>
+            <img
+              src="article/stream-normals.jpg"
+              width="320"
+              height="320"
+              alt="The fox's surface directions in false colours"
+              loading="lazy"
+            />
+            <figcaption>
+              <b>Surface directions.</b> With the light's direction they make the side facing the sun brighter and the
+              other side darker, also when the viewer turns the light.
+            </figcaption>
+          </figure>
+        </div>
+        <figure>
+          <img
+            src="article/stream-composite.jpg"
+            alt="The park with the bench and tree, and the fox on the lawn in front of them with its shadow"
+            loading="lazy"
+            width="1280"
+            height="720"
+          />
+          <figcaption>
+            <b>What you see.</b> The page composing exactly the message above into frame 75 of the park, with the same
+            shader as in the prepared mode.
+          </figcaption>
+        </figure>
+        <p>
+          The GPU does not know where the fox stands. It sends only the object; place, size, hiding, shadow and light
+          are all done in the browser. That is why moving the fox stays instant: a key changes the picture at once,
+          without a trip to the GPU.
+        </p>
 
-<h3>What travels, and what the page does with it</h3>
-<p>Up, from the browser to the GPU, go small text messages: open a method, the keys held with the time they changed, and a
-ping. Down comes one binary message per picture: one line of JSON (the header), a newline, then a JPEG. Only the newest picture
-is made and sent: when the path is slow, frames are skipped, never queued.</p>
-<figure><img src="article/stream.jpg" alt="One message: a JPEG of three panels side by side, the fox's colour on black, its mask in white on black, and its surface directions in false colours, with the header line below" loading="lazy" width="1536" height="720">
-<figcaption><b>What arrives.</b> One real message of <code>normals_model</code>, recorded with the live program on the laptop's
-processor (hence the slow timings; the GPU's are below). The header: <code>frame</code>, the frame number, which follows the
-program's clock; <code>sent</code>, when it left (ms); <code>key_t</code>, the browser's time of the last key change the picture
-saw (none here); <code>timings</code>, each part in ms. The panels are cut apart in the order the page's shader reads them; the
-script that draws this stops if that order or the panel size changes.</figcaption></figure>
-<div class="trio">
-  <figure><img src="article/stream-colour.jpg" width="320" height="320" alt="The fox's colour on black" loading="lazy">
-    <figcaption><b>Colour</b>, already multiplied by the mask. Drawn on a flat card at the fox's foot point; where it stands and how big it is come from the camera and the keys held. The scene's light is applied.</figcaption></figure>
-  <figure><img src="article/stream-mask.jpg" width="320" height="320" alt="The fox's mask, white on black" loading="lazy">
-    <figcaption><b>Mask.</b> Blends the colour into the background, gives the foot point and height (looked for five times a second), is the shape of the cast shadow, and is cut where the ground rows say something is nearer.</figcaption></figure>
-  <figure><img src="article/stream-normals.jpg" width="320" height="320" alt="The fox's surface directions in false colours" loading="lazy">
-    <figcaption><b>Surface directions.</b> With the light's direction they make the side facing the sun brighter and the other side darker, also when the viewer turns the light.</figcaption></figure>
-</div>
-<figure><img src="article/stream-composite.jpg" alt="The park with the bench and tree, and the fox on the lawn in front of them with its shadow" loading="lazy" width="1280" height="720">
-<figcaption><b>What you see.</b> The page composing exactly the message above into frame 75 of the park, with the same shader as in the prepared mode.</figcaption></figure>
-<p>The GPU does not know where the fox stands. It sends only the object; place, size, hiding, shadow and light are all done
-in the browser. That is why moving the fox stays instant: a key changes the picture at once, without a trip to the GPU.</p>
+        <h3>The live methods and their speed</h3>
+        <p>A live method is one Python file; there are four today:</p>
+        <ul>
+          <li>
+            <code>given_mask</code>: the object's colour and mask as given, nothing calculated. It measures the path
+            alone.
+          </li>
+          <li>
+            <code>normals_inflate</code>: adds surface directions from the mask's shape alone (a rounded surface).
+          </li>
+          <li>
+            <code>normals_model</code>: adds surface directions from a depth model (Depth Anything V2 Small), as the
+            object's surface-direction stage does ahead, but frame by frame.
+          </li>
+          <li>
+            <code>test_frame</code>: a finished test picture with the frame number and the keys held (a "frame" method:
+            the page shows it as it is).
+          </li>
+        </ul>
+        <p>
+          The first three are the choices on the Live object stage. All three send the same colour and mask; they differ
+          in what the page knows about the object's shape, which decides how the light can shade it:
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Live method</th>
+                <th scope="col">Surface directions</th>
+                <th scope="col">Uses a trained model</th>
+                <th scope="col">What you see when the light turns</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">The true mask (<code>given_mask</code>)</th>
+                <td>none</td>
+                <td>no</td>
+                <td>the whole object gets one brightness: no bright side and dark side</td>
+              </tr>
+              <tr>
+                <th scope="row">Surface directions from the mask (<code>normals_inflate</code>)</th>
+                <td>guessed from the outline</td>
+                <td>no</td>
+                <td>
+                  a rounded object: bright on the side facing the light, the same for any object with this outline
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Surface directions from a depth model (<code>normals_model</code>)</th>
+                <td>from the depth a model estimates in the picture</td>
+                <td>yes, Depth Anything V2 Small</td>
+                <td>the object's own shape: a leg in front of the body, a flat side</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          <b>From the mask</b> treats the object as a balloon blown up inside its outline. For every pixel inside the
+          mask it takes the distance to the nearest edge and turns it into a height with a round profile: nothing at the
+          edge, most in the middle. The slope of that height says which way each pixel faces, outward near the edges and
+          towards the camera in the middle. It is arithmetic on the mask alone, run on the GPU only so that it keeps up
+          with the frames; no weights are loaded. It cannot tell a flat sign from a ball with the same outline.
+          <b>From a depth model</b> looks at the object's picture, so it can, at the cost of running the model for every
+          frame. The mask's version is there as the cheap comparison: it shows how much of the shading comes from the
+          model and how much any rounded shape would give.
+        </p>
+        <p>
+          Measured on an NVIDIA L40S, both surface-direction methods hold 30 pictures per second:
+          <code>normals_model</code> 29.9, with the model taking 9.5 ms, the surface directions 8.1 ms and packing 0.5
+          ms (a step of 18.4 ms), then the JPEG 3.2 ms: 21.6 ms of the 33.3 ms a frame lasts.
+          <code>normals_inflate</code> receives 30.0 pictures per second and needs 13.2 ms. Every calculation on the
+          pictures runs on the GPU; the node's processor only packs the JPEG and handles the network. That rule
+          mattered: with the surface directions still computed on the processor, <code>normals_model</code> reached only
+          12.6 pictures per second. A small message takes 4.3 ms there and back from the laptop to the GPU node
+          (median).
+        </p>
 
-<h3>The live methods and their speed</h3>
-<p>A live method is one Python file; there are four today:</p>
-<ul>
-  <li><code>given_mask</code>: the object's colour and mask as given, nothing calculated. It measures the path alone.</li>
-  <li><code>normals_inflate</code>: adds surface directions from the mask's shape alone (a rounded surface).</li>
-  <li><code>normals_model</code>: adds surface directions from a depth model (Depth Anything V2 Small), as the object's
-  surface-direction stage does ahead, but frame by frame.</li>
-  <li><code>test_frame</code>: a finished test picture with the frame number and the keys held (a "frame" method: the page shows
-  it as it is).</li>
-</ul>
-<p>The first three are the choices on the Live object stage. All three send the same colour and mask; they differ in what the
-page knows about the object's shape, which decides how the light can shade it:</p>
-<div class="table-wrap"><table>
-<thead><tr><th scope="col">Live method</th><th scope="col">Surface directions</th><th scope="col">Uses a trained model</th><th scope="col">What you see when the light turns</th></tr></thead>
-<tbody>
-<tr><th scope="row">The true mask (<code>given_mask</code>)</th><td>none</td><td>no</td><td>the whole object gets one brightness: no bright side and dark side</td></tr>
-<tr><th scope="row">Surface directions from the mask (<code>normals_inflate</code>)</th><td>guessed from the outline</td><td>no</td><td>a rounded object: bright on the side facing the light, the same for any object with this outline</td></tr>
-<tr><th scope="row">Surface directions from a depth model (<code>normals_model</code>)</th><td>from the depth a model estimates in the picture</td><td>yes, Depth Anything V2 Small</td><td>the object's own shape: a leg in front of the body, a flat side</td></tr>
-</tbody>
-</table></div>
-<p><b>From the mask</b> treats the object as a balloon blown up inside its outline. For every pixel inside the mask it takes
-the distance to the nearest edge and turns it into a height with a round profile: nothing at the edge, most in the middle.
-The slope of that height says which way each pixel faces, outward near the edges and towards the camera in the middle. It
-is arithmetic on the mask alone, run on the GPU only so that it keeps up with the frames; no weights are loaded. It cannot
-tell a flat sign from a ball with the same outline. <b>From a depth model</b> looks at the object's picture, so it can, at
-the cost of running the model for every frame. The mask's version is there as the cheap comparison: it shows how much of the
-shading comes from the model and how much any rounded shape would give.</p>
-<p>Measured on an NVIDIA L40S, both surface-direction methods hold 30 pictures per second: <code>normals_model</code> 29.9, with
-the model taking 9.5 ms, the surface directions 8.1 ms and packing 0.5 ms (a step of 18.4 ms), then the JPEG 3.2 ms: 21.6 ms of
-the 33.3 ms a frame lasts. <code>normals_inflate</code> receives 30.0 pictures per second and needs 13.2 ms. Every calculation on
-the pictures runs on the GPU; the node's processor only packs the JPEG and handles the network. That rule mattered: with the
-surface directions still computed on the processor, <code>normals_model</code> reached only 12.6 pictures per second. A small
-message takes 4.3 ms there and back from the laptop to the GPU node (median).</p>
+        <h3>What is not built</h3>
+        <ul>
+          <li><b>The background, computed live.</b> Every background stage still runs ahead (assumption 1).</li>
+          <li>
+            <b>A teammate's approach as a "frame" method</b> was not built when this section was written. It is now:
+            <a href="#vjepa">section 9</a>.
+          </li>
+        </ul>
+      </section>
 
-<h3>What is not built</h3>
-<ul>
-  <li><b>The background, computed live.</b> Every background stage still runs ahead (assumption 1).</li>
-  <li><b>A teammate's approach as a "frame" method</b> was not built when this section was written. It is now:
-  <a href="#vjepa">section 9</a>.</li>
-</ul>
-</section>
+      <section id="vjepa">
+        <h2>9. A second real-time approach: V-JEPA makes the whole frame</h2>
+        <p>
+          <b>The contribution in one sentence:</b> the website now runs two different real-time approaches side by side,
+          ours, where the browser composes prepared layers, and a teammate's, where one video model and small trained
+          heads make every finished frame live, and the second one was added as a single method file, without changing
+          the first.
+        </p>
 
-<section id="vjepa">
-<h2>9. A second real-time approach: V-JEPA makes the whole frame</h2>
-<p><b>The contribution in one sentence:</b> the website now runs two different real-time approaches side by side, ours, where
-the browser composes prepared layers, and a teammate's, where one video model and small trained heads make every finished
-frame live, and the second one was added as a single method file, without changing the first.</p>
+        <h3>What the V-JEPA approach does</h3>
+        <p>
+          Guolong built it as a program of its own; here it runs unchanged inside our live program. Nothing about the
+          background is prepared ahead. For every frame:
+        </p>
+        <ol>
+          <li>A frozen video model, <b>V-JEPA 2.1</b> (the small ViT-B version), reads the background frame once.</li>
+          <li>
+            Small trained <b>heads</b> turn its features into what our preparation stages work out ahead: the camera,
+            what hides the object, and the scene's light (the sun and the sky).
+          </li>
+          <li>
+            The object is placed, and <b>DINOv3-B</b>, a second frozen model, reads that rough picture; a shared head
+            gives depth, surface directions and materials.
+          </li>
+          <li>
+            The renderer relights the object, casts its shadow on the ground and blends the final picture, 1280 × 720.
+          </li>
+        </ol>
+        <figure>
+          <img
+            src="article/vjepa-frame.jpg"
+            alt="A street with trees and houses; a small walking figure stands on the road with its shadow"
+            loading="lazy"
+            width="1280"
+            height="720"
+          />
+          <figcaption>
+            <b>One frame made this way</b>, on the laptop: the walker is placed by the estimated camera, relit by the
+            estimated light, and casts a shadow. The street scene and the walker are the approach's own demo clips; its
+            heads were trained on rendered street scenes.
+          </figcaption>
+        </figure>
 
-<h3>What the V-JEPA approach does</h3>
-<p>Guolong built it as a program of its own; here it runs unchanged inside our live program. Nothing about the background is
-prepared ahead. For every frame:</p>
-<ol>
-  <li>A frozen video model, <b>V-JEPA 2.1</b> (the small ViT-B version), reads the background frame once.</li>
-  <li>Small trained <b>heads</b> turn its features into what our preparation stages work out ahead: the camera, what hides
-  the object, and the scene's light (the sun and the sky).</li>
-  <li>The object is placed, and <b>DINOv3-B</b>, a second frozen model, reads that rough picture; a shared head gives depth,
-  surface directions and materials.</li>
-  <li>The renderer relights the object, casts its shadow on the ground and blends the final picture, 1280 × 720.</li>
-</ol>
-<figure><img src="article/vjepa-frame.jpg" alt="A street with trees and houses; a small walking figure stands on the road with its shadow" loading="lazy" width="1280" height="720">
-<figcaption><b>One frame made this way</b>, on the laptop: the walker is placed by the estimated camera, relit by the
-estimated light, and casts a shadow. The street scene and the walker are the approach's own demo clips; its heads were
-trained on rendered street scenes.</figcaption></figure>
+        <p>
+          So the stages of <a href="#stages">section 3</a> have no files here. Camera, hiding, light, shadow, and the
+          depth and surface directions used for relighting are all estimated by the models while the video plays, once
+          per frame, and nothing is saved. Only the cut-out is not: the object still comes with its mask.
+        </p>
 
-<p>So the stages of <a href="#stages">section 3</a> have no files here. Camera, hiding, light, shadow, and the depth and surface
-directions used for relighting are all estimated by the models while the video plays, once per frame, and nothing is saved.
-Only the cut-out is not: the object still comes with its mask.</p>
+        <h3>The two approaches, side by side</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col"></th>
+                <th scope="col">Ours (sections 1 to 8)</th>
+                <th scope="col">V-JEPA (this section)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">The background</th>
+                <td>prepared once, ahead, by a config</td>
+                <td>read live, every frame</td>
+              </tr>
+              <tr>
+                <th scope="row">Who makes the final picture</th>
+                <td>the browser's shader</td>
+                <td>the program on the GPU</td>
+              </tr>
+              <tr>
+                <th scope="row">A key press</th>
+                <td>acts at once in the browser</td>
+                <td>travels to the GPU; the next frame shows it</td>
+              </tr>
+              <tr>
+                <th scope="row">What travels down</th>
+                <td>nothing, or the object's layers</td>
+                <td>the finished frame</td>
+              </tr>
+              <tr>
+                <th scope="row">Models at run time</th>
+                <td>none, or one small one for the object</td>
+                <td>two frozen encoders and several heads</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-<h3>The two approaches, side by side</h3>
-<div class="table-wrap"><table>
-<thead><tr><th scope="col"></th><th scope="col">Ours (sections 1 to 8)</th><th scope="col">V-JEPA (this section)</th></tr></thead>
-<tbody>
-<tr><th scope="row">The background</th><td>prepared once, ahead, by a config</td><td>read live, every frame</td></tr>
-<tr><th scope="row">Who makes the final picture</th><td>the browser's shader</td><td>the program on the GPU</td></tr>
-<tr><th scope="row">A key press</th><td>acts at once in the browser</td><td>travels to the GPU; the next frame shows it</td></tr>
-<tr><th scope="row">What travels down</th><td>nothing, or the object's layers</td><td>the finished frame</td></tr>
-<tr><th scope="row">Models at run time</th><td>none, or one small one for the object</td><td>two frozen encoders and several heads</td></tr>
-</tbody></table></div>
+        <h3>How the platform was shaped to hold both</h3>
+        <p>
+          The two approaches differ in one thing only:
+          <b>where the layers of the picture come from, and who composes them</b>. So the website became four stages
+          that answer exactly that, and the client got two modes.
+        </p>
+        <figure class="diagram">
+          <svg viewBox="0 0 360 470" role="img" aria-labelledby="plat-title">
+            <title id="plat-title">
+              At the top, one session runs either an object method or a frame method. In the middle, one back end relays
+              the stream. At the bottom, the website is in compose mode or in frame mode. Keys and clicks go up through
+              the back end to the session, the same way for both. What comes down differs: an object method's layers
+              reach compose mode, a frame method's whole frames reach frame mode.
+            </title>
+            <g>
+              <rect x="10" y="8" width="340" height="114" rx="8" />
+              <text x="180" y="30">One session: live/server.py</text>
+              <text class="sub" x="180" y="48">on a cluster GPU, or on this machine</text>
+            </g>
+            <g>
+              <rect x="22" y="60" width="153" height="54" rx="8" />
+              <text x="98" y="82">Object method</text>
+              <text class="sub" x="98" y="101">the object's layers</text>
+            </g>
+            <g>
+              <rect x="185" y="60" width="153" height="54" rx="8" />
+              <text x="262" y="82">Frame method</text>
+              <text class="sub" x="262" y="101">V-JEPA: whole frames</text>
+            </g>
+            <line x1="60" y1="126" x2="60" y2="202" marker-end="url(#tip)" />
+            <text class="lab" x="70" y="158">object's layers</text>
+            <line class="aside" x1="180" y1="202" x2="180" y2="126" marker-end="url(#tip-muted)" />
+            <text class="lab" x="188" y="186">keys, clicks</text>
+            <line x1="300" y1="126" x2="300" y2="202" marker-end="url(#tip)" />
+            <text class="lab end" x="290" y="158">whole frames</text>
+            <g>
+              <rect x="10" y="206" width="340" height="58" rx="8" />
+              <text x="180" y="229">One back end: tools/serve.py</text>
+              <text class="sub" x="180" y="249">starts the session and relays its one channel</text>
+            </g>
+            <line x1="60" y1="268" x2="60" y2="344" marker-end="url(#tip)" />
+            <text class="lab" x="70" y="300">object's layers</text>
+            <line class="aside" x1="180" y1="344" x2="180" y2="268" marker-end="url(#tip-muted)" />
+            <text class="lab" x="188" y="328">keys, clicks</text>
+            <line x1="300" y1="268" x2="300" y2="344" marker-end="url(#tip)" />
+            <text class="lab end" x="290" y="300">whole frames</text>
+            <g>
+              <rect x="10" y="348" width="340" height="114" rx="8" />
+              <text x="180" y="432">The website, in the browser</text>
+              <text class="sub" x="180" y="450">shows what the back end says; decides nothing</text>
+            </g>
+            <g>
+              <rect x="22" y="356" width="153" height="54" rx="8" />
+              <text x="98" y="378">Compose mode</text>
+              <text class="sub" x="98" y="397">the shader composes</text>
+            </g>
+            <g>
+              <rect x="185" y="356" width="153" height="54" rx="8" />
+              <text x="262" y="378">Frame mode</text>
+              <text class="sub" x="262" y="397">only shows them</text>
+            </g>
+          </svg>
+          <figcaption>
+            As in section 8, pictures come down and keys and clicks go up. The session, the back end and the channel are
+            shared; only what comes down differs: the object's layers for the shader to compose, or whole frames to
+            show.
+          </figcaption>
+        </figure>
+        <ul class="spaced">
+          <li>
+            <b>Four stages.</b> Ground truth (Blender's exact data), Prepared (a config's run; the background's config
+            and the object's may differ), Live object (a method streams the object, the browser composes) and Live
+            frames (a method makes the whole frame). The first three use the shader of section 3; the fourth only shows
+            pictures.
+          </li>
+          <li>
+            <b>A back end the client depends on.</b> It answers what is on the disk, where a session can run, and what
+            state the session and each method are in. The page never guesses: a method whose model files are missing is
+            listed as such, with the file names.
+          </li>
+          <li>
+            <b>A session started from the website</b>, on the cluster with each person's own login or on the machine
+            itself. The command of section 8 still works; a Connections page now does the same with a button.
+          </li>
+          <li>
+            <b>One method contract with four small additions.</b> A method may say what it is missing
+            (<code>check</code>), what the user may pick (<code>choices</code>: here the scene and the foreground
+            actor), take events besides keys (<code>event</code>: a click to place the object, a size step), and be told
+            when the stream ends (<code>close</code>). With these, the V-JEPA approach is one file,
+            <code>live/methods/vjepa_compositor.py</code>, that starts the teammate's renderer and passes input down and
+            frames up.
+          </li>
+          <li>
+            <b>One set-up command.</b> <code>tools/setup.py</code> fetches a starter set (four backgrounds, three
+            objects, every config's run of them, and the V-JEPA approach's models), checks every file against its
+            checksum and reports what is ready.
+          </li>
+        </ul>
 
-<h3>How the platform was shaped to hold both</h3>
-<p>The two approaches differ in one thing only: <b>where the layers of the picture come from, and who composes them</b>. So the
-website became four stages that answer exactly that, and the client got two modes.</p>
-<figure class="diagram">
-<svg viewBox="0 0 360 470" role="img" aria-labelledby="plat-title">
-  <title id="plat-title">At the top, one session runs either an object method or a frame method. In the middle, one back end
-  relays the stream. At the bottom, the website is in compose mode or in frame mode. Keys and clicks go up through the back
-  end to the session, the same way for both. What comes down differs: an object method's layers reach compose mode, a frame
-  method's whole frames reach frame mode.</title>
-  <g><rect x="10" y="8" width="340" height="114" rx="8"/>
-    <text x="180" y="30">One session: live/server.py</text>
-    <text class="sub" x="180" y="48">on a cluster GPU, or on this machine</text></g>
-  <g><rect x="22" y="60" width="153" height="54" rx="8"/>
-    <text x="98" y="82">Object method</text>
-    <text class="sub" x="98" y="101">the object's layers</text></g>
-  <g><rect x="185" y="60" width="153" height="54" rx="8"/>
-    <text x="262" y="82">Frame method</text>
-    <text class="sub" x="262" y="101">V-JEPA: whole frames</text></g>
-  <line x1="60" y1="126" x2="60" y2="202" marker-end="url(#tip)"/>
-  <text class="lab" x="70" y="158">object's layers</text>
-  <line class="aside" x1="180" y1="202" x2="180" y2="126" marker-end="url(#tip-muted)"/>
-  <text class="lab" x="188" y="186">keys, clicks</text>
-  <line x1="300" y1="126" x2="300" y2="202" marker-end="url(#tip)"/>
-  <text class="lab end" x="290" y="158">whole frames</text>
-  <g><rect x="10" y="206" width="340" height="58" rx="8"/>
-    <text x="180" y="229">One back end: tools/serve.py</text>
-    <text class="sub" x="180" y="249">starts the session and relays its one channel</text></g>
-  <line x1="60" y1="268" x2="60" y2="344" marker-end="url(#tip)"/>
-  <text class="lab" x="70" y="300">object's layers</text>
-  <line class="aside" x1="180" y1="344" x2="180" y2="268" marker-end="url(#tip-muted)"/>
-  <text class="lab" x="188" y="328">keys, clicks</text>
-  <line x1="300" y1="268" x2="300" y2="344" marker-end="url(#tip)"/>
-  <text class="lab end" x="290" y="300">whole frames</text>
-  <g><rect x="10" y="348" width="340" height="114" rx="8"/>
-    <text x="180" y="432">The website, in the browser</text>
-    <text class="sub" x="180" y="450">shows what the back end says; decides nothing</text></g>
-  <g><rect x="22" y="356" width="153" height="54" rx="8"/>
-    <text x="98" y="378">Compose mode</text>
-    <text class="sub" x="98" y="397">the shader composes</text></g>
-  <g><rect x="185" y="356" width="153" height="54" rx="8"/>
-    <text x="262" y="378">Frame mode</text>
-    <text class="sub" x="262" y="397">only shows them</text></g>
-</svg>
-<figcaption>As in section 8, pictures come down and keys and clicks go up. The session, the back end and the channel are
-shared; only what comes down differs: the object's layers for the shader to compose, or whole frames to show.</figcaption></figure>
-<ul class="spaced">
-  <li><b>Four stages.</b> Ground truth (Blender's exact data), Prepared (a config's run; the background's config and the
-  object's may differ), Live object (a method streams the object, the browser composes) and Live frames (a method makes the
-  whole frame). The first three use the shader of section 3; the fourth only shows pictures.</li>
-  <li><b>A back end the client depends on.</b> It answers what is on the disk, where a session can run, and what state the
-  session and each method are in. The page never guesses: a method whose model files are missing is listed as such, with
-  the file names.</li>
-  <li><b>A session started from the website</b>, on the cluster with each person's own login or on the machine itself. The
-  command of section 8 still works; a Connections page now does the same with a button.</li>
-  <li><b>One method contract with four small additions.</b> A method may say what it is missing (<code>check</code>), what
-  the user may pick (<code>choices</code>: here the scene and the foreground actor), take events besides keys
-  (<code>event</code>: a click to place the object, a size step), and be told when the stream ends (<code>close</code>).
-  With these, the V-JEPA approach is one file, <code>live/methods/vjepa_compositor.py</code>, that starts the teammate's
-  renderer and passes input down and frames up.</li>
-  <li><b>One set-up command.</b> <code>tools/setup.py</code> fetches a starter set (four backgrounds, three objects, every
-  config's run of them, and the V-JEPA approach's models), checks every file against its checksum and reports what is ready.</li>
-</ul>
+        <h3>What we know and what we do not</h3>
+        <ul>
+          <li>
+            <b>It runs end to end from the website</b>: picking the scene and the actor, walking with the keys, placing
+            with a click. This was checked in a clean copy of the project set up only from the starter set.
+          </li>
+          <li>
+            <b>Its speed on a GPU is not measured by us yet.</b> On the laptop's processor a frame takes a few seconds,
+            so there it shows that the path works, not that it is live. The approach is built for a GPU; the cluster run
+            is still to be done.
+          </li>
+          <li>
+            <b>It plays its own scenes.</b> Our park and lawn are not offered in this stage yet: its heads were trained
+            on street scenes, and used as a preparation method on our clips its camera head put the horizon too high (5
+            to 67 px), although its focal length was the best of our configs.
+          </li>
+          <li>
+            <b>The object's place belongs to the method here</b>, not to the browser as in our approach, so a key press
+            is only seen in the next frame that arrives.
+          </li>
+        </ul>
+      </section>
 
-<h3>What we know and what we do not</h3>
-<ul>
-  <li><b>It runs end to end from the website</b>: picking the scene and the actor, walking with the keys, placing with a
-  click. This was checked in a clean copy of the project set up only from the starter set.</li>
-  <li><b>Its speed on a GPU is not measured by us yet.</b> On the laptop's processor a frame takes a few seconds, so there it
-  shows that the path works, not that it is live. The approach is built for a GPU; the cluster run is still to be done.</li>
-  <li><b>It plays its own scenes.</b> Our park and lawn are not offered in this stage yet: its heads were trained on street
-  scenes, and used as a preparation method on our clips its camera head put the horizon too high (5 to 67 px), although
-  its focal length was the best of our configs.</li>
-  <li><b>The object's place belongs to the method here</b>, not to the browser as in our approach, so a key press is only
-  seen in the next frame that arrives.</li>
-</ul>
-</section>
-
-<section class="section" id="credits">
-<h2>Models and tools</h2>
-<p class="small muted">Models: <a href="https://github.com/ZhengPeng7/BiRefNet">BiRefNet</a> (<a href="https://arxiv.org/abs/2401.03407">paper</a>),
-<a href="https://github.com/apple/ml-depth-pro">Apple Depth Pro</a> (<a href="https://arxiv.org/abs/2410.02073">paper</a>),
-<a href="https://github.com/apple-aiml-research/ml-depth-pro-2">Apple Depth Pro 2</a>,
-<a href="https://github.com/DepthAnything/Depth-Anything-V2">Depth Anything V2</a> (<a href="https://arxiv.org/abs/2406.09414">paper</a>),
-<a href="https://github.com/microsoft/MoGe">MoGe-2</a> (<a href="https://arxiv.org/abs/2507.02546">paper</a>),
-<a href="https://github.com/cvg/GeoCalib">GeoCalib</a> (<a href="https://arxiv.org/abs/2409.06704">paper</a>),
-<a href="https://github.com/facebookresearch/vjepa2">V-JEPA 2</a>, <a href="https://github.com/facebookresearch/dinov3">DINOv3</a>.
-Tools: <a href="https://www.blender.org/">Blender</a>, <a href="https://www.khronos.org/webgl/">WebGL 2</a>,
-<a href="https://onnxruntime.ai/">ONNX Runtime</a> (runs BiRefNet), <a href="https://pytorch.org/">PyTorch</a> (runs the depth
-models), <a href="https://ffmpeg.org/">FFmpeg</a>. Some of the model weights are for non-commercial or research use only; the licences are
-listed in the repository's <code>prep/README.md</code>.</p>
-</section>
-</main>
-</body>
+      <section class="section" id="credits">
+        <h2>Models and tools</h2>
+        <p class="small muted">
+          Models: <a href="https://github.com/ZhengPeng7/BiRefNet">BiRefNet</a> (<a
+            href="https://arxiv.org/abs/2401.03407"
+            >paper</a
+          >), <a href="https://github.com/apple/ml-depth-pro">Apple Depth Pro</a> (<a
+            href="https://arxiv.org/abs/2410.02073"
+            >paper</a
+          >), <a href="https://github.com/apple-aiml-research/ml-depth-pro-2">Apple Depth Pro 2</a>,
+          <a href="https://github.com/DepthAnything/Depth-Anything-V2">Depth Anything V2</a> (<a
+            href="https://arxiv.org/abs/2406.09414"
+            >paper</a
+          >), <a href="https://github.com/microsoft/MoGe">MoGe-2</a> (<a href="https://arxiv.org/abs/2507.02546"
+            >paper</a
+          >), <a href="https://github.com/cvg/GeoCalib">GeoCalib</a> (<a href="https://arxiv.org/abs/2409.06704"
+            >paper</a
+          >), <a href="https://github.com/facebookresearch/vjepa2">V-JEPA 2</a>,
+          <a href="https://github.com/facebookresearch/dinov3">DINOv3</a>. Tools:
+          <a href="https://www.blender.org/">Blender</a>, <a href="https://www.khronos.org/webgl/">WebGL 2</a>,
+          <a href="https://onnxruntime.ai/">ONNX Runtime</a> (runs BiRefNet),
+          <a href="https://pytorch.org/">PyTorch</a> (runs the depth models), <a href="https://ffmpeg.org/">FFmpeg</a>.
+          Some of the model weights are for non-commercial or research use only; the licences are listed in the
+          repository's <code>prep/README.md</code>.
+        </p>
+      </section>
+    </main>
+  </body>
 </html>

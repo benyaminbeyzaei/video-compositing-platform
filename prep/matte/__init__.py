@@ -18,23 +18,42 @@ from make_sheet import make_sheet
 
 def read_video(video):
     """All frames as an N x H x W x 3 uint8 array."""
-    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
-                          "-of", "csv=p=0", video], check=True, capture_output=True, text=True).stdout
+    out = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=p=0",
+            video,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
     w, h = map(int, out.split(",")[:2])
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                         check=True, capture_output=True).stdout
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", video, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+        check=True,
+        capture_output=True,
+    ).stdout
     return np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
 
 
 def foreground(frames, a):
     """Object colour without the old backdrop colour mixed into the edge pixels (pymatting), cropped to the mask."""
     from pymatting import estimate_foreground_ml
+
     out = frames.copy()
     for t in range(len(a)):
         ys, xs = np.nonzero(a[t] > 0)
         if not len(ys):
             continue
-        sl = np.s_[max(ys.min() - 8, 0):ys.max() + 9, max(xs.min() - 8, 0):xs.max() + 9]
+        sl = np.s_[max(ys.min() - 8, 0) : ys.max() + 9, max(xs.min() - 8, 0) : xs.max() + 9]
         fg = estimate_foreground_ml(frames[t][sl] / 255.0, a[t][sl].astype(np.float64))
         out[t][sl] = np.clip(fg * 255 + 0.5, 0, 255).astype(np.uint8)
     return out
@@ -69,17 +88,24 @@ def write(inputs, out, params, method, alpha):
     Image.fromarray(sheet).save(os.path.join(out, "object_sheet.png"))
     foot, height_px = foot_and_height(a8 / 255.0)
     height = params.get("height") or 1.0
-    record = {"source": os.path.basename(inputs["video"]), "method": method,
-              "loop": len(tiles), "object_height": height, "height_source": "given" if params.get("height") else "default",
-              "tile": {"size": int(frames.shape[1]), "foot": foot, "px_per_m": height_px / height},
-              "object_sheet": layout}
+    record = {
+        "source": os.path.basename(inputs["video"]),
+        "method": method,
+        "loop": len(tiles),
+        "object_height": height,
+        "height_source": "given" if params.get("height") else "default",
+        "tile": {"size": int(frames.shape[1]), "foot": foot, "px_per_m": height_px / height},
+        "object_sheet": layout,
+    }
     with open(os.path.join(out, "matte.json"), "w") as fh:
         json.dump(record, fh, indent=2)
     print(json.dumps({"out": out, "foot": foot, "height_px": height_px, "frames": len(tiles)}))
 
 
 def check(folder):
-    m = read_json(folder, "matte.json", ["source", "method", "loop", "object_height", "height_source", "tile", "object_sheet"])
+    m = read_json(
+        folder, "matte.json", ["source", "method", "loop", "object_height", "height_source", "tile", "object_sheet"]
+    )
     where, size, layout = f"{folder}/matte.json", m["tile"]["size"], m["object_sheet"]
     within(where, "object_height", m["object_height"], 1e-3, 1e3)
     within(where, "tile.px_per_m", m["tile"]["px_per_m"], 1e-3, 1e6)

@@ -19,6 +19,7 @@ pressed.
 Smooth path: instead of keys, the ground position follows a curve, given in metres from
 the start (X to the right, Y away from the camera). See parse_path for the curves.
 """
+
 import argparse
 import math
 import time
@@ -33,7 +34,7 @@ from .video import Reader, Writer, terminal_kept, write_png  # noqa: F401
 
 
 def parse_keys(script):
-    """"d:1,wd:0.5,idle:1" -> [("d", 1.0), ("dw", 0.5), ("", 1.0)]"""
+    """ "d:1,wd:0.5,idle:1" -> [("d", 1.0), ("dw", 0.5), ("", 1.0)]"""
     parts = []
     for part in script.split(","):
         part = part.strip()
@@ -41,7 +42,7 @@ def parse_keys(script):
             continue
         keys, _, sec = part.partition(":")
         keys = "" if keys.strip().lower() in ("idle", "-", "") else "".join(sorted(set(keys.strip().lower())))
-        G.key_direction(keys)                       # rejects anything but w a s d
+        G.key_direction(keys)  # rejects anything but w a s d
         seconds = float(sec)
         if seconds < 0:
             raise ValueError("negative duration in key script: %r" % part)
@@ -74,9 +75,14 @@ def _spline(points, loop):
             p0, p1, p2, p3 = pts[(i - 1) % n], pts[i], pts[i + 1], pts[(i + 2) % n]
         else:
             p0, p1, p2, p3 = pts[max(i - 1, 0)], pts[i], pts[i + 1], pts[min(i + 2, n)]
-        q = 0.5 * ((2.0 * p1) + (p2 - p0) * f + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * f * f
-                   + (3.0 * p1 - p0 - 3.0 * p2 + p3) * f ** 3)
+        q = 0.5 * (
+            (2.0 * p1)
+            + (p2 - p0) * f
+            + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * f * f
+            + (3.0 * p1 - p0 - 3.0 * p2 + p3) * f**3
+        )
         return float(q[0]), float(q[1])
+
     return at
 
 
@@ -182,12 +188,35 @@ class _Clock:
             out = fn(*args)
             self.lap(stage)
             return out
+
         return timed
 
 
-def render(bg, obj, out, keys=None, cam="cam1", obj_cam=None, start=None, size=None, seconds=None,
-           speed=1.5, device="cpu", soft=True, min_scale=0.05, max_scale=4.0, rescale=True, path=None, trail=None,
-           trail_every=0.75, numbers="head", occlusion="head", log=print, *, recorded_poses=False):
+def render(
+    bg,
+    obj,
+    out,
+    keys=None,
+    cam="cam1",
+    obj_cam=None,
+    start=None,
+    size=None,
+    seconds=None,
+    speed=1.5,
+    device="cpu",
+    soft=True,
+    min_scale=0.05,
+    max_scale=4.0,
+    rescale=True,
+    path=None,
+    trail=None,
+    trail_every=0.75,
+    numbers="head",
+    occlusion="head",
+    log=print,
+    *,
+    recorded_poses=False,
+):
     """Run the scripted composite and write it to `out`. Returns a summary dict.
 
     numbers, occlusion  as for scene.Scene: the trained heads unless a comparison or a
@@ -216,9 +245,22 @@ def render(bg, obj, out, keys=None, cam="cam1", obj_cam=None, start=None, size=N
     t_begin = time.perf_counter()
     if (keys is None) == (path is None):
         raise ValueError("give either a key script or a path")
-    scene = Scene(bg, obj, cam=cam, obj_cam=obj_cam, start=start, size=size, min_scale=min_scale,
-                  max_scale=max_scale, rescale=rescale, soft=soft, device=device, numbers=numbers, occlusion=occlusion,
-                  recorded_poses=recorded_poses)
+    scene = Scene(
+        bg,
+        obj,
+        cam=cam,
+        obj_cam=obj_cam,
+        start=start,
+        size=size,
+        min_scale=min_scale,
+        max_scale=max_scale,
+        rescale=rescale,
+        soft=soft,
+        device=device,
+        numbers=numbers,
+        occlusion=occlusion,
+        recorded_poses=recorded_poses,
+    )
     bg_t, H, W, cam_bg, path_b, y_range = scene.bg, scene.H, scene.W, scene.camera, scene.path_b, scene.y_range
     start, size, clip_info = scene.start, scene.size, scene.clip_info
     follow = None
@@ -259,8 +301,12 @@ def render(bg, obj, out, keys=None, cam="cam1", obj_cam=None, start=None, size=N
             C = scene.matrix(state.X, state.Y, frame=n, canvas=canvas)
             clock.lap("matrix")
             placed_canvas = canvas if C is not None else None
-            frame, info = O.composite(back, placed_canvas, C,
-                                      occlusion=clock.within(scene.hidden_by(back, placed_canvas, C), "overlay", "occlusion"))
+            frame, info = O.composite(
+                back,
+                placed_canvas,
+                C,
+                occlusion=clock.within(scene.hidden_by(back, placed_canvas, C), "overlay", "occlusion"),
+            )
             clock.lap("overlay")
             frame_np = frame.cpu().numpy()
             clock.lap("download")
@@ -292,7 +338,7 @@ def render(bg, obj, out, keys=None, cam="cam1", obj_cam=None, start=None, size=N
         for u, v, _ in trail_track:
             x, y = int(round(u)), int(round(v))
             if 1 <= x < W - 1 and 1 <= y < H - 1:
-                trail_bg[y - 1:y + 2, x - 1:x + 2] = dot
+                trail_bg[y - 1 : y + 2, x - 1 : x + 2] = dot
         for canvas, C in trail_marks:
             trail_bg, _ = O.composite(trail_bg, canvas, C, occlusion=scene.hidden_by(trail_first, canvas, C))
         write_png(trail, trail_bg.cpu().numpy())
@@ -300,70 +346,158 @@ def render(bg, obj, out, keys=None, cam="cam1", obj_cam=None, start=None, size=N
     laps = {k: np.array(v) for k, v in clock.laps.items()}
     own = sum(laps[k] for k in ("upload", "canvas", "matrix", "overlay", "occlusion", "download"))
     whole = sum(laps[k] for k in STAGES)
-    summary = dict(out=out, frames=n_out, size=(W, H), start=tuple(float(x) for x in start), start_scale=float(size),
-                   scale_min=float(min(scales)) if scales else None, scale_max=float(max(scales)) if scales else None,
-                   magnified_frames=int(magnified), frames_without_object=int(missing),
-                   ms_median=float(np.median(own)), ms_p95=float(np.percentile(own, 95)), track=track,
-                   stages={k: (float(np.median(v)), float(np.percentile(v, 95))) for k, v in laps.items()},
-                   frame_ms=(float(np.median(whole)), float(np.percentile(whole, 95)), float(whole.max())),
-                   fps=float(n_out / loop_s), slow_frames=[int(i) for i in np.nonzero(whole > 1000.0 / bg_t.fps)[0]],
-                   clip_pass_s=float(scene.clip_pass_s), loop_s=float(loop_s), total_s=float(time.perf_counter() - t_begin),
-                   v0=cam_bg.v0, f=cam_bg.f, h=cam_bg.h, numbers=scene.numbers, **clip_info)
+    summary = dict(
+        out=out,
+        frames=n_out,
+        size=(W, H),
+        start=tuple(float(x) for x in start),
+        start_scale=float(size),
+        scale_min=float(min(scales)) if scales else None,
+        scale_max=float(max(scales)) if scales else None,
+        magnified_frames=int(magnified),
+        frames_without_object=int(missing),
+        ms_median=float(np.median(own)),
+        ms_p95=float(np.percentile(own, 95)),
+        track=track,
+        stages={k: (float(np.median(v)), float(np.percentile(v, 95))) for k, v in laps.items()},
+        frame_ms=(float(np.median(whole)), float(np.percentile(whole, 95)), float(whole.max())),
+        fps=float(n_out / loop_s),
+        slow_frames=[int(i) for i in np.nonzero(whole > 1000.0 / bg_t.fps)[0]],
+        clip_pass_s=float(scene.clip_pass_s),
+        loop_s=float(loop_s),
+        total_s=float(time.perf_counter() - t_begin),
+        v0=cam_bg.v0,
+        f=cam_bg.f,
+        h=cam_bg.h,
+        numbers=scene.numbers,
+        **clip_info,
+    )
     if scene.occluder is not None:
-        summary["hidden"] = scene.occluder.hidden_shares()[:n_out]   # step 3: share of the object hidden, per frame
+        summary["hidden"] = scene.occluder.hidden_shares()[:n_out]  # step 3: share of the object hidden, per frame
     if recorded_poses:
         summary.update(camera_motion="recorded background poses and intrinsics", world_track=world_track)
     if magnified:
-        log("note: the object is shown above its native size in %d of %d frames (up to %.2f x); detail cannot be added"
-            % (magnified, n_out, summary["scale_max"]))
+        log(
+            "note: the object is shown above its native size in %d of %d frames (up to %.2f x); detail cannot be added"
+            % (magnified, n_out, summary["scale_max"])
+        )
     return summary
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Scripted run of steps 1 (path B), 3 and 4 on stored takes, with the trained heads.")
+    ap = argparse.ArgumentParser(
+        description="Scripted run of steps 1 (path B), 3 and 4 on stored takes, with the trained heads."
+    )
     ap.add_argument("--bg", required=True, help="take whose background clip is used")
     ap.add_argument("--obj", required=True, help="take whose object clip is inserted")
     ap.add_argument("--out", required=True)
     mover = ap.add_mutually_exclusive_group(required=True)
     mover.add_argument("--keys", help='key script, for example "d:1.5,w:2,a:3,s:2"')
-    mover.add_argument("--path", help='smooth path on the ground, for example "circle:r=1.8,T=10", '
-                                      '"eight:a=2.5,b=1.2,T=10", "wave:a=1.5,d=4,T=10,n=2" or "spline:T=10,p=2:1,p=3:4"')
+    mover.add_argument(
+        "--path",
+        help='smooth path on the ground, for example "circle:r=1.8,T=10", '
+        '"eight:a=2.5,b=1.2,T=10", "wave:a=1.5,d=4,T=10,n=2" or "spline:T=10,p=2:1,p=3:4"',
+    )
     ap.add_argument("--trail", default=None, help="also write a PNG with the foot's track and the object at intervals")
-    ap.add_argument("--trail-every", type=float, default=0.75, help="seconds between the objects shown in the trail image")
+    ap.add_argument(
+        "--trail-every", type=float, default=0.75, help="seconds between the objects shown in the trail image"
+    )
     ap.add_argument("--cam", default="cam1")
     ap.add_argument("--obj-cam", default=None)
-    ap.add_argument("--start", default=None, help="u,v: start pixel of the foot (default: where the background take's own object stood)")
-    ap.add_argument("--size", type=float, default=None, help="start size in output pixels per object pixel (default: real size, from labels)")
+    ap.add_argument(
+        "--start",
+        default=None,
+        help="u,v: start pixel of the foot (default: where the background take's own object stood)",
+    )
+    ap.add_argument(
+        "--size",
+        type=float,
+        default=None,
+        help="start size in output pixels per object pixel (default: real size, from labels)",
+    )
     ap.add_argument("--seconds", type=float, default=None)
     ap.add_argument("--speed", type=float, default=1.5, help="metres per second")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    ap.add_argument("--recorded-poses", action="store_true", help="reproject the foreground with the recorded background camera track")
+    ap.add_argument(
+        "--recorded-poses",
+        action="store_true",
+        help="reproject the foreground with the recorded background camera track",
+    )
     ap.add_argument("--hard", action="store_true", help="binary alpha, no edge cleaning")
-    ap.add_argument("--rescale", action=argparse.BooleanOptionalAction, default=True,
-                    help="rescale each object frame by the height of its mask, so that the object's own size change "
-                         "in its clip does not show (default: on; --no-rescale leaves the clip as it is)")
+    ap.add_argument(
+        "--rescale",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="rescale each object frame by the height of its mask, so that the object's own size change "
+        "in its clip does not show (default: on; --no-rescale leaves the clip as it is)",
+    )
     a = ap.parse_args(argv)
     start = tuple(float(x) for x in a.start.split(",")) if a.start else None
-    s = render(a.bg, a.obj, a.out, a.keys, cam=a.cam, obj_cam=a.obj_cam, start=start, size=a.size,
-               seconds=a.seconds, speed=a.speed, device=a.device, soft=not a.hard, rescale=a.rescale, path=a.path,
-               trail=a.trail, trail_every=a.trail_every, recorded_poses=a.recorded_poses)
-    print("%s: %d frames at %dx%d | start pixel (%.1f, %.1f), start size %.3f | size on screen %.3f to %.3f of native"
-          % (s["out"], s["frames"], s["size"][0], s["size"][1], s["start"][0], s["start"][1], s["start_scale"],
-             s["scale_min"] or 0.0, s["scale_max"] or 0.0))
+    s = render(
+        a.bg,
+        a.obj,
+        a.out,
+        a.keys,
+        cam=a.cam,
+        obj_cam=a.obj_cam,
+        start=start,
+        size=a.size,
+        seconds=a.seconds,
+        speed=a.speed,
+        device=a.device,
+        soft=not a.hard,
+        rescale=a.rescale,
+        path=a.path,
+        trail=a.trail,
+        trail_every=a.trail_every,
+        recorded_poses=a.recorded_poses,
+    )
+    print(
+        "%s: %d frames at %dx%d | start pixel (%.1f, %.1f), start size %.3f | size on screen %.3f to %.3f of native"
+        % (
+            s["out"],
+            s["frames"],
+            s["size"][0],
+            s["size"][1],
+            s["start"][0],
+            s["start"][1],
+            s["start_scale"],
+            s["scale_min"] or 0.0,
+            s["scale_max"] or 0.0,
+        )
+    )
     if a.recorded_poses:
         print("World placement uses the learned ground plane and the recorded background camera track.")
-    print("time per frame on %s, median (95th percentile) in ms: %s" % (
-        a.device, ", ".join("%s %.2f (%.2f)" % (k, s["stages"][k][0], s["stages"][k][1]) for k in STAGES)))
-    print("compositor's own share (upload to download) %.2f ms (%.2f); whole frame with decoding and encoding %.2f ms (%.2f) | "
-          "pass over the object clip %.2f s, frame loop %.2f s, whole run %.2f s"
-          % (s["ms_median"], s["ms_p95"], s["frame_ms"][0], s["frame_ms"][1], s["clip_pass_s"], s["loop_s"], s["total_s"]))
-    print("%.0f frames per second over the loop | slowest frame %.1f ms | frames over the %.1f ms a frame lasts: %d%s"
-          % (s["fps"], s["frame_ms"][2], 1000.0 / 30.0, len(s["slow_frames"]),
-             (" (frame %s)" % ", ".join(str(i) for i in s["slow_frames"][:8])) if s["slow_frames"] else ""))
+    print(
+        "time per frame on %s, median (95th percentile) in ms: %s"
+        % (a.device, ", ".join("%s %.2f (%.2f)" % (k, s["stages"][k][0], s["stages"][k][1]) for k in STAGES))
+    )
+    print(
+        "compositor's own share (upload to download) %.2f ms (%.2f); whole frame with decoding and encoding %.2f ms (%.2f) | "
+        "pass over the object clip %.2f s, frame loop %.2f s, whole run %.2f s"
+        % (s["ms_median"], s["ms_p95"], s["frame_ms"][0], s["frame_ms"][1], s["clip_pass_s"], s["loop_s"], s["total_s"])
+    )
+    print(
+        "%.0f frames per second over the loop | slowest frame %.1f ms | frames over the %.1f ms a frame lasts: %d%s"
+        % (
+            s["fps"],
+            s["frame_ms"][2],
+            1000.0 / 30.0,
+            len(s["slow_frames"]),
+            (" (frame %s)" % ", ".join(str(i) for i in s["slow_frames"][:8])) if s["slow_frames"] else "",
+        )
+    )
     if s["rescale"]:
-        print("rescale on: the object's own size change in its clip (largest over smallest: %.2f) is taken out by the height "
-              "of its mask (%s)" % (s["clip_size_change"], "rigid object, turns kept sharp" if s["mode"] == "keep"
-                                     else "outline changes with every step, steps averaged"))
+        print(
+            "rescale on: the object's own size change in its clip (largest over smallest: %.2f) is taken out by the height "
+            "of its mask (%s)"
+            % (
+                s["clip_size_change"],
+                "rigid object, turns kept sharp"
+                if s["mode"] == "keep"
+                else "outline changes with every step, steps averaged",
+            )
+        )
     else:
         print("rescale off: the object keeps whatever size change it has in its own clip")
 

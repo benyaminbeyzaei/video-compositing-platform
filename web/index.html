@@ -1,39 +1,113 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<link rel="icon" href="data:,">
-<title>Video compositing</title>
-<style>
-  body { margin: 0; background: #111; color: #eee; font: 14px monospace; }
-  #wrap { position: relative; width: 1280px; }
-  canvas { display: block; }
-  #overlay { position: absolute; top: 8px; left: 8px; background: #000a; padding: 4px 8px; white-space: pre; }
-  #bench, #controls { margin: 8px; }
-  #bench textarea { width: 1260px; height: 120px; }
-  #help, #save { margin: 8px; width: 1260px; }
-  #save textarea { width: 1260px; height: 60px; }
-  #sun { position: absolute; right: 8px; bottom: 8px; width: 48px; height: 48px; border: 1px solid #fff8; border-radius: 50%; }
-  #sun span { position: absolute; left: 20px; top: 20px; width: 8px; height: 8px; border-radius: 50%; background: #fd4; }
-  #sun.turned { border-color: #fd4; }
-  .warn { color: #f66; font-weight: bold; }
-  /* ?embed=1 (the studio client in app/): the picture alone, as wide as the frame */
-  body.embed { background: #000; overflow: hidden; }
-  body.embed #wrap { width: 100%; }
-  body.embed canvas { width: 100%; height: auto; }
-  body.embed #overlay, body.embed #sun, body.embed #controls, body.embed #help, body.embed #save { display: none; }
-</style>
-</head>
-<body>
-<div id="wrap">
-  <canvas id="view" width="1280" height="720"></canvas>
-  <div id="overlay" hidden></div>
-  <div id="sun" title="light seen from above; keys ; ' 9 0 turn it, L resets"><span></span></div>
-</div>
-<div id="controls">object <select id="obj"></select> background <select id="bg"></select> (keys O and B: next)</div>
-<div id="help"></div>
-<div id="save" hidden><p></p><textarea readonly></textarea><button>copy</button></div>
-<div id="bench" hidden></div>
-<script type="module" src="main.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <title>Video compositing</title>
+    <style>
+      body {
+        margin: 0;
+        background: #111;
+        color: #eee;
+        font: 14px monospace;
+      }
+      #wrap {
+        position: relative;
+        width: 1280px;
+      }
+      canvas {
+        display: block;
+      }
+      #overlay {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        background: #000a;
+        padding: 4px 8px;
+        white-space: pre;
+      }
+      #bench,
+      #controls {
+        margin: 8px;
+      }
+      #bench textarea {
+        width: 1260px;
+        height: 120px;
+      }
+      #help,
+      #save {
+        margin: 8px;
+        width: 1260px;
+      }
+      #save textarea {
+        width: 1260px;
+        height: 60px;
+      }
+      #sun {
+        position: absolute;
+        right: 8px;
+        bottom: 8px;
+        width: 48px;
+        height: 48px;
+        border: 1px solid #fff8;
+        border-radius: 50%;
+      }
+      #sun span {
+        position: absolute;
+        left: 20px;
+        top: 20px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #fd4;
+      }
+      #sun.turned {
+        border-color: #fd4;
+      }
+      .warn {
+        color: #f66;
+        font-weight: bold;
+      }
+      /* ?embed=1 (the studio client in app/): the picture alone, as wide as the frame */
+      body.embed {
+        background: #000;
+        overflow: hidden;
+      }
+      body.embed #wrap {
+        width: 100%;
+      }
+      body.embed canvas {
+        width: 100%;
+        height: auto;
+      }
+      body.embed #overlay,
+      body.embed #sun,
+      body.embed #controls,
+      body.embed #help,
+      body.embed #save {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wrap">
+      <canvas id="view" width="1280" height="720"></canvas>
+      <div id="overlay" hidden></div>
+      <div id="sun" title="light seen from above; keys ; ' 9 0 turn it, L resets"><span></span></div>
+    </div>
+    <div id="controls">
+      object
+      <select id="obj"></select>
+      background
+      <select id="bg"></select>
+      (keys O and B: next)
+    </div>
+    <div id="help"></div>
+    <div id="save" hidden>
+      <p></p>
+      <textarea readonly></textarea><button>copy</button>
+    </div>
+    <div id="bench" hidden></div>
+    <script type="module" src="main.js"></script>
+  </body>
 </html>

@@ -8,6 +8,7 @@ step 1 uses the learned ground plane as a fixed reference and reprojects placeme
 through the frame's camera. Comparisons and tests can also pass a ground camera or
 switch occlusion off.
 """
+
 import time
 
 import numpy as np
@@ -74,9 +75,23 @@ class Scene:
     two takes; give start and size to run on the two videos alone.
     """
 
-    def __init__(self, bg, obj, cam="cam1", obj_cam=None, start=None, size=None, min_scale=0.05,
-                 max_scale=4.0, rescale=True, soft=True, device="cpu", numbers="head", occlusion="head",
-                 recorded_poses=False):
+    def __init__(
+        self,
+        bg,
+        obj,
+        cam="cam1",
+        obj_cam=None,
+        start=None,
+        size=None,
+        min_scale=0.05,
+        max_scale=4.0,
+        rescale=True,
+        soft=True,
+        device="cpu",
+        numbers="head",
+        occlusion="head",
+        recorded_poses=False,
+    ):
         self.bg, self.obj = Take(bg), Take(obj)
         self.cam, self.obj_cam = cam, obj_cam or cam
         self.device, self.soft = device, soft
@@ -85,9 +100,12 @@ class Scene:
             base, self.numbers = numbers, "given"
         elif isinstance(numbers, str) and numbers == "head":
             from . import numbers as numbers_module
+
             base, self.numbers = numbers_module.head_numbers(self.bg.path("bg", cam, "rgb")), "head"
         else:
-            raise ValueError("numbers must be 'head' (the default) or a GroundCamera handed in by a comparison or a test")
+            raise ValueError(
+                "numbers must be 'head' (the default) or a GroundCamera handed in by a comparison or a test"
+            )
         self.camera = base.scaled(k)
         self.camera_track = None
         if recorded_poses:
@@ -100,11 +118,13 @@ class Scene:
             raise ValueError("occlusion must be 'head' (the default), 'off', a head file or an Occluder")
         if not (isinstance(occlusion, str) and occlusion == "off"):
             from . import occlusion as occlusion_module
+
             if isinstance(occlusion, occlusion_module.Occluder):
                 self.occluder = occlusion
             else:
-                self.occluder = occlusion_module.Occluder(self.bg.path("bg", cam, "rgb"), head=None if occlusion == "head" else occlusion,
-                                                          device=device)
+                self.occluder = occlusion_module.Occluder(
+                    self.bg.path("bg", cam, "rgb"), head=None if occlusion == "head" else occlusion, device=device
+                )
         first = O.foot_anchor(torch.from_numpy(self.obj.mask("fg", self.obj_cam, "mask_full", [0])[0].copy()))
         if first is None:
             raise ValueError("the object is not visible in the first frame of %s %s" % (self.obj.id, self.obj_cam))
@@ -129,8 +149,11 @@ class Scene:
         if size is None:
             size = true_size(self.camera, start, self.obj_camera, self.obj_foot)
         self.start, self.size = (float(start[0]), float(start[1])), float(size)
-        self.path_b = (G.PathB(self.camera, *self.start, self.size) if self.camera_track is None else
-                       G.WorldPathB(self.camera, self.camera_track, 0, self.start, self.size))
+        self.path_b = (
+            G.PathB(self.camera, *self.start, self.size)
+            if self.camera_track is None
+            else G.WorldPathB(self.camera, self.camera_track, 0, self.start, self.size)
+        )
         self.y_range = self.path_b.y_range(min_scale=self.min_scale * self.size, max_scale=self.max_scale * self.size)
         return self.path_b.start
 
@@ -157,8 +180,10 @@ class Scene:
             left, right = sorted((u + sx * (x0 - ax), u + sx * (x1 - ax)))
             top, bottom = sorted((v + sy * (y0 - ay), v + sy * (y1 - ay)))
             return (left, top, right, bottom), (u, v)
-        corners = np.array([[x0 - ax, y0 - ay], [x1 - ax, y0 - ay],
-                            [x0 - ax, y1 - ay], [x1 - ax, y1 - ay]]) * canvas.size_factor
+        corners = (
+            np.array([[x0 - ax, y0 - ay], [x1 - ax, y0 - ay], [x0 - ax, y1 - ay], [x1 - ax, y1 - ay]])
+            * canvas.size_factor
+        )
         projected = C @ np.vstack([corners.T, np.ones(4)])
         if np.any(projected[2] <= 0) or C[2, 2] <= 0:
             return None, None
@@ -168,9 +193,11 @@ class Scene:
     # ------------------------------------------------------------ frames
     def readers(self):
         """New sequential readers: background colour, object colour, object mask."""
-        return (Reader(self.bg.path("bg", self.cam, "rgb"), self.bg.W, self.bg.H),
-                Reader(self.obj.path("fg", self.obj_cam, "object_on_green"), self.obj.W, self.obj.H),
-                Reader(self.obj.path("fg", self.obj_cam, "mask_full"), self.obj.W, self.obj.H, "gray"))
+        return (
+            Reader(self.bg.path("bg", self.cam, "rgb"), self.bg.W, self.bg.H),
+            Reader(self.obj.path("fg", self.obj_cam, "object_on_green"), self.obj.W, self.obj.H),
+            Reader(self.obj.path("fg", self.obj_cam, "mask_full"), self.obj.W, self.obj.H, "gray"),
+        )
 
     def frame_indices(self, n):
         """(background frame, object frame) for output frame n at the background's frame
