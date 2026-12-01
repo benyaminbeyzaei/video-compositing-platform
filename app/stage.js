@@ -4,7 +4,7 @@
 // streamed from a live method (live/README.md) loads the frame with ?live=gpu:<method>. Live frames is app/frames.js.
 import { esc, url, find, selection, choose, configOf, getCatalog, intro, BASE } from './app.js';
 import { live as liveStatus } from './live.js';
-import { prepFacts } from './configs.js';
+import { prepFacts, time, rate, stageTitle } from './configs.js';
 import { showKey, releaseKeys, flashKey, watchFrame } from './keys.js';
 
 // What each stage offers: which versions of a background and of an object, or (obj: null) a live method as the object.
@@ -237,7 +237,8 @@ export function renderStage(main, stage) {
     <div class="saved" id="saved" hidden><p class="small muted">Saved in this browser. To keep it in the project, paste this into
       <code>.venv/bin/python tools/save_setup.py <span id="save-bg"></span></code>:</p><textarea readonly aria-label="Saved set-up"></textarea></div>
   </details>
-</div></div>`;
+</div></div>
+<section class="prep-times" id="prep-times" hidden></section>`;
   frame = document.getElementById('frame');
   frame.addEventListener('load', () => {
     loaded = true;
@@ -327,6 +328,48 @@ function costLine(shelf) {
     : '';
 }
 
+// At the bottom of the Prepared stage, for the chosen background and the chosen object separately: every step of the
+// preparation with its method, the machine it ran on, its time, and for a step that works picture by picture its time
+// per picture and how many pictures a second that is; then the whole preparation as pictures a second beside the rate
+// a live stream would need (the background's frame rate). From the version's stage_times (tools/build_catalog.py); '' for
+// a version without them (a render, an earlier preparation).
+const PREP_NOTE = `<p class="small muted">Times are each step’s own compute as it was measured when the video was prepared, loading
+  its models included and waiting in the cluster’s queue left out. “Pictures a second” is the video’s pictures over that time: the rate
+  the step would reach on a live stream if it ran as it did here, on the machine named. Steps marked “once” look at the whole video
+  or at one picture of it and are not repeated for every picture.</p>`;
+function prepTable(shelf) {
+  const v = find(shelf, selection[shelf])?.v,
+    steps = v?.stage_times,
+    n = v?.frames ?? v?.loop,
+    need = find('bg', selection.bg)?.v?.fps;
+  if (!steps?.length || !n) return '';
+  const methods = Object.fromEntries((configOf(v.config)?.stages ?? []).map(s => [s.stage, s.method]));
+  const where = r => {
+    const parts = r.machine.split(', ');
+    return r.device === 'cpu' ? `${parts[0]} (CPU)` : `${parts.at(-1)} (GPU)`;
+  };
+  const total = steps.reduce((a, r) => a + r.seconds, 0),
+    speed = n / total;
+  const rows = steps.map(
+    r => `<tr><th scope="row">${esc(stageTitle(r.stage))}</th><td><code>${esc(methods[r.stage] ?? '–')}</code></td><td>${esc(where(r))}</td>
+      <td class="num">${time(r.seconds)}</td><td class="num">${r.seconds_per_frame ? time(r.seconds_per_frame) : 'once'}</td>
+      <td class="num">${r.seconds_per_frame ? rate(1 / r.seconds_per_frame) : '–'}</td></tr>`,
+  );
+  const item = find(shelf, selection[shelf]).item;
+  return `<div class="table-wrap"><table>
+    <caption><b>${shelf === 'bg' ? 'Background' : 'Object'}</b>: “${esc(item.title)}”, ${n} pictures, prepared by <a href="#configs/${esc(v.config)}">${esc(v.config)}</a></caption>
+    <thead><tr><th scope="col">Step</th><th scope="col">Method</th><th scope="col">Ran on</th><th scope="col" class="num">Time</th>
+      <th scope="col" class="num">Per picture</th><th scope="col" class="num">Pictures a second</th></tr></thead>
+    <tbody>${rows.join('')}</tbody>
+    <tfoot><tr><th scope="row">All steps</th><td></td><td></td><td class="num">${time(total)}</td><td class="num">${time(total / n)}</td>
+      <td class="num">${rate(speed)}</td></tr></tfoot></table></div>
+    <p class="small">${n} pictures in ${time(total)}: <b>${rate(speed)} pictures a second</b>${
+      need
+        ? `. A live stream needs ${rate(need)}, so this preparation is <b>${rate(need / speed)} times too slow</b> to run live as it is`
+        : ''
+    }.</p>`;
+}
+
 // After any pick: the lists and the cost line follow; the frame switches in place, or reloads (keeping the object's place)
 // when a live source comes or goes; a stage that cannot show anything says why instead.
 function apply() {
@@ -337,6 +380,10 @@ function apply() {
   if (MODES[mode].obj) pickers('obj');
   else methodPicker();
   document.getElementById('cost').innerHTML = ['bg', 'obj'].map(costLine).join('');
+  const times = mode === 'prepared' ? ['bg', 'obj'].map(prepTable).join('') : '';
+  document.getElementById('prep-times').hidden = !times;
+  document.getElementById('prep-times').innerHTML =
+    times && `<h2>What preparing these two videos took</h2>${times}${PREP_NOTE}`;
   showReference();
   const notice = document.getElementById('notice'),
     m = methods().find(x => 'gpu:' + x.name === selection.obj);
@@ -436,10 +483,7 @@ function estimatedText(s) {
   if (!b || !o) return '';
   const parts = [];
   if (b.kind === 'estimated') {
-    if (!b.camera_copied)
-      parts.push(
-        `the camera (${b.confidence} confidence${b.confidence === 'low' ? '; set the horizon first, under Set-up' : ''})`,
-      );
+    if (!b.camera_copied) parts.push(`the camera (${b.confidence} confidence)`);
     if (s.occlusion) parts.push('the depth');
     if (s.light === 'estimated') parts.push('the light over time');
   }

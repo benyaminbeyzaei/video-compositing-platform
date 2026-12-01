@@ -584,6 +584,24 @@ summary {
   margin-top: var(--space-3);
   max-width: 90ch;
 }
+.prep-times {
+  margin-top: var(--space-6);
+  max-width: 90ch;
+}
+.prep-times h2 {
+  font-size: 1rem;
+  margin: 0 0 var(--space-3);
+}
+.prep-times .table-wrap {
+  margin-top: var(--space-4);
+}
+.prep-times tfoot th,
+.prep-times tfoot td {
+  font-weight: 600;
+}
+.prep-times p {
+  margin: var(--space-2) 0 0;
+}
 .cost b {
   color: var(--text);
 }
@@ -1067,22 +1085,6 @@ a.live-status {
 .session[data-state='connected'] .dot {
   background: var(--accent);
   border-color: var(--accent);
-}
-.session[data-state='starting'] .dot,
-.session[data-state='queued'] .dot,
-.session[data-state='running'] .dot {
-  border-color: var(--accent);
-  animation: wait 1s ease-in-out infinite alternate;
-}
-@keyframes wait {
-  to {
-    background: var(--accent);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .session .dot {
-    animation: none;
-  }
 }
 .envs {
   display: grid;

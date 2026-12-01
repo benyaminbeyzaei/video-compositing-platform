@@ -6,14 +6,6 @@
   "not_on_stage": ["camera-vjepa"],
   "backgrounds": [
     {
-      "id": "lawn",
-      "title": "Empty lawn",
-      "description": "A generated lawn under a plain sky in steady sun. Nothing to walk behind: the easiest case.",
-      "versions": ["lawn-v1"],
-      "reference_object": "lawn-v1",
-      "video": "lawn-v1"
-    },
-    {
       "id": "meadow",
       "title": "Open meadow",
       "description": "Photographed grass lit by a real sky. Flat and open, with nothing in the way.",

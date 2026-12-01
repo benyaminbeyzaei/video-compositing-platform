@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 from build_catalog import folder  # noqa: E402  a page name's folder
 
-STARTER = {"backgrounds": ["lawn", "park", "park-movers", "garden"], "objects": ["figure", "fox-towards", "person"]}
+STARTER = {"backgrounds": ["park", "park-movers", "garden"], "objects": ["figure", "fox-towards", "person"]}
 SKIP_DIRS = {"background", "reference", "preview", "cache", "__pycache__", ".git"}  # frame folders, model caches
 SKIP_ENDS = (".exr",)
 STORED = (".pt", ".safetensors", ".mp4", ".mkv", ".jpg", ".png", ".webm")  # already compressed: stored as they are

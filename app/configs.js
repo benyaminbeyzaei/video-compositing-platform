@@ -19,6 +19,7 @@ const STAGES = {
   plate: 'Clean plate',
   camera: 'Camera',
   light: 'Light over time',
+  movers: 'Moving things',
   rows: 'Ground rows',
   shadow: 'Light direction',
   gbuffer: 'Surface data',
@@ -56,7 +57,7 @@ const caseName = () => {
   return `“${title(getCatalog().backgrounds, k.background)}” and “${title(getCatalog().objects, k.object)}”`;
 };
 const scoreHelp = key => esc(`${key}: ${catalog.scores[key].text} (${catalog.scores[key].better} is better)`);
-const stageTitle = s => STAGES[s] ?? s;
+export const stageTitle = s => STAGES[s] ?? s;
 const stageName = s => stageTitle(s).toLowerCase();
 const device = d => (d === 'cpu' ? 'CPU' : d === 'cuda' ? 'GPU' : d ? esc(d) : '–');
 const list = xs => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
@@ -69,7 +70,7 @@ function place(c, machine) {
 
 // The three facts of a prepared version (a run of a config on a video, tools/build_catalog.py): what preparing it took and
 // on which GPU, the video's length and frame rate, and the preparation's speed beside the video's. null without a run record.
-const rate = x => String(Number(x.toPrecision(2)));
+export const rate = x => String(Number(x.toPrecision(2)));
 export const COMPUTE =
   'Compute only: the sum of every stage’s own time, loading its models included. Waiting in the cluster’s queue is not counted.';
 export function prepFacts(v) {
