@@ -507,6 +507,23 @@ in the browser. That is why moving the fox stays instant: a key changes the pict
   <li><code>test_frame</code>: a finished test picture with the frame number and the keys held (a "frame" method: the page shows
   it as it is).</li>
 </ul>
+<p>The first three are the choices on the Live object stage. All three send the same colour and mask; they differ in what the
+page knows about the object's shape, which decides how the light can shade it:</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Live method</th><th scope="col">Surface directions</th><th scope="col">Uses a trained model</th><th scope="col">What you see when the light turns</th></tr></thead>
+<tbody>
+<tr><th scope="row">The true mask (<code>given_mask</code>)</th><td>none</td><td>no</td><td>the whole object gets one brightness: no bright side and dark side</td></tr>
+<tr><th scope="row">Surface directions from the mask (<code>normals_inflate</code>)</th><td>guessed from the outline</td><td>no</td><td>a rounded object: bright on the side facing the light, the same for any object with this outline</td></tr>
+<tr><th scope="row">Surface directions from a depth model (<code>normals_model</code>)</th><td>from the depth a model estimates in the picture</td><td>yes, Depth Anything V2 Small</td><td>the object's own shape: a leg in front of the body, a flat side</td></tr>
+</tbody>
+</table></div>
+<p><b>From the mask</b> treats the object as a balloon blown up inside its outline. For every pixel inside the mask it takes
+the distance to the nearest edge and turns it into a height with a round profile: nothing at the edge, most in the middle.
+The slope of that height says which way each pixel faces, outward near the edges and towards the camera in the middle. It
+is arithmetic on the mask alone, run on the GPU only so that it keeps up with the frames; no weights are loaded. It cannot
+tell a flat sign from a ball with the same outline. <b>From a depth model</b> looks at the object's picture, so it can, at
+the cost of running the model for every frame. The mask's version is there as the cheap comparison: it shows how much of the
+shading comes from the model and how much any rounded shape would give.</p>
 <p>Measured on an NVIDIA L40S, both surface-direction methods hold 30 pictures per second: <code>normals_model</code> 29.9, with
 the model taking 9.5 ms, the surface directions 8.1 ms and packing 0.5 ms (a step of 18.4 ms), then the JPEG 3.2 ms: 21.6 ms of
 the 33.3 ms a frame lasts. <code>normals_inflate</code> receives 30.0 pictures per second and needs 13.2 ms. Every calculation on
