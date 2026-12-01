@@ -46,6 +46,8 @@ const offered = shelf => getCatalog()[SHELF[shelf]].map(item => ({ item, version
 // The live methods that make an object, and why one cannot be picked now ('' when it can).
 const methods = () => (liveStatus.methods ?? []).filter(m => m.kind === 'object_layer');
 const blocked = m => liveStatus.state !== 'connected' ? 'no session is connected' : m.state === 'ready' ? '' : m.detail || m.state;
+// The same in a word or two, for the list of methods: the full reason (files with their paths) is under the picture and on Connections.
+const brief = m => !blocked(m) || liveStatus.state !== 'connected' ? blocked(m) : ({ missing: 'files missing', loading: 'loading', failed: 'failed' })[m.state] || m.state;
 
 // A background and an object are always chosen: what was chosen if this stage offers it, else the same item's version
 // by the base config, else the first.
@@ -73,7 +75,7 @@ function pickers(shelf) {
 }
 function methodPicker() {
   document.getElementById('pick-method').innerHTML = methods().map(m =>
-    opt('gpu:' + m.name, m.title + (blocked(m) ? ` (${blocked(m)})` : ''), selection.obj)).join('') || '<option disabled selected>No live method</option>';
+    opt('gpu:' + m.name, m.title + (brief(m) ? ` (${brief(m)})` : ''), selection.obj)).join('') || '<option disabled selected>No live method</option>';
 }
 const writeHash = () => history.replaceState(null, '', `#${mode}/${selection.bg}/${selection.obj}`);
 const SWITCHES = [  // [id, label, hint, hint when the switch cannot act on this pair]; Light shows the first three, Show the rest

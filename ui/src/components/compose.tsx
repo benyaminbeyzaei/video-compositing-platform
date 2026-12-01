@@ -3,6 +3,7 @@ import { Pick } from "@/components/pick"
 import { Screen, ToConnections } from "@/components/screen"
 import {
   blocked,
+  brief,
   type Catalog,
   type Item,
   type Session,
@@ -164,7 +165,7 @@ export function Compose({
               value: m.name,
               label:
                 m.title +
-                (blocked(session, m) ? ` (${blocked(session, m)})` : ""),
+                (brief(session, m) ? ` (${brief(session, m)})` : ""),
             }))}
             onChange={setMethod}
           />

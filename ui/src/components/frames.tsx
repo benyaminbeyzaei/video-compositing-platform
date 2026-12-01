@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Pick } from "@/components/pick"
 import { Screen, ToConnections } from "@/components/screen"
-import { blocked, type Session } from "@/lib/api"
+import { blocked, brief, type Session } from "@/lib/api"
 
 // What the frame page posts (web/frame/frame.js): the method's hello, an error, and each second its figures.
 type Got = {
@@ -68,7 +68,7 @@ export function Frames({ session }: { session: Session }) {
             value: m.name,
             label:
               m.title +
-              (blocked(session, m) ? ` (${blocked(session, m)})` : ""),
+              (brief(session, m) ? ` (${brief(session, m)})` : ""),
           }))}
           onChange={pick("method")}
         />

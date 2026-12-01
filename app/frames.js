@@ -6,6 +6,8 @@ import { live } from './live.js';
 let frame = null, picked = { method: null }, shownKey = null;
 const methods = () => (live.methods ?? []).filter(m => m.kind === 'frame').sort((a, b) => a.name.startsWith('test') - b.name.startsWith('test'));  // the test last
 const blocked = m => live.state !== 'connected' ? 'no session is connected' : m.state === 'ready' ? '' : m.detail || m.state;
+// The same in a word or two, for the list of methods: the full reason (files with their paths) is under the picture and on Connections.
+const brief = m => !blocked(m) || live.state !== 'connected' ? blocked(m) : ({ missing: 'files missing', loading: 'loading', failed: 'failed' })[m.state] || m.state;
 const opt = (value, label, chosen) => `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}>${esc(label)}</option>`;
 const ms = v => v === null || v === undefined ? '–' : `${Math.round(v)} ms`;
 
@@ -17,7 +19,7 @@ function apply() {
   picked.method = m?.name ?? null;
   for (const [k, c] of Object.entries(m?.choices ?? {})) if (!c.options.some(o => o.id === picked[k])) picked[k] = c.default;
   main.querySelector('#pickers').innerHTML = `<label class="field">Method<select data-pick="method">${
-    list.map(x => opt(x.name, x.title + (blocked(x) ? ` (${blocked(x)})` : ''), picked.method)).join('')}</select></label>` +
+    list.map(x => opt(x.name, x.title + (brief(x) ? ` (${brief(x)})` : ''), picked.method)).join('')}</select></label>` +
     Object.entries(m?.choices ?? {}).map(([k, c]) => `<label class="field">${esc(c.label)}<select data-pick="${esc(k)}">${
       c.options.map(o => opt(o.id, o.label, picked[k])).join('')}</select></label>`).join('');
   main.querySelectorAll('[data-pick]').forEach(sel => sel.addEventListener('change', () => { picked[sel.dataset.pick] = sel.value; apply(); }));

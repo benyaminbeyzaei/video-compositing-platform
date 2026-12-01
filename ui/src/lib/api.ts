@@ -109,3 +109,9 @@ export const blocked = (session: Session, m: Method) =>
     : m.state === "ready"
       ? ""
       : m.detail || m.state
+
+// The same in a word or two, for the list of methods: the full reason (files with their paths) is under the picture and on Connections.
+export const brief = (session: Session, m: Method) =>
+  !blocked(session, m) || session.state !== "connected"
+    ? blocked(session, m)
+    : ({ missing: "files missing", loading: "loading", failed: "failed" } as Record<string, string>)[m.state] || m.state
