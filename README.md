@@ -32,6 +32,12 @@ node tools/check_app.mjs --port 8000
 
 Your own two videos: [`prep/README.md`](prep/README.md), From two video files to the demo.
 
+### Try real-time subject lighting
+
+Open **Prepared**, pick **Person on a green screen** (or another object), then choose **Light → Light source → Point light**. Drag **Left / right**, **Height** or **Distance from camera** to move the lamp. Leave the lamp still and press **WASD** to move the subject through its light. Select **Scene sunlight** to return to the scene’s lighting. With the starter assets installed, [open the person in the park locally](http://127.0.0.1:8000/app/#prepared/depthpro-dav2.park-v1/depthpro-dav2.person-v1-obj).
+
+The browser uses the current foreground frame and its surface normals. Prepared clips already include these assets. The same controls work in **Live object** when a session supplies an object layer. [Lighting details](web/README.md#point-light)
+
 ## Read next
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how the parts fit, which folder to change for what, walk-throughs, the rules.

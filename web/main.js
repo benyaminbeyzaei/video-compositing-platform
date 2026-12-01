@@ -18,6 +18,17 @@ const fail = msg => {
 addEventListener('error', e => fail(e.message));
 addEventListener('unhandledrejection', e => fail(e.reason?.message ?? e.reason));
 
+// A lamp stays fixed in world space while the object moves. The studio edits its position in metres.
+let lamp = null;
+window.setLamp = position => {
+  if (position !== null && !(Array.isArray(position) && position.length === 3 && position.every(Number.isFinite)))
+    return;
+  lamp = position && [...position];
+};
+const LAMP_D0 = 2.5,
+  LAMP_DMIN = 1;
+const fall = d => LAMP_D0 ** 2 / Math.max(d * d, LAMP_DMIN ** 2);
+
 async function getJson(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url}: ${r.status} ${r.statusText}`);
@@ -122,6 +133,9 @@ uniform sampler2D gdepth, gnormal, litTex;
 uniform bool litPass, bgRelit;
 uniform float gInvZcMax;
 uniform vec3 bgSunDir, bgSky, bgSunK;                 // the clip's own sun at this frame; sky and sun parts, linear
+uniform bool lampOn, hasSurfaceNormals;
+uniform vec3 lamp, bgLampK;
+float fall(float d) { return ${LAMP_D0.toFixed(2)} * ${LAMP_D0.toFixed(2)} / max(d*d, ${(LAMP_DMIN ** 2).toFixed(2)}); }
 out vec4 outColor;
 
 // Bilinear lookup inside one atlas rectangle, clamped so the filter never reads across its border.
@@ -163,18 +177,25 @@ vec2 platePixel(vec2 px) { return px; }
 // The light pass's result at plate pixel s (v down; the texture is y up, one texel per 2 x 2 pixels).
 vec4 litAt(vec2 s) { return texture(litTex, vec2(s.x, bgRect.w - s.y) / bgRect.zw); }
 
+vec3 gPoint(vec2 px) {
+  vec3 r = rayAt(px);
+  float t = gzc(ivec2(px));
+  return vec3(t*r.x, h-t*r.y, t*r.z);
+}
+
 // How much of the sun reaches world point P (normal n) from direction L, 0 to 1: march towards the light across the
 // depth picture; a step that lands behind the pictured surface (nearer by more than a tolerance, but less than a
 // thickness, so things are not infinitely deep) is in shadow. Outside the picture nothing is known: lit.
+// reach: how far to march (MARCH for the sun); toLamp: a lamp may shine downwards, so no early exit for L.y <= 0.
 const int STEPS = 96;
 const float MARCH = 10.0, THICK = 0.3;  // metres; tuned on park-sunturn-v1 with exact depth
-float litFrom(vec3 P, vec3 n, vec3 L) {
-  if (L.y <= 0.0) return 0.0;
+float litFrom(vec3 P, vec3 n, vec3 L, float reach, bool toLamp) {
+  if (!toLamp && L.y <= 0.0) return 0.0;
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));  // breaks up banding
   float shade = 0.0;
   P += 0.05 * n;
   for (int i = 0; i < STEPS; i++) {
-    vec3 S = P + L * (MARCH * (float(i) + jitter + 0.5) / float(STEPS));
+    vec3 S = P + L * (reach * (float(i) + jitter + 0.5) / float(STEPS));
     vec3 s = toScreen(S);
     float zs = s.z;
     vec2 q = s.xy;
@@ -192,9 +213,15 @@ vec4 lightPass(vec2 px) {
   vec4 e = texelFetch(gnormal, ivec2(px), 0);
   if (e.a == 0.0) return vec4(0.0, 0.0, 1.0, 1.0);
   vec3 n = normalize(e.rgb * 2.0 - 1.0);
-  float zc = gzc(ivec2(px));
-  vec3 r = rayAt(px), P = vec3(zc * r.x, h - zc * r.y, zc * r.z);
-  float litNew = litFrom(P, n, sunDir), litOld = litFrom(P, n, bgSunDir);
+  vec3 P = gPoint(px);
+  if (lampOn) {  // from litFrom's biased origin; reach stops every sample short of the lamp (largest share < 97 / 96)
+    vec3 dv = lamp - (P + 0.05 * n);
+    float d = length(dv);
+    vec3 L = dv / max(d, 0.001);
+    float litLamp = litFrom(P, n, L, min(d, MARCH) * float(STEPS) / float(STEPS + 1), true), litOld = litFrom(P, n, bgSunDir, MARCH, false);
+    return vec4(max(0.0, dot(n, L)) * litLamp, max(0.0, dot(n, bgSunDir)) * litOld, litLamp, litOld);
+  }
+  float litNew = litFrom(P, n, sunDir, MARCH, false), litOld = litFrom(P, n, bgSunDir, MARCH, false);
   return vec4(max(0.0, dot(n, sunDir)) * litNew, max(0.0, dot(n, bgSunDir)) * litOld, litNew, litOld);
 }
 
@@ -223,7 +250,7 @@ void main() {
   vec4 lp = vec4(0.0, 0.0, 1.0, 1.0);  // this pixel's light pass
   if (bgRelit) {  // picture x shading(user's light) / shading(clip's light), in linear values; exactly 1 when they agree
     lp = litAt(src);
-    vec3 litOld, ratio = clamp((bgSky + bgSunK * lp.r) / (bgSky + bgSunK * oldSun(src, lp, litOld)), 0.4, 2.5);
+    vec3 litOld, ratio = clamp((bgSky + (lampOn ? bgLampK * fall(length(lamp - gPoint(src))) : bgSunK) * lp.r) / (bgSky + bgSunK * oldSun(src, lp, litOld)), 0.4, 2.5);
     bg = pow(pow(bg, vec3(2.2)) * ratio, vec3(1.0 / 2.2));
   }
   if (!showObject) { outColor = vec4(bg, 1.0); return; }
@@ -263,6 +290,13 @@ void main() {
   if (down > 0.0) {  // the pixel shows the ground at (gx, gz)
     float t = h / down;
     vec2 ay = inverse(sunCard) * (vec2(t * p, t * fwd) - pos);  // the shadow's card faces the sun
+    if (lampOn) {  // the card stands at the foot facing the lamp; ground point g is where the line from the lamp through card point (a, y) lands
+      // A lamp far along the sun, l = pos + R (dx, dz), lamp.y = R dy, R -> infinity, gives exactly inverse(sunCard) above.
+      vec2 l = lamp.xz, g = vec2(t * p, t * fwd), w = (l - pos) / max(length(l - pos), 0.001), across = vec2(-w.y, w.x);
+      float Dh = length(l - pos), den = dot(l - g, w), tau = Dh / max(den, 0.001);
+      // Lamp straight above the foot (no shadow of a flat card) or g on the lamp's side: no shadow (sheetAt is 0 for y < 0).
+      ay = Dh < 0.001 || den <= 0.0 ? vec2(0.0, -1e6) : vec2(tau * dot(g - l, across), lamp.y * (1.0 - tau));
+    }
     float a = ay.x, y = ay.y;
     float d = 2.0 / ppm + 0.01 * max(y, 0.0), s = 0.0;  // soft edge: 3 x 3 samples, spread grows with height (0.01 tuned)
     for (int i = -1; i <= 1; i++)
@@ -278,7 +312,7 @@ void main() {
   vec2 fp = clamp(platePixel(foot3.xy), vec2(0.5), bgRect.zw - 0.5);
   // The object dims where the user's light puts its foot into a shadow of the background (never brightens); not when the
   // foot is hidden behind something, whose light is not the ground's.
-  if (bgRelit && texelFetch(gnormal, ivec2(fp), 0).g > 0.999) {
+  if (!lampOn && bgRelit && texelFetch(gnormal, ivec2(fp), 0).g > 0.999) {
     vec4 l = litAt(fp);
     vec3 litOld;
     oldSun(fp, l, litOld);
@@ -287,7 +321,23 @@ void main() {
   if (relit && o.a > 0.0) {  // keep the picture's detail, times (shading now / shading at frame 0), in linear values
     vec4 e = sheetAt(normals, ay);
     vec3 n = normalize(e.rgb / max(e.a, 1e-3) * 2.0 - 1.0);  // the sheet is premultiplied: undo it, then n * 0.5 + 0.5
-    vec3 now = ambient + sun * max(0.0, dot(n, sunDir)), then = 1.0 + sun0 * max(0.0, dot(n, sunDir0));
+    if (lampOn && !hasSurfaceNormals) n = vec3(0., 0., -1.);
+    vec3 now = ambient + sun * max(0.0, dot(n, sunDir));
+    vec3 then = 1.0 + sun0 * max(0.0, dot(n, sunDir0));
+    if (lampOn) {
+      vec3 P = vec3(pos.x + ay.x, ay.y, pos.y);
+      vec3 dv = lamp - P;
+      float d = length(dv);
+      vec3 L = dv / max(d, 0.001);
+      float cosine = max(0., dot(n, L));
+      float vis = 1.;
+      if (bgRelit && cosine > 0.) {
+        vec3 ray = lamp - (P + 0.05 * n);
+        float reach = length(ray);
+        vis = litFrom(P, n, ray / max(reach, 0.001), min(reach, MARCH) * float(STEPS) / float(STEPS + 1), true);
+      }
+      now = ambient + sun * fall(d) * cosine * vis;
+    }
     o.rgb = pow(pow(o.rgb / o.a, vec3(2.2)) * now / then, vec3(1.0 / 2.2)) * o.a;
   }
   // shortcut: blends sRGB values, not linear light; upgrade when edges or shadows look too dark.
@@ -734,7 +784,7 @@ const turned = sun => {
 // The ratios are sRGB values; light adds up in linear values, so they go through a 2.2 power first.
 const lin = x => x ** 2.2,
   srgb = x => x ** (1 / 2.2);
-function setLightAt(i) {
+function setLightAt(i, pointLight) {
   const L0 = bg.light?.[0] ?? { sun_strength: 1, sky_strength: 1 },
     L = bg.light?.[i] ?? L0;
   const sun0 = L0.sun ?? setup.sun; // an estimated light.json has no sun: the set-up sun, the same in every frame
@@ -767,7 +817,21 @@ function setLightAt(i) {
   gl.uniform3fv(u('sunDir'), sunDir);
   gl.uniform3fv(u('sunDir0'), sun0);
   // The background: the same sky and sun parts, the clip's own sun of this frame against the user's.
-  const bgRelit = !!bg.gbuffer && (turn[0] || turn[1]);
+  if (pointLight) {
+    const [x, y, z] = pointLight;
+    const d = Math.hypot(x - state.x, y, z - state.z);
+    const floorLight = (fall(d) * y) / Math.max(d, 0.001);
+    setShadow(
+      sunDir,
+      sunPart.map((v, c) => srgb(s[c] / Math.max(0.0001, s[c] + v * floorLight))),
+    );
+    gl.uniform3fv(u('lamp'), pointLight);
+    gl.uniform3fv(u('ambient'), s);
+    gl.uniform3fv(u('sun'), sunPart);
+    gl.uniform3fv(u('sun0'), sunPart);
+    gl.uniform3fv(u('bgLampK'), sunPart);
+  }
+  const bgRelit = !!bg.gbuffer && (pointLight || turn[0] || turn[1]);
   gl.uniform1i(u('bgRelit'), bgRelit ? 1 : 0);
   if (!bgRelit) return;
   gl.uniform3fv(u('bgSky'), s);
@@ -776,7 +840,7 @@ function setLightAt(i) {
     sunPart.map((x, c) => x * k[c]),
   );
   const bgSun = L.sun ?? setup.sun,
-    key = [...sunDir, ...bgSun, setup.f, setup.theta_deg].join();
+    key = [...sunDir, ...bgSun, setup.f, setup.theta_deg, ...(pointLight ?? [])].join();
   if (key === litKey) return; // the light pass depends only on the two suns and the camera: redo it when they change
   litKey = key;
   gl.uniform3fv(u('bgSunDir'), bgSun);
@@ -977,9 +1041,17 @@ function draw(index) {
   gl.uniform2f(u('pos'), state.x, state.z);
   gl.uniform1f(u('horizonRow'), performance.now() < horizonUntil ? horizon() : -1e6);
   gl.uniform1i(u('showCode'), 0);
-  const relit = bg.light || turn[0] || turn[1];
+  const plain =
+    params.get('mask') === 'hard' &&
+    params.get('shadow') === '0' &&
+    params.get('occlusion') === '0' &&
+    params.get('light') === 'off';
+  const pointLight = plain ? null : lamp;
+  const relit = !plain && (pointLight || bg.light || turn[0] || turn[1]);
+  gl.uniform1i(u('lampOn'), pointLight ? 1 : 0);
+  gl.uniform1i(u('hasSurfaceNormals'), obj.normals ? 1 : 0);
   gl.uniform1i(u('relit'), relit ? 1 : 0);
-  if (relit) setLightAt(index);
+  if (relit) setLightAt(index, pointLight);
   else {
     setShadow(setup.sun, setup.shadow); // after L, back to exactly the uniforms the set-up gives
     gl.uniform1i(u('bgRelit'), 0);
@@ -1221,7 +1293,18 @@ function onRefresh(now) {
   if (index === null) return; // no frame of this background uploaded yet
   // Draw only when the picture would change: the canvas keeps the last one (preserveDrawingBuffer). Drawing on every
   // refresh with nothing new made video frames arrive late in headless runs (plan 016: 95th percentile 50 ms, not 33.4).
-  const drawn = [index, state.x, state.z, turn[0], turn[1], setup, obj, performance.now() < horizonUntil, liveFrame];
+  const drawn = [
+    index,
+    state.x,
+    state.z,
+    turn[0],
+    turn[1],
+    setup,
+    obj,
+    lamp,
+    performance.now() < horizonUntil,
+    liveFrame,
+  ];
   if (lastDrawn && drawn.every((v, k) => v === lastDrawn[k])) return;
   lastDrawn = drawn;
 
@@ -1254,6 +1337,7 @@ function report() {
       type: 'state',
       error: errorText.trim(),
       obj: obj?.name,
+      surface_normals: !!obj?.normals,
       bg: bg?.name,
       x: state.x,
       z: state.z,

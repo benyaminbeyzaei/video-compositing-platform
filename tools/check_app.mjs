@@ -107,10 +107,47 @@ if (other) {
     `Prepared: the object by another config (${other}) on the same background`,
   );
 }
+// Compare the same source pose with a moving lamp. Disable background relighting and cast shadows so a changed
+// pixel has to belong to the subject. Returning to sunlight must restore the original frame.
+for (const item of catalog.objects.filter(o => o.id === 'person' || o.id === 'fox-towards')) {
+  if (!(await values(page, 'pick-obj')).includes(item.id)) continue;
+  await page.selectOption('#pick-obj', item.id);
+  await onScreen(page);
+  const frame = page.frames().find(f => f.url().includes('/web/'));
+  await frame.evaluate(async () => {
+    await window.setSwitch({ bgrelight: '0', shadow: '0', occlusion: '0' });
+    window.readSubjectFrame = async () => {
+      await window.renderFrame(0);
+      const canvas = document.querySelector('#view');
+      const gl = canvas.getContext('webgl2');
+      const pixels = new Uint8Array(canvas.width * canvas.height * 4);
+      gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return pixels;
+    };
+    window.sunPixels = await window.readSubjectFrame();
+  });
+  await page.selectOption('#light-source', 'lamp');
+  await page.locator('[data-lamp="x"]').fill('-2');
+  await frame.evaluate(async () => {
+    window.lampPixels = await window.readSubjectFrame();
+  });
+  await page.locator('[data-lamp="x"]').fill('3');
+  const changed = await frame.evaluate(async () => {
+    const pixels = await window.readSubjectFrame();
+    return pixels.filter((v, i) => Math.abs(v - window.lampPixels[i]) > 3).length;
+  });
+  check(changed > 50, `Prepared: moving the lamp changes the fixed ${item.id} surface (${changed} channels)`);
+  await page.selectOption('#light-source', 'sun');
+  const restored = await frame.evaluate(async () =>
+    (await window.readSubjectFrame()).every((v, i) => v === window.sunPixels[i]),
+  );
+  check(restored, `Prepared: returning to sunlight restores the ${item.id} frame`);
+}
 await done(page, 'prepared');
 
 page = await open('connections');
 await page.waitForSelector('.env');
+await page.waitForSelector('.live-status[data-state]:not([data-state="unknown"])');
 check((await page.locator('.env').count()) === 2, 'Connections: the cluster and this machine are listed');
 check(
   (await page.locator('.connections tbody tr').count()) === session.methods.length,

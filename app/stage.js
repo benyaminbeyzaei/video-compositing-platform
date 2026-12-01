@@ -215,11 +215,29 @@ export function renderStage(main, stage) {
     </div>
   </fieldset>
   <fieldset><legend>Light</legend>
-    <div class="light">
+    <label class="field">Light source<select id="light-source">
+      <option value="sun">Scene sunlight</option><option value="lamp">Point light</option>
+    </select></label>
+    <div id="lamp-controls" hidden>
+      <p class="small">Lamp position in metres. Move the subject with WASD to see the light change across its surface.</p>
+      ${[
+        ['x', 'Left / right', -10, 10],
+        ['y', 'Height', 0.2, 10],
+        ['z', 'Distance from camera', 0.5, 40],
+      ]
+        .map(
+          ([axis, label, min, max]) => `<label class="field">${label}
+        <input type="range" data-lamp="${axis}" min="${min}" max="${max}" step="0.1">
+        <output id="lamp-${axis}"></output></label>`,
+        )
+        .join('')}
+      <p class="small" id="lamp-surface"></p>
+    </div>
+    <div id="sun-controls"><div class="light">
       <button type="button" data-press="Semicolon">Turn left (;)</button><button type="button" data-press="Quote">Turn right (')</button>
       <button type="button" data-press="Digit9">Lower (9)</button><button type="button" data-press="Digit0">Higher (0)</button>
     </div>
-    <p><span id="turn">The scene’s own light.</span> <button type="button" data-press="KeyL">Reset (L)</button></p>
+    <p><span id="turn">The scene’s own light.</span> <button type="button" data-press="KeyL">Reset (L)</button></p></div>
     ${switches(SWITCHES.slice(0, 3))}
   </fieldset>
   <fieldset><legend>What is drawn</legend>
@@ -238,9 +256,31 @@ export function renderStage(main, stage) {
       <code>.venv/bin/python tools/save_setup.py <span id="save-bg"></span></code>:</p><textarea readonly aria-label="Saved set-up"></textarea></div>
   </details>
 </div></div>`;
+  const lightSource = main.querySelector('#light-source');
+  const sliders = [...main.querySelectorAll('[data-lamp]')];
+  let lampPlaced = false;
+  function applyLamp() {
+    const on = lightSource.value === 'lamp';
+    main.querySelector('#lamp-controls').hidden = !on;
+    main.querySelector('#sun-controls').hidden = on;
+    if (on && !lampPlaced) {
+      // Place the lamp beside the subject once. Its world position then stays fixed during movement.
+      const initial = [(state.x ?? 0) - 1.5, 2, (state.z ?? 8) - 1.5];
+      sliders.forEach((slider, i) => {
+        slider.value = initial[i];
+      });
+      lampPlaced = true;
+    }
+    for (const slider of sliders)
+      main.querySelector('#lamp-' + slider.dataset.lamp).value = Number(slider.value).toFixed(1) + ' m';
+    frame.contentWindow?.setLamp?.(on ? sliders.map(el => Number(el.value)) : null);
+  }
+  lightSource.addEventListener('change', applyLamp);
+  sliders.forEach(el => el.addEventListener('input', applyLamp));
   frame = document.getElementById('frame');
   frame.addEventListener('load', () => {
     loaded = true;
+    applyLamp();
     watchFrame(frame, code => KEYS.has(code));
   });
   apply();
@@ -534,6 +574,11 @@ function update(s) {
   set('light', sw.light !== 'off', state.light === 'steady' && sw.light !== 'off');
   set('bgrelight', sw.bgrelight !== '0');
   set('plain', plain);
+  document.getElementById('light-source').disabled = plain;
+  document.getElementById('lamp-controls').hidden = plain || document.getElementById('light-source').value !== 'lamp';
+  document.getElementById('lamp-surface').textContent = s.surface_normals
+    ? 'Shading uses the surface normals for the current pose.'
+    : 'This object has no normal map. Lighting uses a flat surface approximation.';
   const su = state.setup,
     width = find('bg', state.bg)?.v.width;
   if (su) {

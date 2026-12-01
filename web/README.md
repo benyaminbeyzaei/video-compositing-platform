@@ -316,3 +316,11 @@ A background with `light.json` (`render/README.md`: per frame the sun's directio
 .venv/bin/python tools/shadow_ratio.py data/clips/lawn-cloud-v1 0 1 148 149 > web/clips/lawn-cloud-v1.json
 .venv/bin/python tools/shadow_ratio.py data/clips/lawn-sunmove-v1 0 45 100 149 > web/clips/lawn-sunmove-v1.json
 ```
+
+## Point light
+
+The studio’s **Light source** control switches the compose shader between scene sunlight and a lamp at a fixed world position. The sliders edit X, height and forward distance in metres. Enabling the lamp first places it beside the current subject. Moving the subject then changes the light direction and distance independently for each foreground pixel. Light strength falls with squared distance, normalised at 2.5 m and capped within 1 m of the lamp.
+
+Prepared and streamed object layers use the active pose’s normal map when available. The shader places pixels on the existing upright foreground card and scales the original colour in linear light by the ratio of target to reference shading. A stream without normals uses a camera-facing flat normal. The light panel reports which case is active. This approximation preserves source texture and can also preserve baked highlights or shadows. It does not recover metric body thickness or remove all source lighting.
+
+The current silhouette casts a ground shadow away from the lamp. With a background G-buffer enabled, the light pass also shades the environment, and a ray from each visible foreground point towards the lamp tests whether scene geometry blocks the direct light. Without a G-buffer the subject and its ground shadow still respond. **Plain composite** bypasses relighting for comparison. **Live frames** displays frames composed upstream; lighting that output belongs to its producing method.
