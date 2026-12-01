@@ -30,6 +30,24 @@
       "label": "Striped box (Blender)",
       "object": "media/fg_studio_box.mp4",
       "alpha": "media/fg_studio_box_mask.mkv"
+    },
+    {
+      "id": "real-cardboard-box",
+      "label": "Cardboard box (filmed)",
+      "object": "media/fg_real_cardboard_box.mp4",
+      "alpha": "media/fg_real_cardboard_box_mask.mkv"
+    },
+    {
+      "id": "real-red-ball",
+      "label": "Red ball (filmed)",
+      "object": "media/fg_real_red_ball.mp4",
+      "alpha": "media/fg_real_red_ball_mask.mkv"
+    },
+    {
+      "id": "real-person",
+      "label": "Bending person (filmed)",
+      "object": "media/fg_real_person.mp4",
+      "alpha": "media/fg_real_person_mask.mkv"
     }
   ],
   "presets": [

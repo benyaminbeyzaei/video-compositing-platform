@@ -31,6 +31,9 @@ The renderer combines the existing source snapshot from video-compositing commit
 | `media/bg_blender_studio.mp4` | Five-second loop of the procedural Blender softbox plate `studio/sphere/plate.png` from `data/heads/shared/runs/relight_simple_sources_20261129/` |
 | `media/fg_studio_sphere.mp4` and `media/fg_studio_sphere_mask.mkv` | Project Blender sphere from `studio/sphere/uniform/` in the same run, with its exact PNG alpha exported to FFV1 |
 | `media/fg_studio_box.mp4` and `media/fg_studio_box_mask.mkv` | Project Blender striped box from `studio/striped_box/uniform/` in the same run. RGB and alpha were scaled together to half size and centered on a 720p canvas. The resized alpha is stored in FFV1. |
+| `media/fg_real_cardboard_box.mp4` and `media/fg_real_cardboard_box_mask.mkv` | Filmed cardboard box from PROVE-M scene `M_0020`. [Source notice and licence](media/PROVE-NOTICE.md) |
+| `media/fg_real_red_ball.mp4` and `media/fg_real_red_ball_mask.mkv` | Filmed red ball from PROVE-M scene `M_0002`. [Source notice and licence](media/PROVE-NOTICE.md) |
+| `media/fg_real_person.mp4` and `media/fg_real_person_mask.mkv` | Filmed person from PROVE-M scene `M_0004`. [Source notice and licence](media/PROVE-NOTICE.md) |
 | `media/bg_autumn_park_path.mp4` | Silent eight-second edit starting at 3 seconds from Ferenc Galambos's filmed autumn park path. [Original video](https://www.pexels.com/video/two-people-walking-down-a-path-in-a-park-19341599/) · [Pexels licence](https://www.pexels.com/license/) |
 
 The original camera, expanded occlusion, JEPA geometry, JEPA materials and Poly Haven HDR checkpoints above support presets that select the generic shared-head pipeline.
@@ -40,7 +43,8 @@ The original Town02, walker and bin videos match the source project's
 recorded moving background and its track match at 600 frames and 1280×720.
 The palm avenue, pine clearing, and sedan pair are native 1280×720 at 30 fps
 for 10 seconds. The Blender sphere and striped box use matching RGB and
-alpha at their original 1280×720 and 12 fps. Stage can pair any foreground
+alpha at their original 1280×720 and 12 fps. The three filmed foreground
+pairs are 81 matched RGB and matte frames at 1280×720 and 16 fps. Stage can pair any foreground
 with any scene. The autumn park path uses untracked camera placement.
 Verify all bundled checkpoints and media from the checkout root:
 

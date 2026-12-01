@@ -59,7 +59,7 @@ With Chrome and `npm ci`, run `node tools/check_compositor.mjs --presets test,te
 
 ## Package the worker
 
-The bundled presets use the joint 720p compositor with the fresh 192×2 camera head. The first V-JEPA pass estimates camera calibration, occlusion context and joint sun/HDR on the clean background. After foreground placement and visibility, DINOv3-B reads the rough composite and predicts depth, normals and materials. The renderer uses these estimates for fast ground shadows, foreground relighting and the final RGB blend. The worker archive includes the pinned DINOv3-B snapshot, CARLA streets and woodland, a Blender park and studio, a filmed autumn path, and five actors with matched mattes. [Demo assets and provenance](../icf_demo/README.md)
+The bundled presets use the joint 720p compositor with the fresh 192×2 camera head. The first V-JEPA pass estimates camera calibration, occlusion context and joint sun/HDR on the clean background. After foreground placement and visibility, DINOv3-B reads the rough composite and predicts depth, normals and materials. The renderer uses these estimates for fast ground shadows, foreground relighting and the final RGB blend. The worker archive includes the pinned DINOv3-B snapshot, CARLA streets and woodland, a Blender park and studio, a filmed autumn path, and eight actors with matched mattes. [Demo assets and provenance](../icf_demo/README.md)
 
 Build the submission archive and Slurm template from the local checkout. The packager checks the bundled assets against their SHA-256 manifest. Run `git lfs pull` again if the packager reports a missing or unhydrated `icf_demo/encoders/dinov3-vitb16/model.safetensors` file.
 
@@ -140,7 +140,7 @@ WORKER="$ICF_RELEASE/compositor-worker"
   --ssh-host "$ICF_SSH_HOST" --control-path "$ICF_CONTROL_PATH"
 ```
 
-Open `http://127.0.0.1:8000/app/#stage/icf` in Chrome. The Stage follows the current prerecorded scene, which starts on the worker before Chrome connects. Choose a background from **Scene** and select the walker, traffic bin, sedan, sphere, or striped box from **Foreground actor**. Hold WASD or the on-screen buttons to move the actor, and click the picture to place it. Use the **Foreground size** buttons or the `−` and `+` keys to resize the actor in place. A link such as `/app/#stage/icf/tracked` selects a scene when connecting. Choose **Connect** to reconnect after disconnecting. The default `#stage` page also offers **Connect** when a prepared catalogue is unavailable.
+Open `http://127.0.0.1:8000/app/#stage/icf` in Chrome. The Stage follows the current prerecorded scene, which starts on the worker before Chrome connects. Choose a background from **Scene** and a cutout from **Foreground actor**. The filmed options include a cardboard box, a red ball, and a person. Hold WASD or the on-screen buttons to move the actor, and click the picture to place it. Use the **Foreground size** buttons or the `−` and `+` keys to resize the actor in place. A link such as `/app/#stage/icf/tracked` selects a scene when connecting. Choose **Connect** to reconnect after disconnecting. The default `#stage` page also offers **Connect** when a prepared catalogue is unavailable.
 
 For the browser smoke test, disconnect any browser using the worker, then run `node tools/check_compositor.mjs --presets fixed,tracked --relit` from the laptop checkout. It checks relit frames with shadows, both actor selections, movement, placement, foreground resizing, and switching in and out of ICF.
 

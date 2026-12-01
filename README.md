@@ -4,7 +4,7 @@ Walk an object around a background video in the browser, with shadows, occlusion
 
 ## Run the standalone ICF demo
 
-The `compositor-demo-media` branch includes Stage, the worker renderer and trained heads, eight presets, and five foreground actors with matching masks. The demo uses single-frame V-JEPA and DINOv3-B for 720p compositing, foreground relighting, and ground shadows. Git LFS delivers the verified DINOv3-B checkpoint with the branch. Bootstrap downloads the public V-JEPA checkpoint and the pinned worker runtime once before submission. [Clone, package, submit, and connect](docs/ICF_COMPOSITOR.md#checkout-and-local-setup)
+The `compositor-demo-media` branch includes Stage, the worker renderer and trained heads, eight presets, and eight foreground actors with matching masks. The demo uses single-frame V-JEPA and DINOv3-B for 720p compositing, foreground relighting, and ground shadows. Git LFS delivers the verified DINOv3-B checkpoint with the branch. Bootstrap downloads the public V-JEPA checkpoint and the pinned worker runtime once before submission. [Clone, package, submit, and connect](docs/ICF_COMPOSITOR.md#checkout-and-local-setup)
 
 With the local web service and worker relay running, open `http://127.0.0.1:8000/app/#stage/icf`. The **Scene** and **Foreground actor** menus control the two inputs independently. Presenter camera requests browser access for video input.
 
