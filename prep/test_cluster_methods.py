@@ -53,7 +53,7 @@ def test_camera_from_depth_models(tmp):
         out = f"{tmp}/camera-{method}"
         stage.run("camera", method, {"plate": f"{tmp}/plate"}, out, {"cache": f"{tmp}/cache"})
         c = json.load(open(f"{out}/camera.json"))
-        close(c["camera"])  # theta from the sky edge, half a row off the true horizon
+        close(c["camera"])  # theta from the median of the depth rows
         assert c["confidence"] == "high" and f"{method}_plane" in c["estimates"], c
 
 

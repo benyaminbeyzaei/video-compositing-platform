@@ -1,5 +1,7 @@
-# Camera stage, sky_and_depth method: the camera estimated once from the clean plate and then frozen: the sky edge, a plane
-# fit to DepthPro's metric depth and the ground line of DepthPro and Depth Anything V2, combined with a confidence.
+# Camera stage, sky_and_depth method: the camera estimated once from the clean plate and then frozen: a plane fit to
+# DepthPro's metric depth and the ground line of DepthPro and Depth Anything V2, combined with a confidence. The name is
+# from versions 1 and 2, which took the horizon from the sky's edge when that edge was clear; version 3 uses the depth
+# models only, because a strong straight edge across a picture is the horizon only over flat open ground.
 # inputs: {"plate": <folder with plate.png>}   params: {"cache": <folder for the models' outputs, default out/cache>}
 #   -> out/camera.json (docs/CONTRACTS.md)
 # Conventions (render/README.md): camera at (0, h, 0) pitched down by theta, no roll; v = cy - f*tan(theta) is the horizon.
@@ -7,15 +9,12 @@ import json, math
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import maximum_filter1d
 
 from metric_depth import GROUND
 from models import dav2_cached, depthpro_cached
 
-VERSION = 2  # 2: the own estimate always, no standard camera when uncertain (plan 036)
-WARN_PX = 15  # horizon estimates further apart than this need the user's correction
-SKY_CLEAR = 3  # the sky edge counts when it is this many times stronger than any other row change
-MARGIN, BLOCKS, SPAN = 0.04, 16, 0.6  # sky edge: rows ignored at top and bottom, column blocks, share that must agree
+VERSION = 3  # 2: the own estimate always, no standard camera when uncertain (plan 036); 3: no sky edge
+WARN_PX = 15  # horizon estimates further apart than this get a warning
 AGREE_PX = 25  # horizon rows this close count as agreeing (confidence)
 FOV_RANGE = (
     35,
@@ -60,30 +59,6 @@ def plane_fit(points, rng, iters=500):
     return n, n @ centre, best.mean()
 
 
-def sky_edge(plate):
-    """Row of the strongest change in the row-mean colour (the sky/ground line) that spans most of the width, and how much
-    it beats any other row change. The top and bottom MARGIN of the rows and dark rows of one colour (letterbox bars) are
-    ignored; a row spans a column block when the block's own colour changes at least half as much within 3 rows."""
-    p = plate.astype(np.float64)
-    h, w = p.shape[:2]
-    m = p.mean(axis=1)
-    g = np.linalg.norm(m[1:] - m[:-1], axis=1)  # g[r]: change between rows r and r + 1
-    b = p[:, : w // BLOCKS * BLOCKS].reshape(h, BLOCKS, -1, 3).mean(axis=2)
-    gb = maximum_filter1d(np.linalg.norm(b[1:] - b[:-1], axis=2), 7, axis=0)
-    span = (gb >= 0.5 * g[:, None]).mean(axis=1)
-    # shortcut: only dark bars count, because a flat rendered sky is one colour too; upgrade if light bars turn up.
-    bar = (p.std(axis=1).max(axis=1) < 2) & (m.max(axis=1) < 24)
-    ok = ~bar[:-1] & ~bar[1:]
-    margin = round(MARGIN * h)
-    ok[:margin] = ok[h - 1 - margin :] = False
-    r = int(np.where(ok & (span >= SPAN), g, -1).argmax())
-    if not (ok[r] and span[r] >= SPAN):  # no edge across the picture
-        return {"horizon_v": r + 1.0, "strength_ratio": 0.0, "span": float(span[r])}
-    rest = np.where(ok, g, 0)
-    rest[max(0, r - 2) : r + 3] = 0
-    return {"horizon_v": r + 1.0, "strength_ratio": float(g[r] / max(rest.max(), 1e-9)), "span": float(span[r])}
-
-
 def estimate(plate, cache, metric=depthpro_cached, name="depthpro"):
     """Every single estimate, keyed by method. Angles in degrees, rows in pixels (continuous, v down).
     The depth models' outputs are kept in the folder cache, under a hash of the plate. metric(plate, cache) gives the
@@ -115,7 +90,6 @@ def estimate(plate, cache, metric=depthpro_cached, name="depthpro"):
     vh, slope = line_fit(depth)
     est[f"{name}_line"] = {"horizon_v": vh, "slope": slope}
     est["dav2_line"] = {"horizon_v": line_fit(dav2_cached(plate, cache))[0]}
-    est["sky_edge"] = sky_edge(plate)
     return est
 
 
@@ -125,40 +99,30 @@ def fov_deg(f, w):
 
 def combine(est, w, h, name="depthpro"):
     """The method's own camera, never replaced by a standard one (plan 036): f is the median of the f estimates, the
-    horizon the sky edge when it is clear, else the median of the depth-based rows, h the metric plane fit; theta follows
-    from the horizon row and f. Confidence is high when a clear sky edge has a depth-based row within AGREE_PX of it, or
-    the depth-based rows agree within AGREE_PX; it and the warnings are information only and change no value.
+    horizon the median of the estimates' rows, h the metric plane fit; theta follows from the horizon row and f.
+    Confidence is high when the rows agree within AGREE_PX; it and the warnings are information only and change no value.
     Returns the camera, the warnings, where h came from, and the fields for clip.json."""
     cx, cy = w / 2, h / 2
     f = float(np.median([e["f"] for e in est.values() if "f" in e]))
-    sky = est["sky_edge"]
-    depth_rows = [e["horizon_v"] for k, e in est.items() if k != "sky_edge"]
-    rows = depth_rows + ([sky["horizon_v"]] if sky["strength_ratio"] > 0 else [])  # 0: no edge across the picture
-    clear = sky["strength_ratio"] >= SKY_CLEAR
-    high = (
-        clear
-        and min(abs(r - sky["horizon_v"]) for r in depth_rows) <= AGREE_PX
-        or max(depth_rows) - min(depth_rows) <= AGREE_PX
-    )
+    rows = [e["horizon_v"] for e in est.values()]
+    high = max(rows) - min(rows) <= AGREE_PX
     fields = {"confidence": "high" if high else "low", "horizon_spread_px": float(max(rows) - min(rows))}
     warnings = []
     if not FOV_RANGE[0] <= fov_deg(f, w) <= FOV_RANGE[1]:
         warnings.append(
             f"estimated field of view {fov_deg(f, w):.0f} deg is outside the usual {FOV_RANGE[0]}..{FOV_RANGE[1]}"
         )
-    vh = sky["horizon_v"] if clear else float(np.median(depth_rows))
+    vh = float(np.median(rows))
     if not high:
-        warnings.append(
-            f"camera uncertain (horizon estimates {min(rows):.0f} to {max(rows):.0f}): check the horizon by hand"
-        )
+        warnings.append(f"camera uncertain: horizon estimates {min(rows):.0f} to {max(rows):.0f}")
     elif max(rows) - min(rows) > WARN_PX:
-        warnings.append(f"horizon estimates differ by {max(rows) - min(rows):.1f} px: check the horizon by hand")
+        warnings.append(f"horizon estimates differ by {max(rows) - min(rows):.1f} px")
     roll = est[f"{name}_plane"]["roll_deg"]
     if abs(roll) > 1:
         warnings.append(f"estimated roll {roll:.2f} deg; the page assumes none")
     cam_h = est[f"{name}_plane"]["h"]
     if not 0.2 <= cam_h <= 50:
-        warnings.append(f"estimated camera height {cam_h:.3g} m is implausible: set the object size by hand")
+        warnings.append(f"estimated camera height {cam_h:.3g} m is implausible")
     cam = {"f": f, "cx": cx, "cy": cy, "h": cam_h, "theta_deg": math.degrees(math.atan2(cy - vh, f))}
     return cam, warnings, f"{name} plane fit (metric depth model)", fields
 

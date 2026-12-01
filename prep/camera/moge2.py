@@ -6,7 +6,7 @@
 from camera import sky_and_depth
 from models import MOGE2, moge2_cached
 
-VERSION = 2  # 2: sky_and_depth keeps the own estimate (plan 036)
+VERSION = 3  # 2: sky_and_depth keeps the own estimate (plan 036); 3: sky_and_depth without the sky edge
 PARAMS = {"model": MOGE2}
 
 
