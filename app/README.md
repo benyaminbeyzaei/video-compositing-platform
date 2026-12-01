@@ -20,6 +20,7 @@ A calm tool for five researchers, not a product page: no hero, slogans, decorati
 - **Type:** the system font. `--size-small` 13 px (labels, controls, captions, tables), `--size-body` 15 px, `--size-read` 17 px (the article's running text and a view's first sentence), `--size-h3` 17 px, `--size-h2` 22 px, `--size-h1` 32 px (26 px on a phone); weights 700, 650, 600. Headings are tighter in tracking and leading, small text a little looser. Sizes are in `rem`, so the browser's text size scales the page.
 - **Space:** `--space-1` to `--space-8` = 4, 8, 12, 16, 24, 32, 48, 64 px. Page width `--page` (1280 px), reading width `--measure` (about 70 characters). `--radius` 8 px, `--radius-small` 4 px, `--rule` the one hairline.
 - **Motion:** only press feedback (a button shrinks to 97 % for `--press`, 100 ms); nothing moves by itself. `prefers-reduced-motion` turns that off too, and previews then never play on hover.
+- **A key's button looks pressed while the key is down**, however it is pressed: the pointer on the button, the real key anywhere on the view, or the real key with the picture's frame focused (`keys.js`: the class `held`; the button names its key in `data-hold`, `data-press` or `data-key`). Enter or Space on a focused button shows it for a moment.
 
 Which component for what (build it with the helper named, from `app.js` or `configs.js`):
 

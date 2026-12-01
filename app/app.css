@@ -120,6 +120,8 @@ button:hover, .button:hover { border-color: var(--muted); }
 button:active:not(:disabled), .button:active { transform: scale(0.97); }  /* feedback on press, not on release */
 .primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .primary:hover { border-color: var(--accent); }
+/* A button whose key is down, pressed here or on the keyboard (keys.js) */
+button.held, button[data-press]:active:not(:disabled), button[data-key]:active:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--text); transform: scale(0.97); }
 button[aria-pressed="true"], .versions [aria-current="page"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
 /* An unavailable control looks the same whatever kind it is: quiet text on the page's surface, never on the accent */
 button:disabled, button:disabled:hover, .button[aria-disabled="true"], .primary[aria-disabled="true"] {
@@ -355,7 +357,7 @@ details > :not(summary) + * { margin-top: var(--space-3); }
 }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }
-  button:active, .button:active, .pad button.held { transform: none !important; }
+  button:active, .button:active, button.held { transform: none !important; }
 }
 
 /* Stages and Connections */
