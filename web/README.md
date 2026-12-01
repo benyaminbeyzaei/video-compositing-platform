@@ -1,5 +1,7 @@
 # web: the live page
 
+This is the client's **compose mode**. Its **frame mode** is `web/frame/` (`index.html`, `frame.js`): it shows whole frames made by a live method of the `frame` kind and sends the keys held, clicks on the picture and size steps; address `web/frame/?method=<name>&<option>=<value>`. Both: [`../docs/PLATFORM.md`](../docs/PLATFORM.md).
+
 Draws an object walking on a background video, with its shadow, in one WebGL 2 fragment shader. Object and background are picked separately from the clips listed in `web/clips.json` (written by hand: a name means the folder `data/clips/<name>/`, `{"name": "lawn-v1-prepared", "path": "data/prepared/lawn-v1", "kind": "background"}` names another folder), so any object can stand on any background. `"kind"` is `"clip"` (object and background, the default), `"background"` or `"object"`. A git-ignored `web/clips.local.json` of the same form, written by `prep/run.py`, is added to the list (an entry there replaces one of the same name), so prepared pairs never touch the committed list. Only clips with an object sheet are offered as objects.
 
 - **Background:** `<folder>/atlas.mp4` (layout in `render/README.md`), rows 0 to 719 and the frame code. This video is the only clock. Its object tiles are ignored. Camera, sun, size and frame count come from the background's `clip.json`, the walk for the benchmark and the capture from its `track.json`, and the shadow darkness from `web/clips/<bg>.json` (a rendered clip's, measured) or else from `clip.json` (a prepared background's, estimated by the shadow stage).

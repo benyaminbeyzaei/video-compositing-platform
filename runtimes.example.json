@@ -1,13 +1,23 @@
 {
   "cluster": {
-    "helper": "../../.ai/bin/cluster.sh",
     "ssh_host": "mlp",
-    "live_tier": "paid",
+    "login": "kinit <you>@INF.ED.AC.UK",
+    "dir": "vc",
+    "run": "live",
     "setup": "source ~/vc/envs/prep/bin/activate && export HF_HOME=~/.cache/huggingface TORCH_HOME=~/.cache/torch",
+    "live_tier": "paid",
+    "sbatch": {
+      "paid": ["--partition=<partition>", "--account=<your account>", "--qos=<your qos>", "--gres=gpu:nvidia_l40s:1"],
+      "free": ["--partition=ICF-Free", "--account=research", "--qos=research"]
+    },
+    "helper": "../../.ai/bin/cluster.sh",
     "time": "01:00:00",
     "mem": "32G",
     "cpus": 8,
     "gpus": 1,
     "poll_s": 60
+  },
+  "local": {
+    "python": "prep/.venv/bin/python"
   }
 }

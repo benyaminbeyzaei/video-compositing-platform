@@ -1,6 +1,7 @@
 # Live method for testing the frame kind: a flat colour at 1280 x 720 with the frame number and the keys held.
 from PIL import Image, ImageDraw, ImageFont
 
+TITLE = 'Test frames (no model)'
 VERSION = 1
 KIND = 'frame'
 FPS = 30

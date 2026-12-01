@@ -10,9 +10,10 @@
 #SBATCH --no-requeue
 #SBATCH --output=live-%j.out
 cd "$SLURM_SUBMIT_DIR/.."
-source ~/vc/envs/prep/bin/activate
-export HF_HOME=~/.cache/huggingface TORCH_HOME=~/.cache/torch  # the model weights (normals_model), as tools/cluster_batch.sbatch
+source live/env.sh  # the "setup" line of runtimes.local.json: the Python environment and the model caches
+export HF_HOME=${HF_HOME:-$HOME/.cache/huggingface} TORCH_HOME=${TORCH_HOME:-$HOME/.cache/torch}
+mkdir -p data && ln -sfn "$(cd ../.. && pwd)/models" data/models  # the models tools/setup.py --cluster put on the cluster
 echo "node $(hostname)"; nvidia-smi -L
-info=~/vc/live/$SLURM_JOB_ID
+info="$(cd ../.. && pwd)/live/$SLURM_JOB_ID"
 trap 'rm -rf "$info"' EXIT
 python live/server.py --host 0.0.0.0 --info-dir "$info" --idle 600 --limit 7200 --background data/live/background  # the job's --time ends it first

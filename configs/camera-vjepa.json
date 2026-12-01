@@ -1,0 +1,6 @@
+{
+  "title": "Camera from V-JEPA",
+  "description": "Depth Pro + Depth Anything V2, but the camera's tilt, focal length and height come from a small head on a frozen V-JEPA 2.1 video model that reads the background video itself; the head was trained on rendered street scenes only. Roll is estimated but not used. Runs on the cluster only.",
+  "kind": "prepared",
+  "stages": {"camera": {"method": "vjepa_head", "runtime": "cluster"}}
+}

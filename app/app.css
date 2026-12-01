@@ -120,9 +120,13 @@ button:hover, .button:hover { border-color: var(--muted); }
 button:active:not(:disabled), .button:active { transform: scale(0.97); }  /* feedback on press, not on release */
 .primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .primary:hover { border-color: var(--accent); }
-.primary[aria-disabled="true"] { background: var(--surface); border-color: var(--line); color: var(--muted); font-weight: 400; pointer-events: none; }
 button[aria-pressed="true"], .versions [aria-current="page"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
-button:disabled { color: var(--muted); cursor: default; border-color: var(--line); }
+/* An unavailable control looks the same whatever kind it is: quiet text on the page's surface, never on the accent */
+button:disabled, button:disabled:hover, .button[aria-disabled="true"], .primary[aria-disabled="true"] {
+  background: var(--surface); border-color: var(--line); color: var(--muted); font-weight: 400; cursor: default;
+}
+.button[aria-disabled="true"], .primary[aria-disabled="true"] { pointer-events: none; }
+button.link:disabled { background: none; color: var(--muted); text-decoration: none; }
 .buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .versions { display: inline-flex; border: var(--rule); border-radius: var(--radius); overflow: hidden; }
 .versions > * { border: 0; border-radius: 0; padding-inline: var(--space-2); }
@@ -353,3 +357,22 @@ details > :not(summary) + * { margin-top: var(--space-3); }
   * { scroll-behavior: auto !important; transition: none !important; }
   button:active, .button:active, .pad button.held { transform: none !important; }
 }
+
+/* Stages and Connections */
+.bar nav.more { margin-right: 0; font-size: var(--size-small); }
+a.live-status { text-decoration: none; }
+.overlay a { color: inherit; font-weight: 600; }
+.session { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.session .dot { flex: none; width: var(--space-3); height: var(--space-3); border-radius: 50%; border: var(--rule); border-color: var(--muted); }
+.session[data-state="connected"] .dot { background: var(--accent); border-color: var(--accent); }
+.session[data-state="starting"] .dot, .session[data-state="queued"] .dot, .session[data-state="running"] .dot { border-color: var(--accent); animation: wait 1s ease-in-out infinite alternate; }
+@keyframes wait { to { background: var(--accent); } }
+@media (prefers-reduced-motion: reduce) { .session .dot { animation: none; } }
+.envs { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: var(--space-4); }
+.env { display: grid; gap: var(--space-3); align-content: start; }
+.env .buttons { align-items: end; }
+.badge.warn { background: var(--warn-soft); border-color: var(--warn); }
+button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font: inherit; }
+.pickers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.connections th[scope="row"], .connections .badge { white-space: nowrap; }
+.callout { max-width: var(--measure); margin-top: var(--space-4); padding: var(--space-3) var(--space-4); border-radius: var(--radius); background: var(--accent-soft); border-left: var(--bar) solid var(--accent); font-size: var(--size-body); }

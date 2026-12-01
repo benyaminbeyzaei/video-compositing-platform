@@ -6,6 +6,7 @@ from pathlib import Path
 
 import given_mask  # live/server.py puts live/methods/ and prep/ on the path
 
+TITLE = 'Surface directions from the mask'
 VERSION = 2
 KIND = 'object_layer'
 FPS = 30
@@ -24,15 +25,18 @@ def open(request):
     global theta, frames, gpu
     import _normals_gpu as gpu
     info = given_mask.open(request)
-    frames, theta = gpu.upload(given_mask.frames), tilt(request)
+    with gpu.LOCK:
+        frames, theta = gpu.upload(given_mask.frames), tilt(request)
+        gpu.warm(frames, lambda rgba: gpu.pack(rgba, gpu.to_world(gpu.inflate(rgba[..., 3]), theta)))
     return {**info, 'panels': ['colour', 'alpha', 'normals']}
 
 
 def step(t, keys):
     rgba = frames[int(t * FPS) % len(frames)]
-    a = time.perf_counter()
-    n = gpu.to_world(gpu.inflate(rgba[..., 3]), theta)
-    gpu.sync()
-    b = time.perf_counter()
-    picture = gpu.pack(rgba, n)
+    with gpu.LOCK:
+        a = time.perf_counter()
+        n = gpu.to_world(gpu.inflate(rgba[..., 3]), theta)
+        gpu.sync()
+        b = time.perf_counter()
+        picture = gpu.pack(rgba, n)
     return picture, {'normals_ms': round((b - a) * 1000, 2), 'pack_ms': round((time.perf_counter() - b) * 1000, 2)}

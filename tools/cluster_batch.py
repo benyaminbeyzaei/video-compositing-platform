@@ -19,7 +19,8 @@ WEIGHTS = ("apple/DepthPro-hf", "depth-anything/Depth-Anything-V2-Metric-Outdoor
            "depth-anything/Depth-Anything-V2-Large-hf", "depth-anything/Depth-Anything-V2-Small-hf",
            "onnx-community/BiRefNet-ONNX", "Ruicheng/moge-2-vitl")
 TORCH_WEIGHTS = ("hub/geocalib/pinhole.tar", "hub/checkpoints/depthpro2-l-tegstu7fim.pt",
-                 "hub/checkpoints/depthpro2-fov-ew55zg4kq7.pt")  # under $TORCH_HOME
+                 "hub/checkpoints/depthpro2-fov-ew55zg4kq7.pt", "hub/checkpoints/vjepa2_1_vitb_dist_vitG_384.pt",
+                 "vjepa2/app/vjepa_2_1/models/vision_transformer.py")  # under $TORCH_HOME
 
 
 def build(folder, specs):

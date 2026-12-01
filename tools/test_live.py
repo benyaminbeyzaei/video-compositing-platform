@@ -23,6 +23,7 @@ def session_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(live_session, 'LIVE', tmp_path)
     monkeypatch.setattr(live_session, 'SESSION', tmp_path / 'session.json')
     monkeypatch.setattr(live_session, 'TOKEN', tmp_path / 'token')
+    monkeypatch.setattr(live_session, 'START_LOG', tmp_path / 'start.log')
     return tmp_path
 
 
@@ -250,14 +251,15 @@ def test_a_failed_scancel_of_a_requeued_job_keeps_the_session(session_dir, monke
 
 
 @pytest.mark.parametrize('settings, options', [('', []),
-                                               (', "live_tier": "free"', ['--partition=ICF-Free', '--account=research', '--qos=research'])])
+                                               (', "live_tier": "free"', ['--partition=ICF-Free', '--account=research', '--qos=research']),
+                                               (', "sbatch": {"paid": ["--account=mine"]}', ['--account=mine'])])
 def test_the_tier_from_runtimes_local_json_reaches_the_submit(session_dir, tmp_path, monkeypatch, settings, options):
     root = tmp_path / 'root'
     for d in ('live', 'prep/normals', 'tools'):
         (root / d).mkdir(parents=True)
     for f in ('prep/models.py', 'prep/contract.py', 'tools/make_sheet.py'):  # what the copy for the job takes along
         (root / f).touch()
-    (root / 'runtimes.local.json').write_text('{"cluster": {"helper": "h", "ssh_host": "mlp"%s}}' % settings)
+    (root / 'runtimes.local.json').write_text('{"cluster": {"ssh_host": "mlp", "setup": "source env"%s}}' % settings)
     monkeypatch.setattr(live_session, 'ROOT', root)
     calls = []
 
@@ -268,7 +270,83 @@ def test_the_tier_from_runtimes_local_json_reaches_the_submit(session_dir, tmp_p
     monkeypatch.setattr(live_session, 'helper', helper)
     with pytest.raises(SystemExit, match='submitted'):
         live_session.start_cluster(20)
-    assert calls[-1] == ('submit', 'live', 'live/session.sbatch', '--time=20', *options)
+    assert calls[-1] == ('submit', 'live/session.sbatch', '--time=20', *options)
+    assert (session_dir / 'run' / 'live' / 'env.sh').read_text() == 'source env\n'  # the job's environment, from the settings
+    assert live_session.read()['starter_pid'] == os.getpid() and 'job' not in live_session.read()
+
+
+def test_a_start_that_dies_before_submitting_ends_with_its_reason(session_dir):
+    live_session.write({'mode': 'cluster', 'minutes': 30, 'submitted': time.time(), 'starter_pid': os.getpid()})
+    assert live_session.status()['state'] == 'starting'
+    live_session.write({'mode': 'cluster', 'minutes': 30, 'submitted': time.time(), 'starter_pid': 2 ** 22 + 1})  # no such process
+    live_session.START_LOG.write_text('the start failed: sync on the cluster failed: Permission denied\n')
+    st = live_session.status()
+    assert st['state'] == 'ended' and 'Permission denied' in st['reason']
+
+
+def test_environments_say_what_is_ready_and_how_to_fix_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(live_session, 'ROOT', tmp_path)
+    monkeypatch.setattr(live_session, 'checked', {})
+    cluster, local = live_session.environments()
+    assert (cluster['id'], cluster['ready'], local['id'], local['ready']) == ('cluster', False, 'local', True)
+    assert 'runtimes.local.json' in cluster['detail'] and cluster['fix']
+    (tmp_path / 'runtimes.local.json').write_text('{"cluster": {"ssh_host": "mlp", "login": "kinit me"}}')
+    monkeypatch.setattr(live_session.subprocess, 'run', lambda *a, **k: types.SimpleNamespace(returncode=255, stdout='', stderr='Permission denied'))
+    cluster = live_session.environments()[0]
+    assert not cluster['ready'] and 'Permission denied' in cluster['detail'] and cluster['fix'] == 'kinit me'
+
+
+def test_methods_say_what_they_offer_and_what_is_missing(tmp_path, monkeypatch):
+    listed = {m['name']: m for m in server.list_methods()}
+    assert listed['test_frame']['title'] and listed['test_frame']['missing'] == [] and listed['test_frame']['choices'] == {}
+    v = listed['vjepa_compositor']
+    assert v['kind'] == 'frame' and {'scene', 'actor'} <= set(v['choices']) and v['choices']['scene']['options']
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('vc', ROOT / 'live/methods/vjepa_compositor.py')
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    monkeypatch.setattr(m, 'SOURCE', tmp_path)  # no weights there
+    assert any('fresh_192x2_720p.pt' in f for f in m.check()) and any('vjepa2_1_vitb' in f for f in m.check())
+
+
+def test_a_frame_method_gets_events_sends_its_own_jpeg_and_is_closed(tmp_path, monkeypatch):
+    events, closed, pictures = [], [], [None, b'\xff\xd8 not really a jpeg', None]
+
+    def step(t, keys):
+        return (pictures.pop(0) if pictures else None), {'render_ms': 2, 'meta': {'source_frame': 7}}
+    fake = types.SimpleNamespace(KIND='frame', VERSION=1, FPS=30, check=lambda: [], open=lambda request: {'click': True}, step=step,
+                                 event=events.append, close=lambda: closed.append(True))
+    monkeypatch.setattr(server, 'load_method', lambda name: fake)
+
+    async def run():
+        async with live_client() as client:
+            async with client.ws_connect('/stream', headers={'Authorization': 'Bearer token'}) as ws:
+                await ws.send_json({'type': 'open', 'method': 'fake', 'request': {}})
+                assert (await ws.receive_json())['click'] is True
+                await ws.send_json({'type': 'event', 'kind': 'click', 'x': 0.25, 'y': 0.5, 'source_frame': 7})
+                msg = await ws.receive()  # the one picture: the steps that returned None sent nothing
+                head, _, body = msg.data.partition(b'\n')
+                assert body == b'\xff\xd8 not really a jpeg'
+                assert json.loads(head)['source_frame'] == 7 and json.loads(head)['timings']['render_ms'] == 2
+            for _ in range(50):  # the program closes the method once it sees the stream gone
+                if closed:
+                    break
+                await asyncio.sleep(0.1)
+    asyncio.run(run())
+    assert events == [{'kind': 'click', 'x': 0.25, 'y': 0.5, 'source_frame': 7}] and closed == [True]
+
+
+def test_a_method_with_something_missing_is_refused_with_what(tmp_path, monkeypatch):
+    fake = types.SimpleNamespace(KIND='frame', VERSION=1, check=lambda: ['weights/x.pt'], open=lambda r: {}, step=lambda t, k: (None, {}))
+    monkeypatch.setattr(server, 'load_method', lambda name: fake)
+
+    async def run():
+        async with live_client() as client:
+            async with client.ws_connect('/stream', headers={'Authorization': 'Bearer token'}) as ws:
+                await ws.send_json({'type': 'open', 'method': 'fake', 'request': {}})
+                msg = await ws.receive_json()
+                assert msg['type'] == 'error' and 'weights/x.pt' in msg['message']
+    asyncio.run(run())
 
 
 def test_back_end_serves_files_and_status(session_dir, monkeypatch):
@@ -284,6 +362,16 @@ def test_back_end_serves_files_and_status(session_dir, monkeypatch):
             status = await (await client.get('/api/live/status')).json()
             assert status['state'] == 'none' and {m['name'] for m in status['methods']} >= {'given_mask', 'test_frame'}
             assert (await client.post('/api/live/stop', headers={'Origin': 'http://evil.example'})).status == 403
+            session = await (await client.get('/api/session')).json()
+            assert session['state'] == 'none' and all(m['state'] in ('offline', 'missing') and 'title' in m for m in session['methods'])
+            assert {e['id'] for e in await (await client.get('/api/environments')).json()} == {'cluster', 'local'}
+            assert (await client.post('/api/session', json={'env': 'local'}, headers={'Origin': 'http://evil.example'})).status == 403
+            assert (await client.post('/api/session', json={'env': 'moon'})).status == 400
+            assert (await client.post('/api/session', json={'env': 'local', 'minutes': 500})).status == 400
+            catalog = await client.get('/api/catalog')
+            if catalog.status == 200:  # only what is on the disk
+                for item in (await catalog.json())['backgrounds']:
+                    assert item['versions']
             r = await client.get('/api/live/stream', headers={'Origin': 'http://evil.example', 'Upgrade': 'websocket', 'Connection': 'Upgrade',
                                                                'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ=='})
             assert r.status == 403

@@ -2,7 +2,9 @@
 // Every number shown comes from the catalogue or is quoted from prep/README.md, web/README.md or render/README.md; the
 // foot point's 15 to 26 px is from plans 010 and 013 (the report that held it was removed in plan 047).
 import './live.js';
-import { renderStage } from './stage.js';
+import { renderStage, MODES } from './stage.js';
+import { renderFrames } from './frames.js';
+import { renderConnections } from './connections.js';
 import { renderConfigs, stageTimes } from './configs.js';
 
 const main = document.getElementById('main');
@@ -70,6 +72,7 @@ addEventListener('click', e => {
 function showPick() {
   const gpu = selection.obj?.startsWith('gpu:'), ready = find('bg', selection.bg) && (gpu || find('obj', selection.obj));
   const compose = document.getElementById('compose');
+  if (!compose) return;
   compose.setAttribute('aria-disabled', ready ? 'false' : 'true');
   compose.href = ready ? `#stage/${selection.bg}/${selection.obj}/${selection.config}` : '#stage';
   compose.title = ready ? '' : 'Choose a background and an object first';
@@ -421,17 +424,18 @@ function renderProcess(shelf, name) {
 // ---- Routing ----
 
 function route() {
-  const [view, a, b, c] = (location.hash.slice(1) || 'library').split('/').map(decodeURIComponent);
-  const current = ['stage', 'configs'].includes(view) ? view : 'library';
+  let [view, a, b] = (location.hash.slice(1) || 'truth').split('/').map(decodeURIComponent);
+  if (view === 'stage') view = b?.startsWith('gpu:') ? 'object' : find('bg', a)?.v?.kind === 'exact' ? 'truth' : 'prepared';  // older links
+  const current = view === 'process' ? 'library' : view;
   document.querySelectorAll('nav a').forEach(n => n.dataset.view === current ? n.setAttribute('aria-current', 'page') : n.removeAttribute('aria-current'));
-  if (!catalog) return;
-  if (view === 'process') renderProcess(a, b);
+  if (view === 'connections') renderConnections(main);  // works without a catalogue: a new machine starts here
+  else if (view === 'frames') renderFrames(main, a);
+  else if (!catalog) return;
+  else if (view === 'process') renderProcess(a, b);
   else if (view === 'configs') renderConfigs(main, a);
-  else if (view === 'stage') {  // #stage/<background>/<object>/<config>
-    if (c && catalog.configs.some(x => x.name === c)) selection.config = c;
+  else if (view in MODES) {  // #<stage>/<background>/<object>
     if (a && b) { selection.bg = a; selection.obj = b; }
-    showPick();
-    renderStage(main, catalog);
+    renderStage(main, view);
   } else renderLibrary();
   if (view === 'configs' && a) return;  // renderConfigs scrolls to the opened card
   scrollTo(0, 0);
@@ -440,13 +444,14 @@ function route() {
 addEventListener('hashchange', route);
 
 try {
-  const r = await fetch('../data/catalog/catalog.json');
+  let r = await fetch('../api/catalog');  // the back end lists only what is on the disk
+  if (!r.ok) r = await fetch('../data/catalog/catalog.json');  // a plain file server
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
   catalog = await r.json();
   showPick();
   route();
 } catch (e) {
   route();
-  main.innerHTML = `<div class="empty">${intro('No catalogue yet', `The studio reads <code>data/catalog/catalog.json</code>, which could not
+  if (!['connections', 'frames'].includes(location.hash.slice(1).split('/')[0])) main.innerHTML = `<div class="empty">${intro('No catalogue yet', `The studio reads <code>data/catalog/catalog.json</code>, which could not
   be loaded (${esc(e.message)}). From the repository root, build it and reload this page:`, commandBox('.venv/bin/python tools/build_catalog.py'))}</div>`;
 }

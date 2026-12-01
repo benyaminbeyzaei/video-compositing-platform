@@ -4,28 +4,23 @@ Interactive video compositing: an object walks on a background video, live in th
 
 ## Start
 
-Ubuntu or macOS with Chrome, Node 24, [uv](https://docs.astral.sh/uv/) and ffmpeg. From the repository root:
+Ubuntu or macOS with Chrome, Python 3.12, Node 24, [uv](https://docs.astral.sh/uv/) and ffmpeg. From the repository root:
 
 ```bash
-npm ci
-uv venv && uv pip install -r tools/requirements.txt
-uv venv prep/.venv --python 3.12
-uv pip install --python prep/.venv/bin/python --index-strategy unsafe-best-match -r prep/requirements.txt
-npm run check            # the fast tests, about 30 s; no data and no models needed
+python3 tools/setup.py                        # Python environments, the starter set (2.4 GB from Hugging Face), a final check
+npm ci && npm run check                       # the fast tests
+.venv/bin/python tools/serve.py --port 8000   # the website and its back end
 ```
 
-Every checkout (a clone, a worktree) needs its own set-up. Everything else needs `data/`, which is not in git: copy it from a team member or link to a shared copy (`ln -s <folder> data`); what is in it and what can be rebuilt: [`CONTRIBUTING.md`](CONTRIBUTING.md), Sharing data. Then:
+Open `http://127.0.0.1:8000/app/` in Chrome. The site is four stages and a Connections page ([`docs/PLATFORM.md`](docs/PLATFORM.md)):
 
-```bash
-.venv/bin/python tools/build_catalog.py           # the website's catalogue; about a minute the first time
-.venv/bin/python tools/serve.py --port 8000       # the files, plus the live GPU session's status and stream
-```
+- **Ground truth**: a rendered scene with Blender's exact data, nothing estimated.
+- **Prepared**: a background and an object, each as a config prepared it from a plain video; the two configs may differ.
+- **Live object**: a live method makes the object picture by picture; the browser composes it.
+- **Live frames**: a live method makes whole frames, such as the V-JEPA compositor.
+- **Connections**: start, stop and check the session the two live stages need, on the cluster (your own login, `runtimes.local.json`) or on this machine.
 
-Open `http://127.0.0.1:8000/app/` in Chrome: the website, with every background and object, how each config processed it with its camera and hiding scores, and a stage to walk the object around and compare configs by eye ([`app/README.md`](app/README.md)). The bare page is `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1`: W, A, S, D walk, H shows the numbers, all keys in [`web/README.md`](web/README.md).
-
-`python3 -m http.server 8000 --bind 127.0.0.1` still works for everything but the GPU session: the header then says the live back end is not running.
-
-**A live GPU session** (plan 042, [`live/README.md`](live/README.md)): `.venv/bin/python tools/live_session.py start` submits one batch job to the cluster that runs `live/server.py` on a GPU, waits until it runs and connects it through an SSH port forward; `status` and `stop` do what they say, and the job ends by itself after 10 minutes without a browser or at its time limit (`--minutes`, default 30). `start --local` runs the same program on this machine's CPU, to try the path without the cluster. While a session is connected, every view's header says so and the Stage offers its methods as "Online (GPU)" objects: an object made on the GPU and composed in the browser (the first method, `given_mask`, sends a clip's true mask; no model yet), or whole frames made on the GPU. A new live method is one file in `live/methods/`.
+`tools/setup.py --cluster` puts the models and the Python environment on the cluster once. Every checkout (a clone, a worktree) needs its own set-up; `data/` is not in git. The whole data of the project, beyond the starter set: [`CONTRIBUTING.md`](CONTRIBUTING.md), Sharing data; after adding to it, `.venv/bin/python tools/build_catalog.py` rebuilds the catalogue. The bare page is `http://127.0.0.1:8000/web/?obj=park-v1&bg=park-v1` ([`web/README.md`](web/README.md)).
 
 The browser check, with the server running:
 
@@ -38,6 +33,7 @@ Your own two videos: [`prep/README.md`](prep/README.md), From two video files to
 ## Read next
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how the parts fit, which folder to change for what, walk-throughs, the rules.
+- [`docs/PLATFORM.md`](docs/PLATFORM.md): the stages, the back end's API, environments, the channel to a live method, how to add one.
 - [`docs/CONTRACTS.md`](docs/CONTRACTS.md): the fixed output of every preparation stage.
 - [`docs/EVALUATION.md`](docs/EVALUATION.md): the benchmark and its scores, kept as the record of a try that did not work out. Scoring whole approaches with it was tried and we decided not to move forward with it, because an approach can score badly on the benchmark while what is drawn on the screen looks good (and the other way round); the approaches are compared by eye. The camera and occlusion (hiding behind things) scores are kept because they proved useful. The result files are in `results/`.
 
@@ -49,8 +45,10 @@ A generative experiment is in progress on a separate branch and is not merged ye
 |---|---|
 | `prep/` | from plain videos to page-ready runs: the stages, their methods and the runner ([`prep/README.md`](prep/README.md)) |
 | `configs/` | one file per config: which method each stage uses |
-| `web/` | the live page, and in `web/live/` the client for objects streamed from a GPU ([`web/README.md`](web/README.md)) |
+| `web/` | the client's compose mode (the live page; `web/live/`: objects streamed from a live method) and, in `web/frame/`, its frame mode ([`web/README.md`](web/README.md)) |
+| `live/` | the program a session runs, its methods, and the V-JEPA compositor ([`live/README.md`](live/README.md)) |
 | `app/` | the website over the page ([`app/README.md`](app/README.md)) |
+| `ui/` | the same website built with Astro and shadcn/ui, over the same back end ([`ui/README.md`](ui/README.md)); open `/ui/dist/` after `pnpm build` |
 | `bench/`, `results/` | the frozen benchmark and each config's scores on it (a try that did not work out, `docs/EVALUATION.md`) |
 | `tools/` | evaluation, capture, measurement, checks, demo videos ([`tools/README.md`](tools/README.md)) |
 | `render/` | Blender scripts for the test clips with exact ground truth ([`render/README.md`](render/README.md)) |
