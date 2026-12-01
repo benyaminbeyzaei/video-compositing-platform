@@ -16,7 +16,7 @@ export const time = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s %
 const memory = mb => mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
 const num = x => x === null || x === undefined ? 'not measured' : String(Number(x.toPrecision(3)));
 const title = (items, video) => items.find(i => i.video === video)?.title ?? video;
-const caseName = () => {  // the cost case by the titles the Library shows
+const caseName = () => {  // the cost case by its titles in the catalogue
   const k = getCatalog().cost_case;
   return `“${title(getCatalog().backgrounds, k.background)}” and “${title(getCatalog().objects, k.object)}”`;
 };
@@ -88,15 +88,6 @@ function stageTable(c) {
   });
   return table(`Every stage for ${esc(caseName(c))}${c.cost ? ` on ${esc(c.cost.machines.join(' and '))}` : ''}`,
     ['Stage', 'Method', 'Settings', '<th scope="col" class="num">Seconds</th>', '<th scope="col" class="num">Per frame</th>', '<th scope="col" class="num">Memory</th>', 'Device'], `<tbody>${rows.join('')}</tbody>`, 'stages');
-}
-
-// One run's time per stage (the Library's item page): seconds, per frame, device, where it ran, and the total.
-export function stageTimes(rows, what) {
-  return `<section class="section"><h2>Time per stage</h2>${table(`Preparing ${esc(what)} with this config`,
-    ['Stage', '<th scope="col" class="num">Seconds</th>', '<th scope="col" class="num">Per frame</th>', 'Device', 'Ran on'],
-    `<tbody>${rows.map(r => `<tr><th scope="row">${esc(stageTitle(r.stage))}</th><td class="num">${time(r.seconds)}</td>
-      <td class="num">${r.seconds_per_frame ? time(r.seconds_per_frame) : '–'}</td><td>${device(r.device)}</td><td>${esc(ranOn(r))}</td></tr>`).join('')}</tbody>
-    <tfoot><tr><th scope="row">Total</th><td class="num">${time(rows.reduce((t, r) => t + r.seconds, 0))}</td><td colspan="3"></td></tr></tfoot>`, 'stages compact')}</section>`;
 }
 
 // A config in one short card: what differs from the base config, the camera and occlusion scores against it, and a fact row for real time and

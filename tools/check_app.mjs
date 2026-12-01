@@ -77,7 +77,7 @@ const header = await page.locator('.live-status').textContent();
 check(session.state === 'connected' ? header.includes(session.gpu) : /No session|starting|queue/.test(header), `the header agrees with /api/session (${session.state})`);
 await done(page, 'connections');
 
-for (const view of ['object', 'frames', 'library', 'configs']) {
+for (const view of ['object', 'frames', 'configs']) {
   page = await open(view);
   await page.waitForTimeout(1500);
   if (session.state !== 'connected' && ['object', 'frames'].includes(view))
