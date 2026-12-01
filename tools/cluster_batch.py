@@ -3,11 +3,16 @@
 and one job that runs them in order: a smoke test, then the first run of each config, then the rest of each config
 whose first run passed. A failed run never stops the others; each prints one RUN line and each config one METHOD line.
 Usage (from the checkout root, with the cluster helper .ai/bin/cluster.sh of the project root as $R):
-  prep/.venv/bin/python tools/cluster_batch.py build <folder> <config>:<background>[:<object>] ...
+  prep/.venv/bin/python tools/cluster_batch.py build <folder> [--runtime <runtime>] [--force <stage>]... \
+      <config>:<background>[:<object>] ...
   $R sync <name> <folder> && $R submit <name> tools/cluster_batch.sbatch      (the job calls `job` below)
   $R fetch <name> data/store <folder>/fetched && $R fetch <name> 'tools/*.out' <folder>
-  prep/.venv/bin/python tools/cluster_batch.py collect <folder>       new outputs and model outputs into data/store
-then prep/run.py --config <config> --background <background> runs the local stages and makes the run as usual."""
+  prep/.venv/bin/python tools/cluster_batch.py collect <folder> [--replace]   new outputs and model outputs into data/store
+then prep/run.py --config <config> --background <background> runs the local stages and makes the run as usual.
+--runtime and --force are prep/run.py's (give run.py the same --runtime afterwards; a forced object stage is left
+out for a run without an object). A stage that several runs share is
+made by the first run that needs it, in the order the job runs them, also when it is forced. A forced stage is already
+in the store, so collect needs --replace to put the new output and its record in the old one's place."""
 import json, os, shutil, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,9 +28,9 @@ TORCH_WEIGHTS = ("hub/geocalib/pinhole.tar", "hub/checkpoints/depthpro2-l-tegstu
                  "vjepa2/app/vjepa_2_1/models/vision_transformer.py")  # under $TORCH_HOME
 
 
-def build(folder, specs):
+def build(folder, specs, runtime=None, force=()):
     """The run's copy in folder: the code, every input the jobs read, jobs/<name>.json per run with cluster stages, and
-    jobs/manifest.json ([config, run, job name] in the order given)."""
+    jobs/manifest.json ([config, run, job name] in the order given). runtime, force: as prep/run.py's."""
     import cluster, run
     shutil.rmtree(folder, ignore_errors=True)
     plans = []
@@ -34,11 +39,18 @@ def build(folder, specs):
     for spec in specs:
         config, *videos = spec.split(":")
         n = len(plans)
-        run.prepare(config, videos[0], videos[1] if len(videos) > 1 else None, dry=f"{folder}/dry")
+        obj = videos[1] if len(videos) > 1 else None
+        run.prepare(config, videos[0], obj, [f for f in force if obj or f not in run.OBJECT], f"{folder}/dry", runtime)
         if len(plans) == n:
             print(f"{spec}: no cluster stage to run (all in the store)")
         manifest += [[config, spec, p[0]] for p in plans[n:]]
     shutil.rmtree(f"{folder}/dry")
+    order, made = [], set()  # a stage two runs share: only in the job that runs first
+    in_order(manifest, lambda *m: order.append(m) or True)
+    for _, _, name in order:
+        tasks = [t for t in json.load(open(f"{folder}/jobs/{name}.json")) if t["out"] not in made]
+        made |= {t["out"] for t in tasks}
+        json.dump(tasks, open(f"{folder}/jobs/{name}.json", "w"), indent=1)
     obj = json.load(open(f"{run.RUNS}/depthpro-dav2/park-v1-obj/run.json"))["keys"]  # the smoke test: depthpro-dav2's normals again
     rec = json.load(open(f"{run.STORE}/normals/{obj['normals']}/stage.json"))
     smoke = [{"stage": "normals", "entry": {"method": rec["method"], "params": rec["params"], "runtime": "cluster"},
@@ -56,7 +68,7 @@ def build(folder, specs):
     json.dump(manifest, open(f"{folder}/jobs/manifest.json", "w"), indent=1)
     for config, spec, name in manifest:
         stages = [t["stage"] for t in json.load(open(f"{folder}/jobs/{name}.json"))]
-        print(f"{spec}: job file {name} with {', '.join(stages)}")
+        print(f"{spec}: job file {name} with {', '.join(stages) or 'nothing of its own (shared with earlier runs)'}")
 
 
 def smoke():
@@ -120,19 +132,37 @@ def job():
         print(f"METHOD {c}: {'passed' if ok else 'failed (see its RUN lines and the errors above them)'}")
 
 
-def collect(src, store):
+def collect(src, store, replace=False):
     """Moves the fetched outputs (src/<stage>/<key>/ with a record) and model outputs (src/models/) that the store does
-    not have yet into it; never replaces anything, skips unfinished <key>.tmp folders."""
+    not have yet into it; skips unfinished <key>.tmp folders. replace: a fetched output takes the place of the store's
+    (after build --force); a model output is never replaced."""
     for stage in sorted(os.listdir(src)):
         for k in sorted(os.listdir(f"{src}/{stage}")):
             dst = f"{store}/{stage}/{k}"
             done = stage == "models" or (not k.endswith(".tmp") and os.path.exists(f"{src}/{stage}/{k}/stage.json"))
+            if done and replace and stage != "models":
+                shutil.rmtree(dst, ignore_errors=True)
             if done and not os.path.exists(dst):
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 shutil.move(f"{src}/{stage}/{k}", dst)
                 print("stored", stage, k)
 
 
+def build_args(args):
+    """build's arguments after the folder: (specs, runtime, forced stages)."""
+    specs, runtime, force = [], None, []
+    while args:
+        a = args.pop(0)
+        if a == "--runtime":
+            runtime = args.pop(0)
+        elif a == "--force":
+            force.append(args.pop(0))
+        else:
+            specs.append(a)
+    return specs, runtime, force
+
+
 if __name__ == "__main__":
-    {"build": lambda: build(os.path.abspath(sys.argv[2]), sys.argv[3:]), "job": job,
-     "collect": lambda: collect(f"{sys.argv[2]}/fetched/store", os.path.join(ROOT, "data", "store"))}[sys.argv[1]]()
+    {"build": lambda: build(os.path.abspath(sys.argv[2]), *build_args(sys.argv[3:])), "job": job,
+     "collect": lambda: collect(f"{sys.argv[2]}/fetched/store", os.path.join(ROOT, "data", "store"),
+                                "--replace" in sys.argv[3:])}[sys.argv[1]]()

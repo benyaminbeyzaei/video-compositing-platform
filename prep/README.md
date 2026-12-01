@@ -53,7 +53,7 @@ A stage a config does not name, or names with depthpro-dav2's method, takes dept
 
 **The record.** Next to each output, `stage.json` holds the stage, method, version, params, the keys of its inputs (a video: its file name), the video settings it read, the runtime, the start time, `seconds` of wall time, `peak_mb` (the stage process's peak memory on the CPU side), on a GPU also `gpu_peak_mb` (torch's peak allocation; absent for a stage that uses no torch model on the GPU) and `gpu_process_mb` (the card's own count for the process, sampled by `nvidia-smi` once a second: with the CUDA context, and the only number for ONNX Runtime's BiRefNet), the `device` (`cuda` when the stage's machine has a GPU torch can use, which the models then use, else `cpu`) and the `machine` (`cpu` model, `cores`, `memory_mb`, `gpu` or null); for the frame-by-frame stages (`light`, `matte`, `normals`) also `frames` and `seconds_per_frame`.
 
-**A run** is `data/runs/<config>/<video>/`, the folder the page reads, listed as `<config>.<video>` in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). It holds relative links into `data/store/` (never into a checkout) for every file of its stages, `clip.json` (`prep/assemble.py`) and `run.json`: the config as resolved, the key of every stage, and the cost table (every record, the summed `seconds` and the largest `peak_mb`). Comparing the `keys` of two `run.json` files shows which outputs two configs share. A background run also writes the depth's scale and the video's saved set-up into `web/clips/<config>.<video>.json` (git-ignored), where the page reads them. A background run folder:
+**A run** is `data/runs/<config>/<video>/`, the folder the page reads, listed as `<config>.<video>` in `web/clips.local.json` (git-ignored, merged into `web/clips.json` by the page). It holds relative links into `data/store/` (never into a checkout) for every file of its stages, `clip.json` (`prep/assemble.py`) and `run.json`: the config as resolved, the key of every stage, and the cost table (every record, the summed `seconds` and the largest `peak_mb`). `cost.seconds` is the sum of the stages' own `seconds`: compute only, with each stage loading its models, and without the time a cluster job waited in the queue or the copying to and from the cluster. A stage two configs share is counted in both runs with the one record it has. Comparing the `keys` of two `run.json` files shows which outputs two configs share. A background run also writes the depth's scale and the video's saved set-up into `web/clips/<config>.<video>.json` (git-ignored), where the page reads them. A background run folder:
 
 | File | What |
 |---|---|
@@ -100,7 +100,7 @@ prep/.venv/bin/python prep/run.py --config depthpro-dav2 --background park-v1 --
 
 **The cluster's environment** is made once by `tools/cluster_env.sh`, run on the cluster's head node from a synced copy (`bash tools/cluster_env.sh`, about 15 minutes): a venv from `/usr/bin/python3.12` (the cluster's default `python3` is 3.14, newer than torch 2.8's wheels) with `prep/requirements.txt`'s versions in their CUDA 12.8 builds, plus `prep/requirements-cluster.txt` (onnxruntime-gpu 1.25.1, GeoCalib v1.0, MoGe and Depth Pro 2 at the commits installed in plan 034), and the weights downloaded into `~/.cache/huggingface` and `~/.cache/torch` (GPU nodes may have no internet). onnxruntime-gpu must be a CUDA 12 build: 1.31 needs CUDA 13, fails to load its CUDA library and quietly runs BiRefNet on the CPU, so `matte/birefnet.py` prints the provider it got.
 
-**Many runs in one job** (plan 034). The runtime makes one job per `prep/run.py` call; `tools/cluster_batch.py` puts the cluster stages of many runs into one job, so the queue is waited in once and every run shares one GPU: `build <folder> <config>:<background>[:<object>] ...` makes the run's copy from each run's dry run, `tools/cluster_batch.sbatch` runs a smoke test (a GPU torch can use, every package, every weight, BiRefNet opened on CUDA, one cheap stage with its record; it ends the job at once when it fails), then the first run of each config, then the rest of each config whose first run passed, printing one `RUN` line per run and one `METHOD` line per config; `collect <folder>` moves the fetched outputs that the store does not have into it. After that, `prep/run.py` for each run finds the cluster stages in the store and runs the local ones here. The commands are in the script's first lines.
+**Many runs in one job** (plan 034). The runtime makes one job per `prep/run.py` call; `tools/cluster_batch.py` puts the cluster stages of many runs into one job, so the queue is waited in once and every run shares one GPU: `build <folder> <config>:<background>[:<object>] ...` makes the run's copy from each run's dry run, `tools/cluster_batch.sbatch` runs a smoke test (a GPU torch can use, every package, every weight, BiRefNet opened on CUDA, one cheap stage with its record; it ends the job at once when it fails), then the first run of each config, then the rest of each config whose first run passed, printing one `RUN` line per run and one `METHOD` line per config; `collect <folder>` moves the fetched outputs that the store does not have into it. After that, `prep/run.py` for each run finds the cluster stages in the store and runs the local ones here. The commands are in the script's first lines. `build` takes `prep/run.py`'s `--runtime <runtime>` (every stage on it) and `--force <stage>` (repeatable); a stage several runs share goes only into the job that runs first, so it is made and timed once; a forced stage is already in the store, so `collect --replace` puts the new output and its record in the old one's place.
 
 Tests: `prep/test_cluster.py` runs the light stage of park-v1 here and through the runtime with the fake helper and compares the outputs; it also checks which stages share a job and the job script.
 
@@ -148,6 +148,73 @@ These methods cannot be installed on the development laptop (installing from sou
 | normals `model` (30 frames) | 22 to 23 | 0.74 to 0.77 | 209, 798 | 30 s, 1.0 per frame |
 
 All three jobs of plan 034 together used 0.45 GPU-hours (about 27 minutes), smoke tests included. Plan 036 made every prepared config's model stages on the five backgrounds in one job of 0.47 GPU-hours (28 minutes, smoke test included; job 3745098 on an L40S); rows, matte and normals were reused from plan 034 by key. Outputs made on the GPU equal the laptop's up to rounding: DepthPro's depth has a median relative difference of 0.1 to 0.6 %, focal lengths agree within 1 px, the cut-out's alpha within 1 of 255 except a few edge pixels. Only the rows stage's ground threshold can tip: on lawn-cloud-v1 the laptop found no ground and the GPU 27.5 %.
+
+## Preparation times on the L40S
+
+Every run of five configs on every video the catalogue names, made again on 2026-12-01 with `prep/run.py --runtime cluster` and every stage forced (`tools/cluster_batch.py build --runtime cluster --force plate --force matte`), in one job on one NVIDIA L40S of the paid tier (job 3763850, node scotia02, 1 h 12 min with its smoke test). So every stage ran on the GPU node, plate, light and movers too, and every record says `device: cuda` and names the L40S. `camera-vjepa` was not made again: its runs keep their earlier records, with plate, light and movers timed on the laptop.
+
+"Preparation" is the run's `cost.seconds`: the sum of its stages' own seconds. That is compute only, with each stage loading its models, and without the wait in the queue or the copying. Three things to know when reading it:
+
+- A stage two configs share is made once and counted in both (`depth-fit` differs from `depthpro-dav2` only in its depth stage, so the two are almost equal; the object stages are the same in every config).
+- The first use of a model on a fresh node reads its weights from the network home, which can take a minute. `depthpro-dav2` on `park-v1` ran first and paid for that: its camera took 128 s and its rows 73 s, against 21 s and 14 s on `lawn-v1` later in the same job.
+- A depth model's output for a plate is kept (`data/store/models/`), so the first stage that needs it pays for it and the later stages of that video do not.
+
+"Prepared frames per second" is frames / preparation seconds, to set beside the video's own frame rate: no config prepares as fast as the video plays.
+
+| config | video | frames | video fps | preparation (s) | prepared frames per second | GPU |
+|---|---|---|---|---|---|---|
+| `camera-moge2` | `lawn-cloud-v1` | 150 | 30 | 64 | 2.4 | NVIDIA L40S |
+| `depth-fit` | `lawn-cloud-v1` | 150 | 30 | 71 | 2.1 | NVIDIA L40S |
+| `depthpro-dav2` | `lawn-cloud-v1` | 150 | 30 | 71 | 2.1 | NVIDIA L40S |
+| `depthpro2` | `lawn-cloud-v1` | 150 | 30 | 54 | 2.8 | NVIDIA L40S |
+| `camera-moge2` | `lawn-sunmove-v1` | 150 | 30 | 58 | 2.6 | NVIDIA L40S |
+| `depth-fit` | `lawn-sunmove-v1` | 150 | 30 | 70 | 2.1 | NVIDIA L40S |
+| `depthpro-dav2` | `lawn-sunmove-v1` | 150 | 30 | 71 | 2.1 | NVIDIA L40S |
+| `depthpro2` | `lawn-sunmove-v1` | 150 | 30 | 51 | 2.9 | NVIDIA L40S |
+| `camera-moge2` | `lawn-v1` | 150 | 30 | 66 | 2.3 | NVIDIA L40S |
+| `depth-fit` | `lawn-v1` | 150 | 30 | 69 | 2.2 | NVIDIA L40S |
+| `depthpro-dav2` | `lawn-v1` | 150 | 30 | 69 | 2.2 | NVIDIA L40S |
+| `depthpro2` | `lawn-v1` | 150 | 30 | 51 | 3 | NVIDIA L40S |
+| `camera-geocalib` | `meadow-v1` | 150 | 30 | 172 | 0.87 | NVIDIA L40S |
+| `camera-moge2` | `meadow-v1` | 150 | 30 | 189 | 0.79 | NVIDIA L40S |
+| `depth-fit` | `meadow-v1` | 150 | 30 | 208 | 0.72 | NVIDIA L40S |
+| `depthpro-dav2` | `meadow-v1` | 150 | 30 | 208 | 0.72 | NVIDIA L40S |
+| `depthpro2` | `meadow-v1` | 150 | 30 | 171 | 0.88 | NVIDIA L40S |
+| `camera-geocalib` | `p019-garden-dark` | 150 | 25 | 50 | 3 | NVIDIA L40S |
+| `camera-moge2` | `p019-garden-dark` | 150 | 25 | 78 | 1.9 | NVIDIA L40S |
+| `depth-fit` | `p019-garden-dark` | 150 | 25 | 50 | 3 | NVIDIA L40S |
+| `depthpro-dav2` | `p019-garden-dark` | 150 | 25 | 50 | 3 | NVIDIA L40S |
+| `depthpro2` | `p019-garden-dark` | 150 | 25 | 51 | 2.9 | NVIDIA L40S |
+| `camera-geocalib` | `park-dolly-v1` | 150 | 30 | 125 | 1.2 | NVIDIA L40S |
+| `camera-moge2` | `park-dolly-v1` | 150 | 30 | 129 | 1.2 | NVIDIA L40S |
+| `depth-fit` | `park-dolly-v1` | 150 | 30 | 123 | 1.2 | NVIDIA L40S |
+| `depthpro-dav2` | `park-dolly-v1` | 150 | 30 | 124 | 1.2 | NVIDIA L40S |
+| `depthpro2` | `park-dolly-v1` | 150 | 30 | 123 | 1.2 | NVIDIA L40S |
+| `camera-geocalib` | `park-movers-v1` | 150 | 30 | 132 | 1.1 | NVIDIA L40S |
+| `camera-moge2` | `park-movers-v1` | 150 | 30 | 140 | 1.1 | NVIDIA L40S |
+| `depth-fit` | `park-movers-v1` | 150 | 30 | 142 | 1.1 | NVIDIA L40S |
+| `depthpro-dav2` | `park-movers-v1` | 150 | 30 | 143 | 1.1 | NVIDIA L40S |
+| `depthpro2` | `park-movers-v1` | 150 | 30 | 123 | 1.2 | NVIDIA L40S |
+| `camera-geocalib` | `park-pullback-v1` | 150 | 30 | 116 | 1.3 | NVIDIA L40S |
+| `camera-moge2` | `park-pullback-v1` | 150 | 30 | 123 | 1.2 | NVIDIA L40S |
+| `depth-fit` | `park-pullback-v1` | 150 | 30 | 140 | 1.1 | NVIDIA L40S |
+| `depthpro-dav2` | `park-pullback-v1` | 150 | 30 | 142 | 1.1 | NVIDIA L40S |
+| `depthpro2` | `park-pullback-v1` | 150 | 30 | 98 | 1.5 | NVIDIA L40S |
+| `camera-geocalib` | `park-v1` | 150 | 30 | 188 | 0.8 | NVIDIA L40S |
+| `camera-moge2` | `park-v1` | 150 | 30 | 220 | 0.68 | NVIDIA L40S |
+| `depth-fit` | `park-v1` | 150 | 30 | 302 | 0.5 | NVIDIA L40S |
+| `depthpro-dav2` | `park-v1` | 150 | 30 | 304 | 0.49 | NVIDIA L40S |
+| `depthpro2` | `park-v1` | 150 | 30 | 147 | 1 | NVIDIA L40S |
+| `camera-geocalib` | `plain-garden` | 150 | 25 | 47 | 3.2 | NVIDIA L40S |
+| `camera-moge2` | `plain-garden` | 150 | 25 | 51 | 2.9 | NVIDIA L40S |
+| `depth-fit` | `plain-garden` | 150 | 25 | 48 | 3.1 | NVIDIA L40S |
+| `depthpro-dav2` | `plain-garden` | 150 | 25 | 49 | 3.1 | NVIDIA L40S |
+| `depthpro2` | `plain-garden` | 150 | 25 | 50 | 3 | NVIDIA L40S |
+| every config (shared) | `meadow-v1-obj` | 30 | 30 | 92 | 0.32 | NVIDIA L40S |
+| every config (shared) | `park-v1-obj` | 30 | 30 | 143 | 0.21 | NVIDIA L40S |
+| every config (shared) | `plain-obj` | 90 | 25 | 79 | 1.1 | NVIDIA L40S |
+
+Not made: `camera-geocalib` on `lawn-v1` failed again in its shadow stage (`ValueError: array of sample points is empty` from `np.interp` in `prep/metric_depth.py`): GeoCalib puts the horizon below the picture on the lawns, so there is no ground to measure (Cluster methods, above). `lawn-cloud-v1` and `lawn-sunmove-v1` failed the same way in plan 036 and were not tried again.
 
 ## Models and licences
 

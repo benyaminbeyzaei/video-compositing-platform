@@ -1,8 +1,8 @@
-# tools/cluster_batch.py without a cluster: the order of the runs, and collect never replacing an output.
+# tools/cluster_batch.py without a cluster: the order of the runs, and collect replacing an output only when asked.
 import json
 import os
 
-from cluster_batch import collect, in_order
+from cluster_batch import build_args, collect, in_order
 
 
 def test_a_failed_first_run_skips_the_rest_of_its_config_only():
@@ -27,3 +27,20 @@ def test_collect_moves_only_finished_new_outputs(tmp_path):
     assert sorted(os.listdir(store / "camera")) == ["new", "old"]
     assert json.loads((store / "camera" / "old" / "stage.json").read_text()) == {"laptop": True}
     assert (store / "models" / "m.npz").read_text() == "gpu"
+
+
+def test_collect_replaces_a_forced_output_when_asked(tmp_path):
+    src, store = tmp_path / "fetched", tmp_path / "store"
+    for root, who in ((src, "gpu"), (store, "laptop")):
+        (root / "camera" / "old").mkdir(parents=True)
+        (root / "camera" / "old" / "stage.json").write_text(json.dumps(who))
+        (root / "models").mkdir()
+        (root / "models" / "m.npz").write_text(who)
+    collect(str(src), str(store), replace=True)
+    assert json.loads((store / "camera" / "old" / "stage.json").read_text()) == "gpu"
+    assert (store / "models" / "m.npz").read_text() == "laptop"
+
+
+def test_build_args():
+    assert build_args(["--runtime", "cluster", "a:b", "--force", "plate", "--force", "matte", "c:d:e"]) == (
+        ["a:b", "c:d:e"], "cluster", ["plate", "matte"])

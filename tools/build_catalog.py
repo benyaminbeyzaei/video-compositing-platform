@@ -1,8 +1,10 @@
 """Writes data/catalog/catalog.json and the small media the studio client (app/) shows.
 
-What to list, titles, descriptions, each item's input video and older versions come from app/catalog.config.json;
+What to list, titles, descriptions, each item's input video, older versions and the configs the stages do not offer
+(`not_on_stage`) come from app/catalog.config.json;
 the facts (sizes, frame counts, camera, confidence, warnings, light) are read from each version's folder in data/: a
-rendered clip, an older prepared folder, or a run of a config (data/runs/<config>/<video>/, prep/run.py). Also gathers
+rendered clip, an older prepared folder, or a run of a config (data/runs/<config>/<video>/, prep/run.py); a run's
+version also carries what preparing it took (`run`: seconds and GPU) beside its `frames` and `fps`. Also gathers
 every config in configs/ with its stages, the cost of its runs, its result file (results/<config>.<bench>.json) and the
 scores' explanations from docs/EVALUATION.md. Reads data/clips, data/prepared and data/runs; writes data/catalog, and
 lists every run for the live page in web/clips.local.json and web/clips/<run>.json as prep/run.py does (both
@@ -44,6 +46,15 @@ def folder(name):  # a page name: a run <config>.<video> is data/runs/<config>/<
         return RUNS / config / video
     d = DATA / 'clips' / name
     return d if d.is_dir() else DATA / 'prepared' / name
+
+
+def source_video(clip):
+    """A prepared clip's input video: the path its run recorded when that file is here, else the file of that name in
+    data/inputs/ or data/prepared/inputs/ (a plate made on the cluster and a starter install record another machine's)."""
+    recorded = clip.get('input', {}).get('path')
+    places = [Path(recorded)] if recorded else []
+    places += [DATA / 'inputs' / clip['source'], DATA / 'prepared' / 'inputs' / clip['source']]
+    return next((p for p in places if p.exists()), places[-1])
 
 
 def stale(out, *inputs):
@@ -219,10 +230,10 @@ def background(name, item):
     v = {'name': name, 'kind': 'estimated' if prepared else 'exact', 'frames': clip['frames'], 'fps': clip['fps'],
          'width': clip['width'], 'height': clip['height'], 'pictures': {}}
     if prepared:
-        source = Path(clip.get('input', {}).get('path') or DATA / 'prepared' / 'inputs' / clip['source'])
-        videos(o, source)
+        videos(o, source_video(clip))
         v['source'] = clip['source']
         v['stage_times'] = stage_times(d)
+        v['run'] = run_facts(d)
     else:
         videos(o, None, d / 'background' / '%04d.png', clip['fps'])
         v['complexity'] = clip['complexity']
@@ -343,7 +354,7 @@ def obj(name, item, box):
     x0, y0, x1, y1 = around(box, 16 / 9, 1.3)  # the preview: only where the object is, 16:9
     crop = f'crop={x1 - x0}:{y1 - y0}:{x0}:{y0},'
     if prepared:
-        videos(o, Path(clip.get('input', {}).get('path') or DATA / 'prepared' / 'inputs' / clip['source']), crop=crop, also=CONFIG)
+        videos(o, source_video(clip), crop=crop, also=CONFIG)
     else:
         videos(o, None, d / 'object' / '%04d.png', 30, loop=clip['loop'], cutout=True, crop=crop, also=CONFIG)
     v = {'name': name, 'kind': 'estimated' if prepared else 'exact', 'loop': clip['loop'],
@@ -352,6 +363,9 @@ def obj(name, item, box):
     if prepared:
         v['source'] = clip['source']
         v['stage_times'] = stage_times(d)
+        v['run'] = run_facts(d)
+        if v['run']:  # the loop plays at the frame rate the matte stage converted the video to
+            v.update(frames=clip['loop'], fps=v['run'].pop('fps'))
 
     first = d / 'object' / '0000.png'
     rgba = Image.open(first).convert('RGBA')
@@ -463,6 +477,19 @@ def stage_times(d):
             | {'machine': machine_name(r['machine'])} for r in json.loads(run.read_text())['cost']['stages']] if run.exists() else None
 
 
+def run_facts(d):
+    """What preparing the run in folder d took, else None: `seconds`, its run.json's cost.seconds (the sum of the stages'
+    own seconds: compute with loading the models, no waiting in a queue), `gpu`, the GPU every stage's machine had (None
+    when they differ or there was none), and for an object `fps`, the frame rate its loop was made at."""
+    run = d / 'run.json'
+    if not run.exists():
+        return None
+    cost = json.loads(run.read_text())['cost']
+    gpus = {r['machine'].get('gpu') for r in cost['stages']}
+    fps = next((r['settings'].get('fps') for r in cost['stages'] if r['stage'] == 'matte'), None)
+    return {'seconds': cost['seconds'], 'gpu': gpus.pop() if len(gpus) == 1 else None} | ({'fps': fps} if fps else {})
+
+
 def configs(runs, settings):
     """Every configs/<name>.json, BASE first: its stages (marked where they differ from BASE's), its runs by video, the
     cost of its runs of the cost case and its result."""
@@ -535,6 +562,7 @@ def main():
                                        'reference_object': item.get('reference_object'), 'versions': versions})
     texts = score_texts()
     catalog.update(configs=configs(runs, config), bench=BENCH, cost_case=config['cost_case'],
+                   not_on_stage=config.get('not_on_stage', []),  # configs whose runs the stages do not offer
                    scores={k: {'better': way, 'text': texts.get(k, '')} for k, way in BETTER.items()})
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / 'catalog.json').write_text(json.dumps(catalog, indent=1))

@@ -3,6 +3,7 @@
     "background": "park-v1",
     "object": "park-v1-obj"
   },
+  "not_on_stage": ["camera-vjepa"],
   "backgrounds": [
     {
       "id": "lawn",
@@ -75,14 +76,16 @@
       "id": "garden",
       "title": "Garden, filmed by hand",
       "description": "A real recording of a lawn, a young tree, a flower bed and a fence. The camera drifts slightly.",
-      "versions": ["p017-garden"],
+      "versions": [],
+      "video": "plain-garden",
       "tags": ["handheld"]
     },
     {
       "id": "garden-dark",
       "title": "Garden, darkened and brightened",
       "description": "The same garden video made to dim to half its brightness and recover, to test that the object follows.",
-      "versions": ["p019-gdark-bg"],
+      "versions": [],
+      "video": "p019-garden-dark",
       "tags": ["handheld"]
     }
   ],
@@ -111,7 +114,8 @@
       "id": "person",
       "title": "Person on a green screen",
       "description": "A real person, standing and looking around, filmed in front of a green screen.",
-      "versions": ["plain-obj"]
+      "versions": [],
+      "video": "plain-obj"
     }
   ]
 }
