@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soundstage: the compositor pipeline, RGB + features in pass 2</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="deck.css">
+</head>
+<body>
+<!-- Second version of the Soundstage deck: every clip is recorded with the RGB + features dense head in pass 2, and the
+     comparison pages set that head against an RGB-only head (reserved places until it is trained).
+     Keys: Right arrow next, Left arrow back, F full screen. Nothing to click. index.html#4 opens page 4.
+     Order: the title alone, the clip, the cover, then the stages, then the closing page. Page and stage numbers are
+     written by deck.js from the order of the sections; a section marked data-uncounted has no number and is not counted. -->
+<div id="viewport"><div id="stage">
+
+<!-- ============================================================ title: a blank page with the title only. Not counted as a page. -->
+<section class="slide plain" id="s-title" data-uncounted>
+  <h1>Tencent mini project</h1>
+</section>
+
+<!-- ============================================================ the clip: media/opener.mp4, full screen, played once with its own sound (tools/set_opener.py swaps it) -->
+<section class="slide" id="s-clip">
+  <canvas class="full" width="1920" height="1080"></canvas>
+</section>
+
+<!-- ============================================================ cover -->
+<section class="slide" id="s-cover">
+  <canvas class="full" width="1920" height="1080"></canvas>
+  <div class="veil"></div>
+  <div class="phases"><span data-p="0">1 Cut-out on green</span><span data-p="1">2 Placed</span><span data-p="2">3 Relit + shadow</span></div>
+  <div class="no">STAGE 02 / JOINT FOREGROUND COMPOSITING</div>
+  <h1>Keyed into scenes<br>it <em>never saw</em></h1>
+  <p class="sub">Two frozen encoders, V-JEPA 2.1 and DINOv3. Small heads trained on CARLA renders. One cut-out placed, hidden, relit and shadowed at 720p, live.</p>
+  <dl class="slate"><dt>Scene</dt><dd data-f="scene"></dd><dt>Actor</dt><dd data-f="actor"></dd><dt>Training</dt><dd data-f="train"></dd></dl>
+  <div class="stamp" data-f="stamp" style="--d:.9s">Never seen</div>
+  <div class="foot"><span>compositor-demo-media @ 3bb8610 / joint 720p preset / pass 2 reads RGB + features</span><span>02 / 11</span></div>
+</section>
+
+<!-- ============================================================ pipeline -->
+<section class="slide" id="s-pipe">
+  <div class="no">STAGE 03 / THE PIPELINE</div>
+  <h1>Two frozen encoders, a handful of small heads</h1>
+  <div class="legend">
+    <i style="background:var(--ice)"></i><span>frozen encoder, never trained here</span>
+    <i style="background:var(--ivory)"></i><span>small head, trained on CARLA renders</span>
+    <i style="background:linear-gradient(90deg,var(--ivory) 50%,var(--ice) 50%)"></i><span>dense decoder: frame + features</span>
+    <i style="background:var(--key)"></i><span>the frame that leaves the stage</span>
+  </div>
+  <div class="world"><div class="dolly"><div class="floor"></div></div></div>
+  <div class="budget"><b></b>median per 720p frame, whole worker with this decoder, RTX PRO 6000 (benchmark of 2026-12-01): inside the 33.3 ms of 30 fps</div>
+  <div class="foot"><span></span><span>03 / 11</span></div>
+</section>
+
+<!-- ============================================================ place -->
+<section class="slide" id="s-place">
+  <div class="no">STAGE 04 / CAMERA HEAD</div>
+  <h1>It finds the <em>floor</em></h1>
+  <p class="sub" style="top:204px">From frozen V-JEPA features the camera head reads horizon, focal length and height: a ground plane in metres. WASD moves the actor on that plane and its size follows.</p>
+  <div class="shot" style="left:64px;top:300px;width:1216px;height:684px"><canvas data-c="0" width="1280" height="720"></canvas></div>
+  <div class="shot" style="left:1312px;top:300px;width:544px;height:306px;--k:.3s"><canvas data-c="1" width="640" height="360"></canvas></div>
+  <div class="shot" style="left:1312px;top:678px;width:544px;height:306px;--k:.45s"><canvas data-c="2" width="640" height="360"></canvas></div>
+  <div class="tape key" style="left:80px;top:316px;--d:.9s;--r:-1deg">Filmed park path</div>
+  <div class="stamp" style="left:1060px;top:322px;--d:1.3s">Never seen</div>
+  <div class="read" data-r="0" style="left:80px;top:362px"></div>
+  <div class="tape key sm" style="left:1324px;top:312px;--d:1.1s;--r:1deg">Town02, CARLA</div>
+  <div class="stamp sm" style="left:1660px;top:318px;--d:1.5s">Held-out town</div>
+  <div class="read" data-r="1" style="left:1324px;top:346px;font-size:13px"></div>
+  <div class="tape key sm" style="left:1324px;top:690px;--d:1.2s;--r:-1deg">Blender park</div>
+  <div class="stamp sm" style="left:1694px;top:696px;--d:1.6s">Never seen</div>
+  <div class="read" data-r="2" style="left:1324px;top:724px;font-size:13px"></div>
+  <div class="keys" style="top:836px"><span class="w">W</span><span class="a">A</span><span class="s">S</span><span class="d">D</span></div>
+  <div class="foot"><span>Rings and grid: the head's own ground plane, 2 m apart. Nothing here is a label.</span><span>04 / 11</span></div>
+</section>
+
+<!-- ============================================================ hide -->
+<section class="slide" id="s-hide">
+  <div class="no">STAGE 05 / VISIBILITY HEAD</div>
+  <h1>It knows what is <em>in front</em></h1>
+  <p class="sub" style="top:204px">A head on the pass-1 features takes the placed cut-out and returns the part the scene hides. No depth sensor, no scene mesh.</p>
+  <div class="shot" style="left:64px;top:300px;width:1152px;height:648px"><canvas data-c="bench" width="1152" height="648"></canvas><div class="rew"></div></div>
+  <div class="take" data-t="bench" style="left:80px;top:316px"></div>
+  <div class="tape key" style="left:80px;top:880px;--d:.9s;--r:-1deg">Blender park</div>
+  <div class="stamp" style="left:300px;top:876px;--d:1.3s">Never seen</div>
+  <div class="shot" style="left:1248px;top:300px;width:608px;height:342px;--k:.3s"><canvas data-c="film" width="608" height="342"></canvas><div class="rew"></div></div>
+  <div class="take sm" data-t="film" style="left:1260px;top:312px"></div>
+  <div class="tape key sm" style="left:1260px;top:596px;--d:1.1s;--r:1deg">Filmed park</div>
+  <div class="stamp sm" style="left:1418px;top:594px;--d:1.5s">Never seen</div>
+  <div class="shot" style="left:1248px;top:666px;width:292px;height:164px;--k:.45s"><canvas data-c="matte" width="292" height="164"></canvas></div>
+  <p class="note" style="left:1560px;top:664px;width:300px"><b>The matte it kept</b>, ivory. <b>What it hid</b>, orange hatch.</p>
+  <p class="note" style="left:1248px;top:850px;width:608px">On film the order is right: behind the woman, behind the trunk. The matte goes soft beside them, so the walker is partly see-through there.</p>
+  <div class="foot"><span>Three takes of the same frames: pasted on top, head on, head on with the cut marked</span><span>05 / 11</span></div>
+</section>
+
+<!-- ============================================================ light -->
+<section class="slide" id="s-light">
+  <div class="no">STAGE 06 / SUN + HDR HEAD</div>
+  <h1>It reads the <u>light</u></h1>
+  <p class="sub" style="top:204px">One head on the same pass-1 features predicts a 32 x 64 HDR environment and a sun. That map relights the cut-out and casts its shadow.</p>
+  <div class="switch"><span class="off">Paste</span><span class="lit">Lit</span></div>
+  <div class="shot" style="left:64px;top:312px;width:584px;height:328px"><canvas data-c="0" width="584" height="328"></canvas></div>
+  <div class="shot" style="left:668px;top:312px;width:584px;height:328px;--k:.3s"><canvas data-c="1" width="584" height="328"></canvas></div>
+  <div class="shot" style="left:1272px;top:312px;width:584px;height:328px;--k:.45s"><canvas data-c="2" width="584" height="328"></canvas></div>
+  <div class="tape key sm" style="left:76px;top:324px;--d:.9s;--r:-1deg">Softbox studio, Blender</div>
+  <div class="tape key sm" style="left:680px;top:324px;--d:1s;--r:1deg">Town02, CARLA</div>
+  <div class="tape key sm" style="left:1284px;top:324px;--d:1.1s;--r:-1deg">Filmed park</div>
+  <div class="stamp sm" style="left:478px;top:594px;--d:1.4s">Never seen</div>
+  <div class="stamp sm" style="left:1052px;top:594px;--d:1.5s">Held-out town</div>
+  <div class="stamp sm" style="left:1686px;top:594px;--d:1.6s">Never seen</div>
+  <div class="probe rise" data-p="0" style="left:64px;top:668px;--d:1.2s"></div>
+  <div class="probe rise" data-p="1" style="left:668px;top:668px;--d:1.35s"></div>
+  <div class="probe rise" data-p="2" style="left:1272px;top:668px;--d:1.5s"></div>
+  <div class="cap" data-cap="0" style="left:64px;top:826px"></div>
+  <div class="cap" data-cap="1" style="left:668px;top:826px"></div>
+  <div class="cap" data-cap="2" style="left:1272px;top:826px"></div>
+  <p class="note" style="left:64px;top:892px;width:1560px">Chrome ball, grey ball and panorama are the head's prediction for that scene, rendered: what a ball on set would look like under it. The ring marks the predicted key light. The environment was learned from Poly Haven panoramas, the sun from CARLA. On film the result is a plausible tone under the trees, not a measured match.</p>
+  <div class="foot"><span>Paste = the rough composite of the same frames, before shading</span><span>06 / 11</span></div>
+</section>
+
+<!-- ============================================================ surfaces -->
+<section class="slide" id="s-surf">
+  <div class="no">STAGE 07 / DINOv3 DENSE DECODER</div>
+  <h1>It sees<br><em style="color:var(--ice)">surfaces</em></h1>
+  <p class="sub" style="top:310px;max-width:560px">Pass 2 runs frozen DINOv3 on the rough composite. A decoder that reads those features together with the frame itself returns depth, normals and materials at 720p, cut-out included.</p>
+  <p class="note" style="left:64px;top:560px;width:540px"><b>Depth</b> in metres, near is white.<br><b>Normals</b> in the usual colours: ground green, facing the camera blue.<br><b>Base colour</b> with the light taken out.<br><br>The shadow needs depth and normals to know where the ground is. The shader needs all three.</p>
+  <div class="tape key" style="left:64px;top:860px;--d:1s;--r:-1deg">Filmed park path</div>
+  <div class="stamp" style="left:330px;top:856px;--d:1.4s">Never seen</div>
+  <div class="shot" style="left:676px;top:184px;width:1180px;height:664px"><canvas width="1280" height="720"></canvas></div>
+  <p class="note" style="left:676px;top:870px;width:1180px">One playing frame, read four ways. The bands slide so every part of the picture is seen in every reading. Edges follow the picture to the pixel, on footage the decoder never trained on; the normals also pick up the texture of leaves and path.</p>
+  <div class="foot"><span>The decoder's inputs: the 24 x 42 DINOv3 tokens and the 720p frame.</span><span>07 / 11</span></div>
+</section>
+
+<!-- ============================================================ track -->
+<section class="slide" id="s-track">
+  <div class="no">STAGE 08 / MOVING CAMERA</div>
+  <h1>It stays<br><em>put</em></h1>
+  <p class="sub" style="top:310px;max-width:440px">Give it the camera poses and the actor is anchored in the world. The ground it stands on is still the camera head's plane, read once.</p>
+  <div class="read" style="top:560px"></div>
+  <div class="tape key" style="left:64px;top:800px;--d:1s;--r:-1deg">CARLA scripted camera</div>
+  <div class="stamp seen" style="left:64px;top:856px;--d:1.4s">Training domain</div>
+  <div class="shot" style="left:560px;top:150px;width:1296px;height:729px"><canvas width="1280" height="720"></canvas></div>
+  <p class="note" style="left:560px;top:900px;width:1296px">The grid is the head's ground plane from the first frame, carried through 300 supplied poses and redrawn every frame. Where it stays glued to the road, the plane was right; the pin and the bin never move in the world.</p>
+  <div class="foot"><span>Poses: recorded track of the scene. Plane, placement, visibility, light: the heads.</span><span>08 / 11</span></div>
+</section>
+
+<!-- ============================================================ features: the RGB-only head against the RGB + features head -->
+<section class="slide" id="s-feat">
+  <div class="no">STAGE 09 / WHAT THE FEATURES ADD</div>
+  <h1>Features<br><u>help</u></h1>
+  <p class="sub" style="top:290px;max-width:440px">Two dense heads, one decoder, the same CARLA frames. One reads the frame alone. The other also reads frozen DINOv3.</p>
+  <div class="shot" style="left:64px;top:448px;width:416px;height:234px;--k:.3s"><canvas data-c="in" width="416" height="234"></canvas></div>
+  <div class="cap" style="left:64px;top:690px">The frame: <b>both heads read it</b></div>
+  <div class="shot" style="left:64px;top:738px;width:416px;height:234px;--k:.45s"><canvas data-c="tok" width="416" height="234"></canvas></div>
+  <div class="cap" style="left:64px;top:980px">24 x 42 frozen tokens: <b>one head reads these</b></div>
+  <div class="shot" style="left:544px;top:150px;width:1312px;height:738px"><canvas data-c="split" width="1312" height="738"></canvas></div>
+  <div class="tape dark" style="left:560px;top:166px;--d:.9s;--r:-1deg">RGB only: no encoder</div>
+  <div class="tape ice" style="right:80px;top:166px;--d:1.1s;--r:1deg">RGB + features</div>
+  <div class="mode" style="left:1120px;top:164px"></div>
+  <div class="loupe r" style="left:584px;top:700px"><canvas width="250" height="250"></canvas></div>
+  <div class="loupe f" style="left:1566px;top:700px"><canvas width="250" height="250"></canvas></div>
+  <div class="clips" style="position:absolute;left:880px;top:908px;display:flex;gap:14px;align-items:center">
+    <span class="tape sm" data-clip="0" style="position:static;--d:1.2s">Filmed park</span>
+    <span class="tape sm" data-clip="1" style="position:static;--d:1.3s">Living room</span>
+    <span class="tape sm" data-clip="2" style="position:static;--d:1.4s">Street</span>
+    <span class="stamp sm" style="position:static;--d:1.7s;margin-left:34px">None seen in training</span>
+  </div>
+  <p class="note" data-note style="left:880px;top:968px;width:980px"></p>
+  <div class="foot"><span></span><span>09 / 11</span></div>
+</section>
+
+<!-- ============================================================ numbers: the same pair, measured -->
+<section class="slide" id="s-num">
+  <div class="no">STAGE 10 / THE NUMBERS</div>
+  <h1>How much the features <em style="color:var(--ice)">help</em></h1>
+  <p class="sub" style="top:204px">Same decoder, same 12,048 CARLA frames, 15 epochs each. One head has the frozen encoder taken out. <b data-summary></b></p>
+  <div class="legend"><span><i style="background:var(--rgb-mark)"></i>RGB only: no encoder</span><span><i style="background:var(--ice-mark)"></i>RGB + features</span><span style="color:var(--mute);font-family:var(--mono);font-size:16px">Depth error, mean absolute, metres. Shorter is better.</span></div>
+  <div class="chart"></div>
+  <div class="side">
+    <h3>Normals, mean error in degrees</h3>
+    <table class="normals"></table>
+    <h3>The two heads</h3>
+    <div class="pair"></div>
+  </div>
+  <p class="note" data-note style="left:64px;top:968px;width:1790px"></p>
+  <div class="foot"><span></span><span>10 / 11</span></div>
+</section>
+
+<!-- ============================================================ finale -->
+<section class="slide" id="s-wall">
+  <div class="no">STAGE 11</div>
+  <h1>Any actor, <em>any scene</em></h1>
+  <div class="shot" style="left:226px;top:122px;width:1664px;height:941px;outline:none;background:none"><canvas width="1680" height="950"></canvas></div>
+  <div class="rows"></div>
+</section>
+
+<!-- ============================================================ closing: the live demo is run separately; this page only says so. Not counted as a page. -->
+<section class="slide plain" id="s-demo" data-uncounted>
+  <h1>Live demo<br><em>Q&amp;A</em></h1>
+</section>
+
+<div id="wipe"><i></i><i></i></div>
+<div id="grain"></div>
+</div></div>
+<script src="media/data.js"></script>
+<script src="media/opener.js"></script><!-- the clip on the second page: tools/set_opener.py -->
+<script src="deck.js"></script>
+</body>
+</html>
