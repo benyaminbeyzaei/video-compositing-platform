@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <link rel="icon" href="data:," />
+    <title>Slides · Compositing studio</title>
+    <link rel="stylesheet" href="slides.css" />
+  </head>
+  <body>
+    <!-- The talk: how we thought about real-time compositing and the steps we took. Every number is quoted from
+         live/README.md (Measurements) or prep/README.md (Preparation times on the L40S); the pictures are the Story's
+         (app/article/, made by tools/build_article.py); live-normals.jpg is its stream-normals.jpg times stream-mask.jpg. Keys and the moving parts: slides.js. -->
+    <div class="progress" aria-hidden="true"><i id="bar"></i></div>
+    <a class="home" href="../app/">Compositing studio</a>
+    <nav class="dots" id="dots" aria-label="Slides"></nav>
+    <div class="hud" aria-hidden="true">
+      <span class="keys"><kbd>J</kbd><kbd>K</kbd> or <kbd>↓</kbd><kbd>↑</kbd> slides</span>
+      <span class="keys layer-keys"><kbd>H</kbd><kbd>L</kbd> or <kbd>←</kbd><kbd>→</kbd> layers</span>
+      <span class="keys"><kbd>T</kbd> theme</span>
+      <span class="count" id="count"></span>
+    </div>
+
+    <main id="deck" tabindex="-1">
+      <section class="slide title" data-title="Title">
+        <div class="inner split">
+          <div>
+            <p class="kicker" data-r>Real-time video compositing</p>
+            <h1 data-r>Putting a fox<br />into a park video,<br /><em>live</em>.</h1>
+            <p class="lead" data-r>How we thought about the problem, and the steps we took.</p>
+          </div>
+          <figure class="screen" data-r>
+            <video src="../app/article/composite.mp4" muted loop playsinline preload="auto"></video>
+            <figcaption>Everything in this picture was estimated from two plain videos.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="slide" data-title="The task">
+        <div class="inner">
+          <p class="kicker" data-r>The task</p>
+          <h2 data-r>Two videos in. One picture out, 30 times a second.</h2>
+          <div class="sum" data-r>
+            <figure class="screen">
+              <video src="../app/article/background.mp4" muted loop playsinline preload="auto"></video>
+              <figcaption>A background video</figcaption>
+            </figure>
+            <span class="op">+</span>
+            <figure class="screen square">
+              <video src="../app/article/object.mp4" muted loop playsinline preload="auto"></video>
+              <figcaption>An object video</figcaption>
+            </figure>
+            <span class="op">=</span>
+            <figure class="screen big">
+              <video src="../app/article/composite.mp4" muted loop playsinline preload="auto"></video>
+              <figcaption>
+                The object walks in the scene, moved with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>
+              </figcaption>
+            </figure>
+          </div>
+          <ul class="chips" data-r>
+            <li>the right size for where it stands</li>
+            <li>hidden behind things in front of it</li>
+            <li>lit like the scene</li>
+            <li>a shadow that points the right way</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Two ways">
+        <div class="inner">
+          <p class="kicker" data-r>The idea</p>
+          <h2 data-r>We saw two ways to do it.</h2>
+          <div class="two">
+            <article class="card p1" data-r>
+              <span class="num">1</span>
+              <h3>Compose on the client</h3>
+              <p>
+                A light custom shader in the browser draws every frame. The heavy model work runs somewhere else: before
+                playing, or streamed in.
+              </p>
+              <div class="mini">
+                <span class="box">models<small>heavy</small></span>
+                <span class="wire right"><b>layers</b></span>
+                <span class="box strong">our shader<small>in the browser</small></span>
+              </div>
+            </article>
+            <article class="card p2" data-r>
+              <span class="num">2</span>
+              <h3>Whole frames on a GPU</h3>
+              <p>
+                A GPU, local or remote, makes every finished frame and streams it. The client only shows the frames and
+                sends the input.
+              </p>
+              <div class="mini">
+                <span class="box strong">a model<small>on a GPU</small></span>
+                <span class="wires2">
+                  <span class="wire right"><b>frames</b></span>
+                  <span class="wire left"><b>keys</b></span>
+                </span>
+                <span class="box">the browser<small>shows them</small></span>
+              </div>
+            </article>
+          </div>
+          <p class="note" data-r>This talk follows the first way. My teammate takes the second.</p>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Architecture">
+        <div class="inner">
+          <p class="kicker" data-r>The architecture</p>
+          <h2 data-r>One platform for both: the drawing and the models are separate parts.</h2>
+          <div class="arch" data-r>
+            <div class="node">
+              <h3>The browser</h3>
+              <div class="mode p1">
+                <b>Compose mode</b><span>our shader draws the layers. The object moves here.</span>
+              </div>
+              <div class="mode p2"><b>Frame mode</b><span>shows finished frames, sends the input.</span></div>
+            </div>
+            <div class="lanes">
+              <span class="wire left p1"><b>the object's layers</b></span>
+              <span class="wire right p2"><b>keys, size changes</b></span>
+              <span class="wire left p2"><b>whole frames</b></span>
+            </div>
+            <div class="node relay">
+              <h3>The back end</h3>
+              <p>One small server. Starts a session and relays one channel.</p>
+            </div>
+            <div class="lanes">
+              <span class="wire left p1"><b>&nbsp;</b></span>
+              <span class="wire right p2"><b>&nbsp;</b></span>
+              <span class="wire left p2"><b>&nbsp;</b></span>
+            </div>
+            <div class="node">
+              <h3>A session <small>on this machine or a cluster GPU</small></h3>
+              <div class="mode p1"><b>Object method</b><span>makes the object, picture by picture.</span></div>
+              <div class="mode p2"><b>Frame method</b><span>draws the object on the background itself.</span></div>
+            </div>
+          </div>
+          <ul class="three" data-r>
+            <li><b>Plug and play.</b> A model is one file. Swap it, and nothing else changes.</li>
+            <li><b>Fair comparison.</b> The same shader draws every picture, so a difference comes from the model.</li>
+            <li><b>Measured apart.</b> Each approach and each step has its own numbers.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Too slow live">
+        <div class="inner">
+          <p class="kicker p1" data-r>Path 1 · what we measured</p>
+          <h2 data-r>Can the models keep up with the video? No, not even on a cluster GPU.</h2>
+          <div class="bars" data-r>
+            <div class="bar need">
+              <span class="what">The video plays at</span>
+              <span class="track"><i style="--w: 100%"></i></span>
+              <span class="val"><b data-count="30">30</b> frames a second</span>
+            </div>
+            <div class="bar">
+              <span class="what">Background, our fastest clip</span>
+              <span class="track"><i style="--w: 10%"></i></span>
+              <span class="val"><b data-count="3">3</b> frames a second</span>
+            </div>
+            <div class="bar">
+              <span class="what">Background, the park <small>304 s for 150 frames</small></span>
+              <span class="track"><i style="--w: 1.6%"></i></span>
+              <span class="val"><b data-count="0.5" data-digits="1">0.5</b> frames a second</span>
+            </div>
+            <div class="bar">
+              <span class="what">Object, the fox <small>143 s for 30 frames</small></span>
+              <span class="track"><i style="--w: 0.7%"></i></span>
+              <span class="val"><b data-count="0.2" data-digits="1">0.2</b> frames a second</span>
+            </div>
+          </div>
+          <div class="verdict" data-r>
+            <p class="huge">10 to 140 times too slow</p>
+            <p>
+              Camera, depth, what hides what, the sun: the models that work these out of the background are heavy. So is
+              the cut-out of the object: about <b>2 seconds a frame</b>.
+            </p>
+          </div>
+          <p class="foot" data-r>Every step on one NVIDIA L40S, loading the models included.</p>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Prepare the background" data-layers>
+        <div class="inner split wide-right">
+          <div>
+            <p class="kicker p1" data-r>Path 1 · step 1</p>
+            <h2 data-r>Prepare once. Draw live.</h2>
+            <p class="lead" data-r>
+              All the slow work runs once, before playing. From the background video we keep a few layers:
+            </p>
+            <ol class="tabs" data-r></ol>
+          </div>
+          <figure class="morph" data-morph data-r>
+            <div class="stage">
+              <video
+                src="../app/article/background.mp4"
+                muted
+                loop
+                playsinline
+                preload="auto"
+                data-label="The video"
+                data-note="A park, filmed from a camera that does not move."
+              ></video>
+              <img
+                src="../app/article/plate.jpg"
+                alt=""
+                data-label="The empty scene"
+                data-method="Median over 30 frames"
+                data-note="One still picture: the middle value of every pixel over time."
+              />
+              <img
+                src="../app/article/depth.jpg"
+                alt=""
+                data-label="Depth"
+                data-method="Depth Pro + Depth Anything V2"
+                data-note="How far away every pixel is, in metres. The two models are joined."
+              />
+              <img
+                src="../app/article/rows.jpg"
+                alt=""
+                data-label="What hides what"
+                data-method="Ground rows, from the two depth models"
+                data-note="Every pixel's place along the ground. The fox can walk behind the tree."
+              />
+              <img
+                src="../app/article/normals.jpg"
+                alt=""
+                data-label="Surfaces"
+                data-method="Computed from the depth"
+                data-note="Which way each surface faces, so the scene can be relit."
+              />
+              <img
+                src="../app/article/shadow.jpg"
+                alt=""
+                data-label="The sun"
+                data-method="A search over sun directions, matched to the dark ground"
+                data-note="Found from the scene's own shadows. Within about 10° of the true sun."
+              />
+              <img
+                src="../app/article/camera.jpg"
+                alt=""
+                data-label="The camera"
+                data-method="Depth Pro's lens, a horizon from three guesses"
+                data-note="Lens, tilt and height. They give the fox its size and place."
+              />
+              <i class="scan"></i>
+            </div>
+            <figcaption></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Moving things" data-layers>
+        <div class="inner">
+          <p class="kicker p1" data-r>Path 1 · step 1</p>
+          <h2 data-r>Things that move in the background need work on every frame.</h2>
+          <div class="objrow movers" data-r>
+            <figure class="screen">
+              <img src="../app/article/movers.jpg" alt="" />
+              <figcaption>What moves, found in each frame: a rolling ball, a second fox</figcaption>
+            </figure>
+            <span class="op">→</span>
+            <figure class="morph compare" data-morph>
+              <div class="stage">
+                <img
+                  src="movers-without.jpg"
+                  alt=""
+                  data-label="One picture only"
+                  data-method="The empty scene alone"
+                  data-note="The ball is not in the empty scene. The fox is drawn over it."
+                />
+                <img
+                  src="movers-with.jpg"
+                  alt=""
+                  data-label="Every frame"
+                  data-method="Each frame against the empty scene"
+                  data-note="What moved gets its place on the ground. The ball hides the fox's legs."
+                />
+                <i class="scan"></i>
+              </div>
+              <figcaption></figcaption>
+            </figure>
+            <div class="side">
+              <ol class="tabs"></ol>
+              <p class="fact"><b>150 of 150</b> frames looked at, one by one, not one still picture</p>
+              <p class="fact"><b>15 % → 99 %</b> of the overlap with the right one in front</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Prepare the object" data-layers>
+        <div class="inner">
+          <p class="kicker p1" data-r>Path 1 · step 1</p>
+          <h2 data-r>The object is prepared the same way.</h2>
+          <div class="objrow" data-r>
+            <figure class="screen square">
+              <video src="../app/article/object.mp4" muted loop playsinline preload="auto"></video>
+              <figcaption>The object video: a fox on a grey floor</figcaption>
+            </figure>
+            <span class="op">→</span>
+            <figure class="morph square" data-morph>
+              <div class="stage">
+                <img
+                  src="../app/article/cutout.jpg"
+                  alt=""
+                  data-label="Cut-out"
+                  data-method="BiRefNet"
+                  data-note="The fox without its backdrop, with a soft edge."
+                />
+                <img
+                  src="../app/article/mask.jpg"
+                  alt=""
+                  data-label="Mask"
+                  data-method="BiRefNet"
+                  data-note="White is kept. It is also the shape of the shadow."
+                />
+                <img
+                  src="../app/article/obj-normals.jpg"
+                  alt=""
+                  data-label="Surfaces"
+                  data-method="Depth Anything V2 Small"
+                  data-note="Which way each part of the fox faces."
+                />
+                <i class="scan"></i>
+              </div>
+              <figcaption></figcaption>
+            </figure>
+            <div class="side">
+              <ol class="tabs"></ol>
+              <p class="fact"><b>2 s</b> a frame for the cut-out, the slowest step of all</p>
+              <p class="fact"><b>30</b> frames packed into one picture the shader steps through</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="The shader">
+        <div class="inner split wide-left">
+          <figure class="screen" data-r>
+            <video src="../app/article/composite.mp4" muted loop playsinline preload="auto"></video>
+            <figcaption>The live page. One WebGL shader, every frame.</figcaption>
+          </figure>
+          <div>
+            <p class="kicker p1" data-r>Path 1 · step 1</p>
+            <h2 data-r>Our shader puts the layers together.</h2>
+            <dl class="uses">
+              <div data-r>
+                <dt>Size and place</dt>
+                <dd>from the camera</dd>
+              </div>
+              <div data-r>
+                <dt>Behind the tree</dt>
+                <dd>from what hides what</dd>
+              </div>
+              <div data-r>
+                <dt>The shadow</dt>
+                <dd>from the sun and the mask</dd>
+              </div>
+              <div data-r>
+                <dt>The shading</dt>
+                <dd>from the surfaces and the light</dd>
+              </div>
+            </dl>
+            <p class="callout p1" data-r>
+              The object moves <b>locally</b>. A key changes the picture at once, with no trip to a server.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="What must be live">
+        <div class="inner">
+          <p class="kicker p1" data-r>Path 1 · step 2</p>
+          <h2 data-r>Next question: can the object alone be live, on a prepared background?</h2>
+          <div class="sift">
+            <div class="row" data-r>
+              <div class="thing">
+                <b>Cutting the object out</b>
+                <span>Precise models are heavy: 2 s a frame.</span>
+              </div>
+              <span class="arrow">→</span>
+              <div class="decide">
+                <b>Assume the mask is given</b>
+                <span>A green screen, a game engine, or a lighter trick.</span>
+              </div>
+              <span class="tag">given</span>
+            </div>
+            <div class="row" data-r>
+              <div class="thing">
+                <b>Size, place, hiding, shadow</b>
+                <span>They need depth, the camera and the sun.</span>
+              </div>
+              <span class="arrow">→</span>
+              <div class="decide">
+                <b>The prepared background has them</b>
+                <span>The shader does the rest, for free.</span>
+              </div>
+              <span class="tag">prepared</span>
+            </div>
+            <div class="row live" data-r>
+              <div class="thing">
+                <b>The object's surfaces</b>
+                <span>Needed to light it right when the light changes.</span>
+              </div>
+              <span class="arrow">→</span>
+              <div class="decide">
+                <b>One small model, every frame</b>
+                <span>The only thing left to compute live.</span>
+              </div>
+              <span class="tag">live</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="The object, live">
+        <div class="inner">
+          <p class="kicker p1" data-r>Path 1 · step 2</p>
+          <h2 data-r>It works: the object is computed live, at 30 pictures a second.</h2>
+          <div class="stream" data-r>
+            <div class="panels">
+              <figure>
+                <img src="../app/article/stream-colour.jpg" alt="" />
+                <figcaption>Colour</figcaption>
+              </figure>
+              <figure>
+                <img src="../app/article/stream-mask.jpg" alt="" />
+                <figcaption>Mask</figcaption>
+              </figure>
+              <figure class="hot">
+                <img src="live-normals.jpg" alt="" />
+                <figcaption>Surfaces, from a small depth model</figcaption>
+              </figure>
+            </div>
+            <span class="wire right p1 long"><b>one picture, about 20 KB</b></span>
+            <figure class="screen">
+              <img src="../app/article/stream-composite.jpg" alt="" />
+              <figcaption>The same shader composes it on the prepared park</figcaption>
+            </figure>
+          </div>
+          <div class="budget" data-r>
+            <p class="cap">One frame lasts 33 ms. We use 22.</p>
+            <div class="track">
+              <i class="m" style="--w: 28.5%"><span>model 9.5</span></i>
+              <i class="n" style="--w: 24.3%"><span>surfaces 8.1</span></i>
+              <i class="j" style="--w: 12%"><span>pack 4.0</span></i>
+              <i class="s" style="--w: 35.2%"><span>12 ms to spare</span></i>
+            </div>
+          </div>
+          <ul class="stats" data-r>
+            <li><b data-count="29.9" data-digits="1">29.9</b><span>pictures a second, of 30</span></li>
+            <li><b data-count="0">0</b><span>frames dropped</span></li>
+            <li><b data-count="4.3" data-digits="1">4.3</b><span>ms there and back</span></li>
+            <li class="was"><b>12.6 → 29.9</b><span>after moving every calculation to the GPU</span></li>
+          </ul>
+          <p class="foot" data-r>
+            Depth Anything V2 Small on one NVIDIA L40S, reached from a laptop. On an NVIDIA RTX card we saw no dropped
+            frames either.
+          </p>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Runtimes">
+        <div class="inner">
+          <p class="kicker p1" data-r>Path 1 · the platform</p>
+          <h2 data-r>The same program runs wherever there is a GPU.</h2>
+          <div class="two">
+            <article class="card" data-r>
+              <h3>On the viewer's own machine</h3>
+              <div class="mini">
+                <span class="box">the browser<small>shader</small></span>
+                <span class="wire left p1"><b>the object</b></span>
+                <span class="box strong">the live program<small>the laptop's GPU</small></span>
+              </div>
+              <p class="measure"><b>11</b> pictures a second <small>Apple M5 Pro</small></p>
+              <p class="use">Uses the viewer's GPU. Nothing to host.</p>
+            </article>
+            <article class="card" data-r>
+              <h3>On our GPU</h3>
+              <div class="mini">
+                <span class="box">the browser<small>shader</small></span>
+                <span class="wire left p1"><b>the object</b></span>
+                <span class="box strong">the live program<small>a cluster GPU</small></span>
+              </div>
+              <p class="measure">
+                <b>30</b> pictures a second
+                <small>NVIDIA L40S, 4 ms away. No dropped frames on an RTX card either.</small>
+              </p>
+              <p class="use">We host the object. The viewer only moves it: think of online games.</p>
+            </article>
+          </div>
+          <p class="note" data-r>
+            One page starts and stops a session on either. The method is the same file. The shader is the same shader.
+          </p>
+        </div>
+      </section>
+
+      <section class="slide" data-title="The second path">
+        <div class="inner split wide-left">
+          <figure class="screen" data-r>
+            <img src="../app/article/vjepa-frame.jpg" alt="" />
+            <figcaption>A whole frame made by the V-JEPA approach</figcaption>
+          </figure>
+          <div>
+            <p class="kicker p2" data-r>Path 2</p>
+            <h2 data-r>The second way plugs into the same platform.</h2>
+            <p class="lead" data-r>
+              Nothing is prepared. A video model reads the background and draws the object on it, frame by frame.
+            </p>
+            <ul class="plain">
+              <li data-r>The keys go up, finished frames come down.</li>
+              <li data-r>It was added as <b>one method file</b>. The first path did not change.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Recap">
+        <div class="inner">
+          <p class="kicker" data-r>To sum up</p>
+          <h2 data-r>The steps we took.</h2>
+          <ol class="steps">
+            <li data-r><b>Split it.</b><span>Our own shader on one side, the models on the other.</span></li>
+            <li data-r><b>Measure.</b><span>Everything live is 10 to 140 times too slow.</span></li>
+            <li data-r><b>Prepare once.</b><span>Both videos ahead, the object moves locally.</span></li>
+            <li data-r><b>Make the object live.</b><span>Mask given, one small model, 30 pictures a second.</span></li>
+            <li data-r><b>Run it anywhere.</b><span>The viewer's GPU, or ours.</span></li>
+          </ol>
+          <div class="next" data-r>
+            <a class="go" href="../app/">Next: the studio, live</a>
+            <span>then the V-JEPA approach, from my teammate</span>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="slides.js"></script>
+  </body>
+</html>
