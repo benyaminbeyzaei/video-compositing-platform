@@ -7,3 +7,4 @@ web/clips/*-bg.json
 web/clips/*.*.json
 runtimes.local.json
 dist/
+.DS_Store
